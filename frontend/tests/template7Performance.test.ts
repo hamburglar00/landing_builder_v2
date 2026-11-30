@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Script, runInNewContext } from "node:vm";
 import { optimizeTemplate7Images, template7ImageUrl, template7ImageWarmUrls, template7Logo } from "../lib/landing/template7Images";
 import { imageConfigFromLanding, warmTemplate7Images } from "../lib/landing/warmTemplate7Images.server";
-import { renderPublicLandingHtml, renderClassicTemplate7InlineHtml } from "../components/public-landing/renderPublicLandingHtml";
+import { renderPublicLandingHtml, renderClassicTemplate7Html, renderClassicTemplate7InlineHtml } from "../components/public-landing/renderPublicLandingHtml";
 import { template7RuntimeAsset } from "../components/public-landing/template7RuntimeAsset";
 import { buildTemplate7FastRuntime } from '../components/public-landing/template7FastRuntime';
 import { TEMPLATE7_CRITICAL_CSS, PUBLIC_LANDING_CSS } from "../components/public-landing/publicLandingCss";
@@ -131,6 +131,35 @@ test("inline critical CSS is a small exact subset of existing styles", () => {
   assert.doesNotMatch(TEMPLATE7_CRITICAL_CSS, /template6__|template4__/);
 });
 
+test("a fixed gateway is preconnected for navigation by both publishers", () => {
+  const previous = process.env.GANAMOS_NET_GATEWAY_ORIGIN;
+  process.env.GANAMOS_NET_GATEWAY_ORIGIN = "https://gateway.example.test";
+  try {
+    const config = fixture("ganamos_net");
+    config.layout.template = 9;
+    const params = { slug: "test", config };
+    for (const html of [renderPublicLandingHtml(params), renderClassicTemplate7Html(params, "function getOrCreateDeviceId(){return 'fixture';}")]) {
+      assert.ok(html.includes('<link rel="preconnect" href="https://gateway.example.test">'));
+    }
+  } finally {
+    if (previous === undefined) delete process.env.GANAMOS_NET_GATEWAY_ORIGIN;
+    else process.env.GANAMOS_NET_GATEWAY_ORIGIN = previous;
+  }
+});
+
+test("account preparation can start before the next animation frame", () => {
+  for (const template of [7, 8, 9] as const) {
+    const config = fixture();
+    config.layout.template = template;
+    const runtime = buildTemplate7FastRuntime("test", config);
+    const clickHandler = runtime.slice(runtime.indexOf("function processCtaClick("), runtime.indexOf("function initCtas()"));
+    assert.match(clickHandler, /clickLocked = true/);
+    assert.match(clickHandler, /if \(entryAttempt !== template7EntryGeneration\) return/);
+    assert.match(clickHandler, /startTemplate7Gateway\(formFn/);
+    assert.doesNotMatch(clickHandler, /requestAnimationFrame/);
+  }
+});
+
 test("destination prewarming starts after identity bootstrap, before image discovery/CSS, using a shared promise", () => {
   const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL, previousKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://audit.supabase.co";
@@ -143,7 +172,8 @@ test("destination prewarming starts after identity bootstrap, before image disco
     assert.ok(identityCall>=0&&destinationCall>=0);
     assert.ok(destinationCall<html.indexOf("<style data-template7-critical>"));
     assert.ok(identityCall<destinationCall);
-    assert.match(html, /if \(!window\.__PUBLIC_LANDING_ATRIO_PROMISES\[slug\]\)/);
+    assert.equal(html.split('window.__T7_FETCH_JSON__("/api/template7/destination"').length - 1, 1);
+    assert.ok(identityCall < html.indexOf("<script data-template7-runtime-config>"));
     assert.doesNotMatch(html, /landing-atrio\?name/);
   } finally {
     if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;

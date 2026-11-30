@@ -726,6 +726,13 @@ export function renderPublicLandingHtml(params: RenderParams) {
   );
   const transport = { apiBase: params.apiBase, assetBase: params.assetBase, publicAssetBase: params.publicAssetBase, ...(engine === "gateway" ? { engine } : {}) };
   const runtimeAsset = isTemplate7 ? renderTemplate7RuntimeAsset(slug, config, "", transport) : null;
+  // The identity bootstrap also starts and shares destination selection for T7/T9.
+  const identityBootstrap = isTemplate7
+    ? buildClientIdentityBootstrapScript(isTemplate8 ? undefined : { slug, landingId: config.id || "" }, {
+        apiBase: params.apiBase,
+        recoveryNamespace: params.recoveryNamespace,
+      })
+    : "";
   const runtimeScript = runtimeAsset
       ? runtimeAsset.script
     : `${renderScriptElement(PublicLandingRuntimeScript({ slug, config, engine }))}<script data-public-landing-runtime src="/public-assets/template-entry/${publicLandingRuntimeAsset.name}" defer></script>`;
@@ -751,7 +758,7 @@ export function renderPublicLandingHtml(params: RenderParams) {
     pixelId
       ? '<link rel="preconnect" href="https://www.facebook.com"><link rel="preconnect" href="https://connect.facebook.net">'
       : ""
-  }${runtimeAsset ? runtimeAsset.preload + runtimeAsset.config : ""}${isTemplate7 ? buildClientIdentityBootstrapScript(isTemplate8 ? undefined : { slug, landingId: config.id || "" }, { apiBase: params.apiBase, recoveryNamespace: params.recoveryNamespace }) + (isTemplate8 ? "" : renderScriptElement(AtrioPrewarmScript({ slug, landingId: config.id || "", apiBase: params.apiBase }))) : ""}${phonePrewarmScript}${buildPreloadLinks(config, params.publicAssetBase ?? params.assetBase)}${isTemplate7 ? `<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>` : `<link rel="stylesheet" href="/public-assets/template-entry/${publicLandingStyleAsset.name}">`}${pixelScriptForTemplate(
+  }${runtimeAsset?.preload || ""}${identityBootstrap}${runtimeAsset?.config || ""}${phonePrewarmScript}${buildPreloadLinks(config, params.publicAssetBase ?? params.assetBase)}${isTemplate7 ? `<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>` : `<link rel="stylesheet" href="/public-assets/template-entry/${publicLandingStyleAsset.name}">`}${pixelScriptForTemplate(
     pixelId,
     slug,
     config.tracking?.phoneCountryCode || "54",
@@ -782,8 +789,9 @@ export function renderClassicTemplate7InlineHtml(params: RenderParams, deviceIdS
 export function renderClassicTemplate7Html(params: RenderParams, deviceIdScript: string) {
   const metadata = publicMetadata(params.config, params.slug);
   const brand = params.config.layout?.template === 9 ? getTemplate9Brand(params.config.tracking?.target_provider || "rey_de_ases", params.config.tracking?.skin_code) : null;
-  const origins = [process.env.NEXT_PUBLIC_SUPABASE_URL, template7GatewayOrigin(params.config), ...(params.config.tracking?.pixelId ? ['https://www.facebook.com', 'https://connect.facebook.net'] : [])];
-  const connections = [...new Set(origins.flatMap(origin => { try { return origin ? [new URL(origin).origin] : []; } catch { return []; } }))].map(origin => `<link rel="preconnect" href="${escapeHtml(origin)}" crossorigin>`).join('');
+  const gatewayOrigin = template7GatewayOrigin(params.config);
+  const origins = [process.env.NEXT_PUBLIC_SUPABASE_URL, gatewayOrigin, ...(params.config.tracking?.pixelId ? ['https://www.facebook.com', 'https://connect.facebook.net'] : [])];
+  const connections = [...new Set(origins.flatMap(origin => { try { return origin ? [new URL(origin).origin] : []; } catch { return []; } }))].map(origin => `<link rel="preconnect" href="${escapeHtml(origin)}"${origin === gatewayOrigin ? '' : ' crossorigin'}>`).join('');
   return `<!doctype html><html lang="es"${brand ? template9CanvasAttribute(brand) : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${PUBLIC_LANDING_FAVICON_LINK}<meta name="theme-color" content="${brand?.deep ?? "#000000"}"><title>${escapeHtml(metadata.title)}</title>${buildPublicMetadataTags(params.config, params.slug, params.canonicalUrl)}${connections}<script>${buildLandingEntryFunnelScript({ landingId: params.config.id || '', template: (params.config.layout?.template || 7) as EntryFunnelTemplate, engine: 'classic', captureWhatsapp: params.config.template7Capture?.whatsapp })}</script></head><body>${renderClassicTemplate7InlineHtml(params, deviceIdScript, false)}</body></html>`;
 }
 
