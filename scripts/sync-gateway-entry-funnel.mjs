@@ -5,7 +5,9 @@ const productPath = loadProductPaths();
 const targets = ['landing-autologuin', 'ases-gateway', 'ganamos-gateway', 'multi-skin-gateway'];
 const sources = [
   ['landing-autologuin/src/lib/performance.ts', 'src/lib/performance.ts'],
-  ['landing-builder/frontend/lib/landing/entryFunnel.ts', 'src/lib/entry-funnel.ts'],
+  // Builder's wire contract and the gateway's server-side origin check are separate modules.
+  ['landing-builder/frontend/lib/landing/entryFunnel.ts', 'src/lib/entry-funnel-contract.ts'],
+  ['landing-autologuin/src/lib/entry-funnel.ts', 'src/lib/entry-funnel.ts'],
   ['landing-autologuin/src/lib/entry-funnel-server.ts', 'src/lib/entry-funnel-server.ts'],
   ['landing-autologuin/src/lib/entry-funnel-proxy.ts', 'src/lib/entry-funnel-proxy.ts'],
   ['landing-autologuin/src/lib/entry-funnel-server.test.ts', 'src/lib/entry-funnel-server.test.ts'],
@@ -19,7 +21,7 @@ for (const [source, target] of sources) {
   for (const repo of targets) {
     const file = productPath(repo, target);
     if (process.argv.includes('--check')) {
-      if (await readFile(file, 'utf8') !== content) throw Error('Gateway funnel drift: ' + repo + '/' + target);
+      if ((await readFile(file, 'utf8')).replaceAll('\r\n', '\n') !== content.replaceAll('\r\n', '\n')) throw Error('Gateway funnel drift: ' + repo + '/' + target);
     } else { await mkdir(path.dirname(file), {recursive:true}); await writeFile(file, content); }
   }
 }
