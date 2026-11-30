@@ -1888,3 +1888,13 @@ En los cuatro gateways, al ingresar con el chat abierto se priorizan el chat y l
 En Builder, Landing Clásica y la landing nativa de NexoBet, al tocar el botón con el nombre vacío se enfoca ese campo. Con un nombre válido, la tecla «Ir» y el botón envían el mismo formulario. El teclado debe dejar accesible el botón y un doble toque debe producir una sola solicitud.
 
 El diagnóstico de acceso distingue una cuenta lista sin chat de una cuenta que espera «Continuar». Para las nuevas muestras guarda la familia del navegador y el dispositivo del clic. Los comprobantes que tienen una confirmación vinculada se distinguen de los que aún necesitan conciliación. Los [informes de salud del recorrido](../scripts/FUNNEL-HEALTH.md) se consultan con la ventana y el alcance elegidos.
+
+### Pruebas privadas, acreditación e invitaciones (30/11/2026)
+
+La selección de un asesor Full Carga para una landing de Atrio es exclusiva. Las landings de MKT pueden distribuir entre varios asesores. Los experimentos del editor de Atrio se habilitan para la cuenta de prueba de Leo. El formulario simplificado, la tarjeta bancaria junto a las credenciales y el botón experimental de Safari se evalúan por visita. El modo de ingreso de cada landing sigue controlando su presentación. El casino y el chat pueden prepararse mientras se muestran las credenciales.
+
+Si falla la salida al navegador externo, el jugador puede seguir en el actual y volver a intentar desde el chat. En los cuatro gateways, una imagen o un PDF compartidos desde Android se asocian al chat autorizado y se confirma una vez el envío. Al cambiar la cuenta de PBAdmin Wallet debe evitarse copiar un dato vencido.
+
+Tras la confirmación del casino se avisa de la acreditación sin aguardar una consulta posterior de saldo para el bono. Al ofrecer instalación, push o referidos debe mediar una acción del jugador entre dos invitaciones. Para instalación y push se prefieren finales de flujo como una carga confirmada o un retiro pagado. Para incidentes del recorrido se usa el Telegram del propietario en Builder; para un comprobante concreto, el del asesor responsable.
+
+[Implementación, cobertura y pruebas pendientes](validation/LOTE_T9_20261130.md).

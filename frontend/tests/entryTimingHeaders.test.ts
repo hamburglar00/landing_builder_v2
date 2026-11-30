@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { safeProvisionTiming, separatePreparationTiming, template7ServerTiming } from "../lib/reyDeAses/performance.server";
+import { provisionRequestDiagnostics, safeProvisionTiming, separatePreparationTiming, template7ServerTiming } from "../lib/reyDeAses/performance.server";
+
+test("separates API2 handler time from transit and accepts only a task region", () => {
+  const headers = new Headers({ "x-provision-region": "us-east-1", "server-timing": "atrio_provider_create;dur=80, atrio_total;dur=120" });
+  assert.deepEqual(provisionRequestDiagnostics(headers, 131.8), {
+    api2_region: "us-east-1", round_trip_to_headers_ms: 132, api2_total_ms: 120, outside_api2_handler_ms: 12,
+  });
+  assert.equal(provisionRequestDiagnostics(headers, 100).outside_api2_handler_ms, null);
+  headers.set("x-provision-region", "untrusted value");
+  headers.delete("server-timing");
+  assert.deepEqual(provisionRequestDiagnostics(headers, 40), {
+    api2_region: null, round_trip_to_headers_ms: 40, api2_total_ms: null, outside_api2_handler_ms: null,
+  });
+});
 
 test("provider timings forward only bounded numeric phases and discard descriptions/unknown headers", () => {
   const timing = safeProvisionTiming('atrio_database_lookup;dur=12, atrio_provider_create;dur=940, username;desc="private", atrio_local_finalize;dur=20, atrio_provider_verify;dur=99999999');

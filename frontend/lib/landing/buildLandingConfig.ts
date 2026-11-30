@@ -133,6 +133,7 @@ export interface LandingConfigPayload {
     };
   };
   gatewayEntry?: GatewayEntry;
+  entryExperimentMask?: number;
   template7Capture?: {
     whatsapp: boolean;
   };
@@ -402,6 +403,7 @@ export function buildLandingConfig({
     },
     ...((themeWithHex.template === "template7" || themeWithHex.template === "template8" || themeWithHex.template === "template9") ? {
       ...(normalizeGatewayEntry(themeWithHex.gatewayEntry) ? { gatewayEntry: normalizeGatewayEntry(themeWithHex.gatewayEntry) } : {}),
+      ...(themeWithHex.template === "template9" && themeWithHex.entryExperimentMask ? { entryExperimentMask: themeWithHex.entryExperimentMask } : {}),
       template7Capture: {
         whatsapp: themeWithHex.template7WhatsappEnabled === true,
       },

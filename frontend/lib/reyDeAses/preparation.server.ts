@@ -1,3 +1,4 @@
+import { readEarlyWallet } from "./integrations.server";
 import { entryRequestTrace } from "../landing/entryFunnel.server";
 import { entryFunnelGatewayOrigins } from "../landing/entryFunnel.origins.server";
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
@@ -203,6 +204,7 @@ export async function handleTemplate7PreparationAccount(
         const response = json({
           username: prepared.account.username,
           account_created: prepared.account.created,
+          ...(prepared.experiment ? { entry_experiment: prepared.experiment } : {}),
           ...(prepared.newAccountCredentials ? { password: prepared.account.password } : {}),
           ...(prepared.entryFunnel ? { entry_funnel: prepared.entryFunnel } : {}),
           continuation_token: continuationToken,
@@ -231,6 +233,28 @@ export async function handleTemplate7PreparationAccount(
   } catch {
     return json({ error: "invalid_or_expired_preparation", ...(diagnosticContext ? { entry_funnel: diagnosticContext } : {}) }, 410);
   }
+}
+
+export async function handleTemplate7PreparationWallet(
+  request: Request,
+  env: PreparationEnvironment = process.env,
+  lookup = readEarlyWallet,
+  now = Date.now(),
+): Promise<Response> {
+  if (request.method !== "POST" || request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") return json({ error: "invalid_request" }, 400);
+  const expected = env.TEMPLATE7_PREPARATION_API_KEY;
+  const auth = request.headers.get("authorization");
+  if (!expected || !auth?.startsWith("Bearer ") || !sameSecret(auth.slice(7), expected)) return json({ error: "unauthorized" }, 401);
+  let claims: ContinuationClaims;
+  try {
+    const data = await readJson(request, MAX_TOKEN_LENGTH + 128) as { continuation_token?: unknown };
+    if (typeof data?.continuation_token !== "string") return json({ error: "invalid_request" }, 400);
+    claims = decryptContinuation(data.continuation_token, env, now);
+  } catch { return json({ error: "invalid_or_expired_continuation" }, 410); }
+  const { prepared } = claims;
+  if (!prepared.account.created || !prepared.experiment?.early_bank || !prepared.experimentLandingId || !isUuid(prepared.player.manager_connection_id)) return json({ wallet: null }, 200);
+  try { return json({ wallet: await lookup(prepared.experimentLandingId, prepared.player) }, 200); }
+  catch { return json({ error: "wallet_unavailable" }, 503); }
 }
 
 export async function handleTemplate7PreparationFinalize(

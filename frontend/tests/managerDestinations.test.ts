@@ -397,3 +397,19 @@ test("Template 9 configures and resolves the saved platform without permitting a
   assert.equal(selected.status, 200);
   assert.equal((await selected.json()).targetProvider, "ganamos_net");
 });
+
+test("Full Carga is exclusive per casino, even when the editor is bypassed", async () => {
+  const destinations = [ids.connection, ids.otherAdvisor].map(connection_id => ({connection_id, weight: 1}));
+  for (const types of [["mkt","mkt"], ["mkt","full_carga"], ["full_carga","full_carga"], ["unknown","mkt"]]) {
+    let writes = 0;
+    const response = await handleManagerDestinations(request({...configure, mode: "fair", destinations}), backend({
+      async call(action) {
+        if (action === "directory") return {advisors: [{ connections: destinations.map((d,i) => ({...d, manager_type: types[i], active: true, target_provider: "ganamos_net"})) }]};
+        writes += 1; return {};
+      },
+    }));
+    const allowed = types.every(t => t === "mkt");
+    assert.equal(response.status, allowed ? 200 : 409);
+    assert.equal(writes, allowed ? 1 : 0);
+  }
+});

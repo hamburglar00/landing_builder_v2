@@ -1,5 +1,6 @@
 "use client";
 
+import { ModalShell } from "@/components/ui/PanelPrimitives";
 import { useActionMessage, ActionNotice } from "@/components/ui/ActionNotice";
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { AtrioClient, LandingAtrioAssignment } from "@/lib/atrio/atrioDb";
@@ -34,6 +35,7 @@ export function AtrioManagerDistribution({ landingId, provider, providers, clien
   const [configured, setConfigured] = useState(false);
   const [mixedConfiguration, setMixedConfiguration] = useState(false);
   const [helpMode, setHelpMode] = useState<keyof typeof DISTRIBUTION_MODES | null>(null);
+  const [exclusiveNotice, setExclusiveNotice] = useState(false);
   const helpId = useId();
   useEffect(() => {
     setLoadedScope(null);
@@ -70,7 +72,7 @@ export function AtrioManagerDistribution({ landingId, provider, providers, clien
   }, [landingId, activeProviders, scopeKey, loadKey]);
   const connections = useMemo(() => advisors.flatMap(advisor => advisor.connections).filter(row => activeProviders.includes(row.target_provider)), [advisors, activeProviders]);
   const advisorGroups = advisors.map(advisor => ({ ...advisor, connections: advisor.connections.filter(row => activeProviders.includes(row.target_provider)) })).filter(advisor => advisor.connections.length > 0);
-  const mixedTypes = new Set(connections.filter(row => destinations.some(d => d.connection_id === row.connection_id)).map(row => row.manager_type)).size > 1;
+
   useEffect(() => {
     for (const value of activeProviders) {
       const ids = new Set(connections.filter(connection => connection.target_provider === value).map(connection => connection.connection_id));
@@ -101,7 +103,7 @@ export function AtrioManagerDistribution({ landingId, provider, providers, clien
       </div>
       {helpMode && <div id={helpId} role="note" className="mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-3)] px-3 py-2 text-xs leading-5 text-[var(--color-text-muted)]">
         <p><strong className="text-[var(--color-text)]">{DISTRIBUTION_MODES[helpMode].label}: </strong>{DISTRIBUTION_MODES[helpMode].description}</p>
-        <p className="mt-1">MKT y Full Carga participan juntos solo si seleccionás ambos. Las cuentas existentes conservan su bot.</p>
+        <p className="mt-1">El reparto entre varios bots se aplica a MKT. Full Carga usa un único destino. Las cuentas existentes conservan su bot.</p>
       </div>}
       {mode === "fair" && <div role="group" aria-label="Criterio de reparto equitativo" className="mt-3 flex w-fit rounded-lg border border-zinc-700 bg-zinc-900 text-[11px]">{(["usage_count", "messages_received"] as const).map((value, index) => <button key={value} type="button" disabled={busy} onClick={() => setCriterion(value)} aria-pressed={criterion === value} className={`cursor-pointer px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400 ${index === 0 ? "rounded-l-lg border-r border-zinc-700" : "rounded-r-lg"} ${criterion === value ? "bg-zinc-100 text-zinc-900" : "text-zinc-300 hover:bg-zinc-800"}`}>{value === "usage_count" ? "Por contador" : "Chats iniciados"}</button>)}</div>}
     </div>
@@ -121,7 +123,14 @@ export function AtrioManagerDistribution({ landingId, provider, providers, clien
         <tbody className="divide-y divide-[var(--color-border-subtle)]">{advisor.connections.map(connection => {
           const selected = destinations.find(row => row.connection_id === connection.connection_id);
           return <tr key={connection.connection_id} className={selected ? "bg-[var(--color-primary-soft-bg)]" : ""}>
-            <td className="p-3"><input type="checkbox" aria-label={`Seleccionar bot ${connection.manager_id}`} checked={!!selected} disabled={busy || !connection.active && !selected} onChange={() => setDestinations(current => selected ? current.filter(row => row.connection_id !== connection.connection_id) : [...current, { connection_id: connection.connection_id, weight: 1 }])} /></td>
+            <td className="p-3"><input type="checkbox" aria-label={`Seleccionar bot ${connection.manager_id}`} checked={!!selected} disabled={busy || !connection.active && !selected} onChange={() => {
+              const peers = connections.filter(row => row.target_provider === connection.target_provider && destinations.some(d => d.connection_id === row.connection_id));
+              if (!selected && peers.length && (connection.manager_type !== "mkt" || peers.some(row => row.manager_type !== "mkt"))) {
+                setExclusiveNotice(true);
+                return;
+              }
+              setDestinations(current => selected ? current.filter(row => row.connection_id !== connection.connection_id) : [...current, { connection_id: connection.connection_id, weight: 1 }]);
+            }} /></td>
             <td className="p-3">{CASINO_NAMES[connection.target_provider]}<span className="mt-1 block text-[var(--color-text-muted)]">{connection.agency_name || `Gerencia ${connection.agency_id}`}</span></td>
             <td className="p-3">{connection.manager_id}</td><td className="p-3">{managerTypeLabel(connection.manager_type)}</td>
             <td className="p-3">{connection.active ? "Activo" : "Inactivo"}</td>
@@ -133,7 +142,10 @@ export function AtrioManagerDistribution({ landingId, provider, providers, clien
       </details>)}
       {!connections.length && <p className="p-4 text-xs text-[var(--color-text-muted)]">{providers ? "No hay bots de las plataformas elegidas vinculados a los asesores del workspace." : "No hay bots de esta plataforma vinculados a los asesores del workspace."}</p>}
     </div>}
-    {mixedTypes && <p className="text-xs text-amber-300">Seleccionaste MKT y Full Carga. Las cuentas nuevas se repartirán entre ambas modalidades.</p>}
+    <ModalShell open={exclusiveNotice} title="Full Carga usa un único destino" onClose={() => setExclusiveNotice(false)}
+      footer={<button type="button" className="ui-button" onClick={() => setExclusiveNotice(false)}>Entendido</button>}>
+      <p>Desmarcá el bot seleccionado antes de elegir otro para este casino. Podés combinar varios bots MKT.</p>
+    </ModalShell>
     {destinations.length === 1 && <p className="text-xs text-[var(--color-text-muted)]">Un bot seleccionado: todos los usuarios nuevos irán a ese destino.</p>}
     <p className="text-xs text-[var(--color-text-muted)]">Los destinos se guardan con los cambios de la landing.</p>
     {message && <ActionNotice message={message} tone={"error"} noticeKey={messageNoticeKey} />}

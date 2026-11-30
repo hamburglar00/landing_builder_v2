@@ -10,6 +10,7 @@ export interface NotificationSettings {
   enabled: boolean;
   promotion_winner_notifications_enabled: boolean;
   whatsapp_cloud_api_health_notifications_enabled: boolean;
+  t9_journey_alerts_enabled: boolean;
   channel: "telegram";
   telegram_chat_id: string;
   telegram_start_token: string;
@@ -36,6 +37,7 @@ const DEFAULT_SETTINGS: NotificationSettings = {
   enabled: true,
   promotion_winner_notifications_enabled: true,
   whatsapp_cloud_api_health_notifications_enabled: true,
+  t9_journey_alerts_enabled: false,
   channel: "telegram",
   telegram_chat_id: "",
   telegram_start_token: "",
@@ -105,6 +107,7 @@ export async function fetchNotificationSettings(userId: string): Promise<Notific
         (data as Partial<NotificationSettings>).promotion_winner_notifications_enabled ?? true,
       whatsapp_cloud_api_health_notifications_enabled:
         (data as Partial<NotificationSettings>).whatsapp_cloud_api_health_notifications_enabled ?? true,
+      t9_journey_alerts_enabled: data.t9_journey_alerts_enabled === true,
     };
     if (String(row.telegram_start_token || "").trim()) return row;
     const fixedToken = generateStartToken();
@@ -138,6 +141,7 @@ export async function fetchNotificationSettings(userId: string): Promise<Notific
       (created as Partial<NotificationSettings>).promotion_winner_notifications_enabled ?? true,
     whatsapp_cloud_api_health_notifications_enabled:
       (created as Partial<NotificationSettings>).whatsapp_cloud_api_health_notifications_enabled ?? true,
+    t9_journey_alerts_enabled: created.t9_journey_alerts_enabled === true,
   };
 }
 
@@ -152,6 +156,7 @@ export async function upsertNotificationSettings(settings: NotificationSettings)
         promotion_winner_notifications_enabled: settings.promotion_winner_notifications_enabled ?? true,
         whatsapp_cloud_api_health_notifications_enabled:
           settings.whatsapp_cloud_api_health_notifications_enabled ?? true,
+        t9_journey_alerts_enabled: settings.t9_journey_alerts_enabled === true,
         channel: "telegram",
         telegram_chat_id: settings.telegram_chat_id ?? "",
         telegram_start_token: startToken,

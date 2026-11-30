@@ -75,7 +75,7 @@ function flush(){
       if(v.name==='entry_error'){row.error_code=['network_error','request_timeout'].includes(v.error_code)?v.error_code:'unknown';row.error_stage='runtime';}return row;
     });
     if(!events.length)return;
-    var body=JSON.stringify({landing_id:f.landing_id,flow_id:f.flow_id,template:f.template,events:events});
+    var body=JSON.stringify({landing_id:f.landing_id,flow_id:f.flow_id,template:f.template,events:events,experiment_cohort:c.template===9?w.__T9_ENTRY_COHORT__:undefined});
     try{if(navigator.sendBeacon&&navigator.sendBeacon(endpoint,new Blob([body],{type:'text/plain'})))return;}catch(_){}
     if(typeof fetch==='function')fetch(endpoint,{method:'POST',body:body,headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',keepalive:true}).catch(function(){});
   }catch(_){}
@@ -98,7 +98,7 @@ setTimeout(function(){if(active()){stage('entry_error','request_timeout');flush(
  * listener through that transition and let the active collector own delivery. */
 const WHATSAPP_FORM_OBSERVER = `(function(){
   var w=window, selector='[data-template7-form] [data-template7-whatsapp]';
-  if(w.__T7_WHATSAPP_FORM_SUBMITTED__||!w.__ENTRY_FUNNEL_EARLY__)return;
+  if(w.__T7_WHATSAPP_FORM_SUBMITTED__||!w.__ENTRY_FUNNEL_EARLY__||document.documentElement.hasAttribute('data-t9-simple'))return;
   function record(name){
     if(w.__entryFunnel)w.__entryFunnel.emit(name);
     else if(w.__ENTRY_FUNNEL_EARLY__)w.__ENTRY_FUNNEL_EARLY__.record(name);

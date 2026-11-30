@@ -64,7 +64,8 @@ export function productionEntryFunnelBackend(): EntryFunnelBackend {
     } });
     const { data, error } = await db.rpc("record_entry_funnel_events", {
       p_landing_id: batch.landing_id, p_flow_id: batch.flow_id, p_template: batch.template, p_events: batch.events,
-    }).setHeader("x-entry-client-browser", cohort.browser).setHeader("x-entry-client-device", cohort.device);
+    }).setHeader("x-entry-client-browser", cohort.browser).setHeader("x-entry-client-device", cohort.device)
+      .setHeader("x-entry-experiment-cohort", batch.experiment_cohort ?? "");
     if (error) throw new Error("entry_funnel_unavailable");
     return data === true;
   } };

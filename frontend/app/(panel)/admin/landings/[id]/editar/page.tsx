@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { EntryExperimentCard } from "@/components/landing/EntryExperimentCard";
+import { ENTRY_EXPERIMENT_OWNER } from "@/lib/landing/entryExperiments";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
@@ -172,6 +174,7 @@ export default function AdminLandingEditarPage() {
   const id = params?.id as string | undefined;
   const [landing, setLanding] = useState<Landing | null>(null);
   const [savedTemplate6, setSavedTemplate6] = useState(false);
+  const [experimentOwner, setExperimentOwner] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [saveError, setSaveError, saveErrorNoticeKey] = useActionMessage<string | null>(null);
@@ -218,6 +221,7 @@ export default function AdminLandingEditarPage() {
           router.replace(BASE);
           return;
         }
+        setExperimentOwner(user.email?.toLowerCase() === ENTRY_EXPERIMENT_OWNER && owner.data?.user_id === user.id);
         setLanding(found);
         setSavedTemplate6(["template6", "template8"].includes(found.config.template));
         if (!initialName) {
@@ -628,6 +632,8 @@ export default function AdminLandingEditarPage() {
             <LandingUrlParametersCard landingName={landing.name} />
             <CtaDestinationSection config={landing.config} setConfig={setConfig} />
             <LandingTemplateSection config={landing.config} setConfig={setConfig} />
+            {experimentOwner && landing.config.template === "template9" && landing.config.ctaDestination === "atrio" &&
+              <EntryExperimentCard mask={landing.config.entryExperimentMask} onChange={entryExperimentMask => setConfig(c => ({ ...c, entryExperimentMask }))} />}
           </>
         )}
 

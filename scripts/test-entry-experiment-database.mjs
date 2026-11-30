@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+const moduleName = process.env.PGLITE_MODULE;
+const { PGlite } = await import(moduleName ? pathToFileURL(moduleName).href : "@electric-sql/pglite");
+const db = new PGlite();
+const owner = "11111111-1111-4111-8111-111111111111";
+const other = "22222222-2222-4222-8222-222222222222";
+try {
+  await db.exec(`create role anon; create role authenticated; create schema auth;
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+    create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+    create function auth.role() returns text language sql as $$ select current_setting('test.role',true) $$;
+    create table public.landings(user_id uuid primary key,config jsonb,landing_config jsonb);
+    create table public.entry_funnel_events(flow_id uuid, landing_id uuid,template int,environment text,received_at timestamptz default now(),source text,event_name text constraint entry_funnel_events_event_name_check check(event_name in ('chat_usable')));`);
+  await db.query("insert into auth.users values ($1,'goldencajeros@gmail.com',now()),($2,'other@example.test',now())",[owner,other]);
+  await db.exec(await readFile(new URL("../supabase/migrations/20261130193646_private_atrio_entry_experiments.sql", import.meta.url),"utf8"));
+  await db.query("select set_config('test.role','authenticated',false),set_config('test.uid',$1,false)",[other]);
+  await db.query("insert into landings values ($1,'{}','{}'),($2,'{}','{}')",[other,owner]);
+  const write = (user,mask) => db.query("update landings set config=jsonb_build_object('entryExperimentMask',$2::int),landing_config=jsonb_build_object('entryExperimentMask',$2::int) where user_id=$1",[user,mask]);
+  await assert.rejects(write(other,1), /private experiment/);
+  await assert.rejects(write(owner,1), /private experiment/);
+  await db.query("select set_config('test.uid',$1,false)",[owner]);
+  await write(owner,7);
+  await assert.rejects(write(owner,8), /invalid experiment/);
+  await assert.rejects(write(other,3), /private experiment/);
+  await db.query("select set_config('test.uid',$1,false)",[other]);
+  await assert.rejects(write(owner,0), /private experiment/);
+  await db.query("select set_config('test.uid',$1,false)",[owner]);
+  await write(owner,0);
+  await db.query("insert into entry_funnel_events(flow_id) values ($1)",[owner]);
+  await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({"x-entry-experiment-cohort":"v1-7-2"})]);
+  await db.query("insert into entry_funnel_events(flow_id) values ($1)",[other]);
+  assert.deepEqual((await db.query("select experiment_cohort from entry_funnel_events order by flow_id")).rows,[{experiment_cohort:null},{experiment_cohort:"v1-7-2"}]);
+  await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({"x-entry-experiment-cohort":"v1-1-7"})]);
+  await assert.rejects(db.query("insert into entry_funnel_events(flow_id) values ($1)",[other]),/entry_funnel_experiment_cohort_valid/);
+  for (const name of ["early_bank_visible","early_bank_copied","safari_open_attempt","external_browser_arrived"]) {
+    await db.query("insert into entry_funnel_events(flow_id,event_name,experiment_cohort) values ($1,$2,null)",[owner,name]);
+  }
+  await assert.rejects(db.query("insert into entry_funnel_events(flow_id,event_name,experiment_cohort) values ($1,'unknown_event',null)",[owner]),/entry_funnel_events_event_name_check/);
+  const report = (await readFile(new URL("./t9-entry-experiment-report.sql",import.meta.url),"utf8")).replace("8603832e-cec5-4e6f-a24c-6221bc7e0736",owner);
+  const log = (flow,name,cohort,source="unknown") => db.query("insert into entry_funnel_events(flow_id,landing_id,template,environment,source,event_name,experiment_cohort) values ($1,$2,9,'production',$3,$4,$5)",[flow,owner,source,name,cohort]);
+  await log(owner,"form_visible","v1-7-2");
+  await log(owner,"early_bank_copied",null);
+  await log(owner,"early_bank_copied",null);
+  await log(other,"form_visible","v1-7-0","synthetic");
+  const rows = (await db.query(report)).rows;
+  assert.equal(rows.length,1);
+  assert.equal(Number(rows[0].early_bank_copied),1);
+  assert.equal(Number(rows[0].wallet_copy_ready),0);
+  console.log("Verified private experiment ownership, mask bounds, legacy writes, activation, deactivation and cohort persistence on PostgreSQL.");
+} finally { await db.close(); }

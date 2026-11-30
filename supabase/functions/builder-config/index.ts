@@ -268,6 +268,7 @@ Deno.serve(async (req) => {
         : [];
       const merged = {
         ...cfg,
+        entryExperimentMask: publishedTemplate === 9 ? cfg.entryExperimentMask ?? 0 : 0,
         workspaceCurrency,
         tracking: {
           ...tracking,
@@ -392,6 +393,7 @@ Deno.serve(async (req) => {
 
     const payload = {
       schemaVersion: 1,
+      entryExperimentMask: templateNumber === 9 ? (data.config as Record<string, unknown>)?.entryExperimentMask ?? 0 : 0,
       updatedAt: asAny.updated_at ??
         new Date().toISOString(),
       id: data.id,

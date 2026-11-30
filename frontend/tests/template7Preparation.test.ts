@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readEarlyWallet } from "../lib/reyDeAses/integrations.server";
 import type { StartDependencies } from "../lib/reyDeAses/start.server";
 import {
   handleTemplate7PreparationAccount,
   handleTemplate7PreparationComplete,
   handleTemplate7PreparationFinalize,
+  handleTemplate7PreparationWallet,
   handleTemplate7Prepare,
 } from "../lib/reyDeAses/preparation.server";
 
@@ -463,4 +465,77 @@ test("Bet30 preparation uses the generic gateway and carries only a cosmetic ski
   assert.equal(url.searchParams.get('skin'), 'bet30');
   assert.match(url.searchParams.get('t') || '', /^p1\./);
   assert.equal(url.searchParams.size, 2);
+});
+
+test("early wallet requires a confirmed new T9 account, enabled branch and authenticated continuation", async () => {
+  const at = Date.now();
+  const makeRequest = (body: object, secret = env.TEMPLATE7_PREPARATION_API_KEY) => new Request("https://issuer.test/private", {
+    method: "POST", headers: {"Content-Type":"application/json", Cookie:`lb_cid=${deviceId}`, Authorization:`Bearer ${secret}`},
+    body: JSON.stringify(body),
+  });
+  const wallet = {cbu:"0000000000000000000001",holder:"Test",alias:null,revision:"2"};
+  for (const [mask,cohort,created,eligible] of [
+    [7,"v1-7-6",true,true], [7,"v1-7-0",true,false], [7,"v1-7-6",false,false], [0,"v1-7-6",true,false], [4,"v1-7-6",true,false],
+  ] as const) {
+    const d = deps();
+    const original = d.db.landing;
+    d.db.landing = async (...args) => {
+      const base = await original(...args);
+      return base && {...base,config:{template:"template9",ctaDestination:"atrio",targetProvider:"rey_de_ases"},landing_config:{layout:{template:9},entryExperimentMask:mask}};
+    };
+    const resolve = d.resolveAccount;
+    d.resolveAccount = async input => ({...await resolve(input),created});
+    const resolvePlayer = d.resolvePlayer;
+    d.resolvePlayer = async input => ({...await resolvePlayer(input), manager_connection_id: ownerId});
+    const issued = await handleTemplate7Prepare(makeRequest({...payload,experiment_cohort:cohort}), env, at);
+    const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
+    const result = await handleTemplate7PreparationAccount(makeRequest({token}),env,d,at+1);
+    assert.equal(result.status,200);
+    const body = await result.json();
+    assert.equal(body.entry_experiment?.early_bank === true,eligible);
+    let reads = 0;
+    const lookup = async (id: string) => {assert.equal(id,landingId);reads++;return wallet;};
+    const claims = {continuation_token:body.continuation_token};
+    assert.equal((await handleTemplate7PreparationWallet(makeRequest(claims,"wrong"),env,lookup,at+2)).status,401);
+    assert.equal((await handleTemplate7PreparationWallet(makeRequest({continuation_token:"invalid"}),env,lookup,at+2)).status,410);
+    const opened = await handleTemplate7PreparationWallet(makeRequest(claims),env,lookup,at+2);
+    assert.equal(opened.status,200);
+    assert.deepEqual(await opened.json(),{wallet:eligible?wallet:null});
+    assert.equal(reads,eligible?1:0);
+    assert.ok(!JSON.stringify(body).includes(wallet.cbu));
+  }
+});
+
+test("PBAdmin early wallet accepts a positive numeric revision and reads the new destination again before copy", async (t) => {
+  const originalOrigin = process.env.INTERNAL_CHAT_ORIGIN;
+  const originalSecret = process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY;
+  process.env.INTERNAL_CHAT_ORIGIN = "https://chat.example.com";
+  process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY = "test-wallet-read";
+  t.after(() => {
+    if (originalOrigin === undefined) delete process.env.INTERNAL_CHAT_ORIGIN; else process.env.INTERNAL_CHAT_ORIGIN = originalOrigin;
+    if (originalSecret === undefined) delete process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY; else process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY = originalSecret;
+  });
+  const connectionId = "99999999-9999-4999-8999-999999999999";
+  const player = { advisor_id: advisorId, advisor_slug: "test", player_id: playerId, device_id: deviceId,
+    created: true, player_provider_account_id: providerAccountId, target_provider: "rey_de_ases" as const,
+    provider_account_created: true, manager_connection_id: connectionId };
+  let version = 1;
+  let activeConnection = connectionId;
+  const cbu = () => String(version).padStart(22, "0");
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    assert.equal(init.cache, "no-store");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-wallet-read");
+    if (url.pathname.endsWith("/configuration"))
+      return Response.json({mode:"fixed",destinations:[{connection_id:activeConnection}]});
+    assert.equal(url.pathname, "/api/gateway/players/early-wallet");
+    assert.equal(JSON.parse(String(init.body)).player_provider_account_id, providerAccountId);
+    return Response.json({wallet:{cbu:cbu(),holder:"Test",alias:null,revision:version}});
+  });
+  assert.deepEqual(await readEarlyWallet(landingId, player), {cbu:cbu(),holder:"Test",alias:null,revision:"1"});
+  version = 2;
+  assert.deepEqual(await readEarlyWallet(landingId, player), {cbu:cbu(),holder:"Test",alias:null,revision:"2"});
+  version = 0;
+  assert.equal(await readEarlyWallet(landingId, player), null);
+  version = 3; activeConnection = providerAccountId;
+  assert.equal(await readEarlyWallet(landingId, player), null);
 });

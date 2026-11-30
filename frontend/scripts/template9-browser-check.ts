@@ -25,7 +25,7 @@ async function main(){
     const browser=await engine.launch({headless:true});
     try{
       for(const classic of [false,true])for(const provider of Object.keys(origins) as TargetProvider[]){
-        for(const scenario of ['fresh-meta',...(provider==='ganamos_net'?['organic','early-click','retry','reentry','small-screen','desktop','keyboard']:[]),...(provider==='multi_skin'?['bet30']:[])]){
+        for(const scenario of ['fresh-meta',...(provider==='ganamos_net'?['organic','early-click','retry','reentry','small-screen','desktop','keyboard','experiment-simple','experiment-control']:[]),...(provider==='multi_skin'?['bet30']:[])]){
           if(process.argv.length>2&&!process.argv.slice(2).includes(scenario))continue;
           console.log(`${browserName} ${classic?'classic':'builder'} ${provider} ${scenario}`);
           const context=await browser.newContext({userAgent:ua,viewport:scenario==='desktop'?{width:1440,height:900}:scenario==='small-screen'?{width:320,height:568}:{width:390,height:844}});
@@ -55,7 +55,13 @@ async function main(){
           let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve});let attempts=0;
           const origin=classic?'https://classic.entry.invalid':'https://builder.entry.invalid';
           const url=origin+(classic?'/fixture':'/l/fixture')+(scenario==='organic'?'':'?fbclid=CurrentFixtureClick&utm_source=facebook');
-          const theme={...switchLandingTemplate(DEFAULT_CONFIG,'template9'),ctaMetaEvent,targetProvider:provider,template7WhatsappEnabled:scenario==='keyboard',multiSkinCode:scenario==='bet30'?'bet30' as const:'ganamos_plus' as const};
+          const variantTrial = scenario.startsWith('experiment-');
+          if (variantTrial) {
+            await context.addInitScript(({key, bucket}) => localStorage.setItem(key, String(bucket)), {
+              key: 't9:ab:v1:' + id(1), bucket: scenario === 'experiment-simple' ? 7 : 0,
+            });
+          }
+          const theme={...switchLandingTemplate(DEFAULT_CONFIG,'template9'),ctaMetaEvent,targetProvider:provider,entryExperimentMask:variantTrial ? 7 : undefined,template7WhatsappEnabled:scenario==='keyboard' || variantTrial,multiSkinCode:scenario==='bet30'?'bet30' as const:'ganamos_plus' as const};
           const payload=buildLandingConfig({id:id(1),name:'fixture',comment:'',pixelId:'123456789',postUrl:'https://events.invalid/conversions',landingTag:'TEST',config:theme});
           const config={...payload,layout:{...payload.layout,ctaPosition:'bottom'}};
           const html=classic?renderClassicTemplate7Html({slug:'fixture',config},`function getOrCreateDeviceId(){return '${id(9)}';}`):renderPublicLandingHtml({slug:'fixture',config});
@@ -81,7 +87,8 @@ async function main(){
               assert.equal(events.length,1,'one selected event precedes creation, including a failed attempt');
               assert.equal(events[0].name,ctaMetaEvent);
               if(ctaMetaEvent==='CompleteRegistration')assert.equal(events[0].data.status,'registered');
-              attempts++;if(scenario==='retry'&&attempts===1)return route.fulfill({status:503,json:{error:'integration_pending',retryable:false}});
+              if (variantTrial) assert.equal((body as any).experiment_cohort,scenario==='experiment-simple'?'v1-7-7':'v1-7-0');
+              attempts++;if(scenario==='retry' &&attempts===1)return route.fulfill({status:503,json:{error:'integration_pending',retryable:false}});
               return route.fulfill({json:{handoff_url:origins[provider]+(classic?'/start?t=fixture-valid':'/prepare?t=p1.fixture-valid')+'&ef=e1.signed-fixture'+(scenario==='bet30'?'&skin=bet30':'')}});
             }
             if(u.origin===origins[provider]&&['/prepare','/start'].includes(u.pathname))return route.fulfill({contentType:'text/html',body:'<main data-gateway-ready>Gateway</main>'});
@@ -91,6 +98,11 @@ async function main(){
           });
           await page.goto(url,{waitUntil:scenario==='early-click'?'commit':'domcontentloaded'});
           if(scenario!=='early-click')await page.waitForFunction(()=>Boolean((window as any).__T7_RUNTIME_READY__));
+          if (variantTrial) {
+            assert.equal(await page.locator('[data-template7-whatsapp]').isVisible(), scenario==='experiment-control');
+            assert.equal(await page.locator('[data-template7-name]').isVisible(), true);
+            assert.equal(await page.locator('[data-public-landing-cta]').isVisible(), true);
+          }
           if(scenario==='reentry')assert.equal(requests.filter(r=>r.path==='/resume').length,1);
           else assert.equal(requests.filter(r=>r.path==='/resume').length,0);
           if(['fresh-meta','small-screen','desktop','keyboard'].includes(scenario)){

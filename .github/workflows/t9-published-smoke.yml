@@ -1,0 +1,27 @@
+name: Verificar Template 9 publicado
+on:
+  deployment_status:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: t9-smoke-${{ github.event.deployment.id || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  journey:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && github.event.deployment.production_environment == true) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      QA_URL: ${{ vars.T9_SMOKE_LANDING_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verificar landing de prueba configurada
+        run: test -n "$QA_URL"
+      - run: npm ci --prefix frontend --no-audit --no-fund
+      - working-directory: frontend
+        run: npx --no-install playwright install --with-deps chromium
+      - run: node scripts/smoke-published-t9.mjs "$QA_URL"

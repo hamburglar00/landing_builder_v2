@@ -1,5 +1,5 @@
 import type { StartRequest } from "./contracts";
-import { validateEntryFunnelContext } from "../landing/entryFunnel";
+import { validExperimentCohort, validateEntryFunnelContext } from "../landing/entryFunnel";
 import { entryFunnelGatewayOrigins } from "../landing/entryFunnel.origins.server";
 import { normalizeArgentinaWhatsapp } from "../landing/argentinaWhatsapp";
 
@@ -35,6 +35,7 @@ export function parseTemplate7StartPayload(value: unknown): StartRequest | null 
     if (field) attribution[key] = field;
   }
   return {
+    ...(validExperimentCohort(data.experiment_cohort) ? { experiment_cohort: data.experiment_cohort } : {}),
     ...(funnel && funnel.landing_id === data.landing_id ? { entry_funnel: funnel } : {}),
     ...(data.card_index !== undefined ? { card_index: Number(data.card_index) } : {}),
     landing_id: String(data.landing_id), landing_slug: String(data.landing_slug), name,

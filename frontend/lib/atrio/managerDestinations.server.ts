@@ -94,9 +94,18 @@ export async function handleManagerDestinations(request: Request, backend: Desti
         input.destinations.some((d: unknown) => !d || typeof d !== "object" || !uuid.test(String(Reflect.get(d, "connection_id"))) || !Number.isInteger(Reflect.get(d, "weight")) || Reflect.get(d, "weight") < 1 || Reflect.get(d, "weight") > 1000) ||
         new Set(input.destinations.map((d: { connection_id: string }) => d.connection_id)).size !== input.destinations.length ||
         (input.mode === "fixed" && input.destinations.length !== 1)) return json({ error: "Elegí destinos válidos; el modo fijo requiere un solo bot." }, 400);
+    if (input.destinations.length > 1) {
+      const directory = await readDirectory() as { advisors: { connections: { connection_id: string; target_provider: string; manager_type: string; active: boolean }[] }[] };
+      const eligible = new Set(directory.advisors.flatMap(a => a.connections)
+        .filter(bot => bot.active && bot.target_provider === input.targetProvider && bot.manager_type === "mkt")
+        .map(bot => bot.connection_id));
+      if (input.destinations.some((d: { connection_id: string }) => !eligible.has(d.connection_id))) {
+        return json({ error: "Full Carga requiere un único destino activo para este casino. Para repartir, seleccioná solo bots MKT." }, 409);
+      }
+    }
     // Validate and atomically save the explicit pool before expanding authorization:
     // a rejected pool must never alter the legacy landing's eligible advisors.
-    const saved = await backend.call("configure", { ...scope, mode: input.mode, criterion: input.criterion, destinations: input.destinations });
+    const saved = await backend.call("configure", { ...scope, mode: input.destinations.length === 1 ? "fixed" : input.mode, criterion: input.criterion, destinations: input.destinations });
     try { await backend.assign(token, landing.id, clients.map(client => client.id)); }
     catch { return json({ error: "Los destinos se guardaron, pero falta vincularlos con la landing. Volvé a guardar la landing para completar.", saved: true }, 503); }
     return json(saved as object);

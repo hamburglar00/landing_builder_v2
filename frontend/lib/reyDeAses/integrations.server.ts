@@ -1,5 +1,6 @@
 import type { GatewayEntryWait } from "../landing/gatewayEntry";
-import { safeProvisionTiming } from "./performance.server";
+import { provisionRequestDiagnostics, safeProvisionTiming } from "./performance.server";
+import { entryLogTrace } from "../landing/entryFunnel.server";
 import type { AssignedAdvisor, Api2ResolveAccountRequest, HandoffResult, LinkedProviderAccount, TargetAccount, ResolvedPlayer, PlayerResolveRequest } from "./contracts";
 import type { MultiSkinCode, TargetProvider } from "../landing/types";
 import { isDeviceId } from "./clientIdentity.server";
@@ -56,6 +57,25 @@ async function postJson(origin: URL, path: string, key: string | undefined, body
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Optional presentation after account creation. Rechecks the configured manager and wallet on every copy. */
+export async function readEarlyWallet(landingId: string, player: ResolvedPlayer) {
+  const origin = configuredOrigin(process.env.INTERNAL_CHAT_ORIGIN);
+  const secret = process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY;
+  const configuration = await postJson(origin, "/api/gateway/manager-destinations/configuration", secret, {
+    landing_id: landingId, target_provider: player.target_provider, allowed_advisor_ids: [player.advisor_id],
+  });
+  if (configuration.mode !== "fixed" || !Array.isArray(configuration.destinations) || configuration.destinations.length !== 1 ||
+      configuration.destinations[0]?.connection_id !== player.manager_connection_id) return null;
+  const response = await postJson(origin, "/api/gateway/players/early-wallet", secret, {
+    advisor_id: player.advisor_id, player_id: player.player_id, player_provider_account_id: player.player_provider_account_id,
+    target_provider: player.target_provider, manager_connection_id: player.manager_connection_id,
+  });
+  const wallet = response.wallet as Record<string, unknown> | null;
+  if (!wallet || typeof wallet.cbu !== "string" || !/^[0-9]{22}$/.test(wallet.cbu) || typeof wallet.holder !== "string" || !wallet.holder.trim()) return null;
+  if (typeof wallet.revision !== "number" || !Number.isSafeInteger(wallet.revision) || wallet.revision <= 0) return null;
+  return { cbu: wallet.cbu, holder: wallet.holder, alias: typeof wallet.alias === "string" ? wallet.alias : null, revision: String(wallet.revision) };
 }
 
 export function api2Readiness(): "integration_pending" | null {
@@ -126,6 +146,7 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35_000);
   try {
+    const started = performance.now();
     const response = await fetch(
       new URL(`/api/v1/bot/managers/${request.manager_id}/players`, origin),
       {
@@ -145,6 +166,12 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
       },
     );
     const provisionTiming = safeProvisionTiming(response.headers.get("server-timing"));
+    console.info(JSON.stringify({
+      source: "landing_builder.performance", stage: "api2_provision_response",
+      ...entryLogTrace({request_id: request.request_id ?? response.headers.get("x-request-id")}),
+      ...provisionRequestDiagnostics(response.headers, performance.now() - started),
+      http_status: response.status,
+    }));
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
       const retryable = failure?.error?.retryable === true ||

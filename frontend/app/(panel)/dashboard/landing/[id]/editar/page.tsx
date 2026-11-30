@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { EntryExperimentCard } from "@/components/landing/EntryExperimentCard";
+import { ENTRY_EXPERIMENT_OWNER } from "@/lib/landing/entryExperiments";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
@@ -172,6 +174,7 @@ export default function DashboardLandingEditarPage() {
   const id = params?.id as string | undefined;
   const [landing, setLanding] = useState<Landing | null>(null);
   const [savedTemplate6, setSavedTemplate6] = useState(false);
+  const [experimentOwner, setExperimentOwner] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [saveError, setSaveError, saveErrorNoticeKey] = useActionMessage<string | null>(null);
@@ -225,6 +228,7 @@ export default function DashboardLandingEditarPage() {
           fetchGerenciaWorkGroups(user.id, found.workspaceCurrency),
         ]);
         const clients = await fetchAtrioClients(user.id, found.workspaceCurrency);
+        setExperimentOwner(user.email?.toLowerCase() === ENTRY_EXPERIMENT_OWNER && found.userId === user.id);
         setLanding(found);
         setSavedTemplate6(["template6", "template8"].includes(found.config.template));
         if (!initialName) {
@@ -635,6 +639,8 @@ export default function DashboardLandingEditarPage() {
             <LandingUrlParametersCard landingName={landing.name} />
             <CtaDestinationSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} />
             <LandingTemplateSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} />
+            {experimentOwner && landing.config.template === "template9" && landing.config.ctaDestination === "atrio" &&
+              <EntryExperimentCard mask={landing.config.entryExperimentMask} onChange={entryExperimentMask => setConfig(c => ({ ...c, entryExperimentMask }))} />}
           </>
         )}
 

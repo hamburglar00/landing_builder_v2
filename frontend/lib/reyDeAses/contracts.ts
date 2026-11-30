@@ -2,6 +2,7 @@ import type { MultiSkinCode, TargetProvider } from "../landing/types";
 import type { EntryFunnelContext } from "../landing/entryFunnel";
 
 export type StartRequest = {
+  experiment_cohort?: string;
   entry_funnel?: EntryFunnelContext;
   landing_id: string;
   card_index?: number;

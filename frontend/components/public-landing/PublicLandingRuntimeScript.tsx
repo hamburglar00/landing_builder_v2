@@ -217,6 +217,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           body: JSON.stringify({
             landing_id: cfg.landingId,
             landing_slug: cfg.slug,
+            experiment_cohort: window.__T9_ENTRY_COHORT__,
             entry_funnel: window.__entryFunnel ? window.__entryFunnel.context() : undefined,
             name: name,
             phone: phone || undefined,

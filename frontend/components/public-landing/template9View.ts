@@ -18,6 +18,10 @@ export function renderTemplate9View(config: PublicLandingConfig, preview: boolea
 export const TEMPLATE9_UI_SCRIPT = `<script>(function(){
   var root=document.querySelector('.template9');
   if(!root)return;
+  if(document.documentElement.hasAttribute('data-t9-simple')){
+    var optionalPhone=root.querySelector('[data-template7-whatsapp]');
+    if(optionalPhone){optionalPhone.value='';optionalPhone.disabled=true}
+  }
   var notice=root.querySelector('[data-template9-cookie-notice]');
   try{if(localStorage.getItem('template9:cookie-notice:v1')==='ack')notice.hidden=true}catch(e){}
   root.addEventListener('click',function(event){

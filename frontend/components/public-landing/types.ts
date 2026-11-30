@@ -104,6 +104,7 @@ export type PublicLandingConfig = {
       email?: boolean;
     };
   };
+  entryExperimentMask?: number;
   template7Capture?: {
     whatsapp?: boolean;
   };

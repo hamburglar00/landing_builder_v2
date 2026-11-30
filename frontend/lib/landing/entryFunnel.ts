@@ -1,6 +1,6 @@
 /** Internal diagnostics only. These identifiers are never accepted as authentication. */
 export const ENTRY_FUNNEL_EVENTS = [
-  "navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "telemetry_loss",
+  "navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "early_bank_visible", "early_bank_copied", "safari_open_attempt", "external_browser_arrived", "telemetry_loss",
   "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected",
   "whatsapp_field_visible", "whatsapp_field_focus", "whatsapp_field_started", "whatsapp_form_submitted",
   "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded",
@@ -89,7 +89,13 @@ export type EntryFunnelEvent = EntryFunnelProvenance & EntryFunnelObservation & 
   error_stage?: typeof ENTRY_FUNNEL_ERROR_STAGES[number]; duration_ms?: number;
   phase?: typeof ENTRY_FUNNEL_PHASES[number]; attempt_id?: string; attempt_number?: number; account_kind?: "new" | "existing";
 };
-export type EntryFunnelBatch = { landing_id: string; flow_id: string; template: EntryFunnelTemplate; events: EntryFunnelEvent[] };
+export function validExperimentCohort(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const parts = /^v1-([1-7])-([0-7])$/.exec(value);
+  return !!parts && (Number(parts[1]) & Number(parts[2])) === Number(parts[2]);
+}
+
+export type EntryFunnelBatch = { experiment_cohort?: string; landing_id: string; flow_id: string; template: EntryFunnelTemplate; events: EntryFunnelEvent[] };
 const providers = ["rey_de_ases", "ases_del_norte", "ganamos_net", "multi_skin"];
 const skins = ["jugamos", "ganamos_plus", "casino_zeus", "bet30", "gana_en_casa", "celu_apuestas", "casino_zeta", "oro_puro", "fortu_bet", "gran_poseidon", "kona_bet", "mega_faraon", "camel_bet", "rhino_play"];
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -132,8 +138,9 @@ export function validateEntryFunnelContext(value: unknown, now = Date.now(), tru
 
 /** Reject unknown properties instead of accidentally retaining names, tokens, URLs or free-form errors. */
 export function validateEntryFunnelBatch(value: unknown): EntryFunnelBatch | null {
-  if (!record(value) || Object.keys(value).some(key => !["landing_id", "flow_id", "template", "events"].includes(key)) ||
+  if (!record(value) || Object.keys(value).some(key => !["landing_id", "flow_id", "template", "events", "experiment_cohort"].includes(key)) ||
     !uuid.test(String(value.landing_id)) || !uuid.test(String(value.flow_id)) || ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(Number(value.template)) ||
+    (value.experiment_cohort !== undefined && (value.template !== 9 || !validExperimentCohort(value.experiment_cohort))) ||
     typeof value.template !== "number" || !Array.isArray(value.events) || value.events.length < 1 || value.events.length > 20) return null;
   const events: EntryFunnelEvent[] = [];
   for (const row of value.events) {
@@ -159,5 +166,5 @@ export function validateEntryFunnelBatch(value: unknown): EntryFunnelBatch | nul
       ...(row.account_kind ? { account_kind: row.account_kind as "new" | "existing" } : {}),
       ...(row.status ? { status: row.status as number } : {}) });
   }
-  return { landing_id: String(value.landing_id), flow_id: String(value.flow_id), template: value.template as EntryFunnelTemplate, events };
+  return { landing_id: String(value.landing_id), flow_id: String(value.flow_id), template: value.template as EntryFunnelTemplate, events, ...(typeof value.experiment_cohort === "string" ? { experiment_cohort: value.experiment_cohort } : {}) };
 }

@@ -1,3 +1,4 @@
+import { experimentHead } from "../../lib/landing/entryExperiments";
 import { renderTemplate8View as renderTemplate8, renderTemplate7View as renderTemplate7, renderTemplate6View as renderTemplate6 } from "./template8View";
 import { renderTemplate9View, TEMPLATE9_UI_SCRIPT } from "./template9View";
 import { TEMPLATE9_CSS } from "./template9Css";
@@ -740,7 +741,7 @@ export function renderPublicLandingHtml(params: RenderParams) {
     ? `<script>(()=>{const input=document.querySelector('[data-template7-name]');if(!input)return;const names=${JSON.stringify(TEMPLATE7_EXAMPLE_NAMES)};input.placeholder='Ej.: '+names[Math.floor(Math.random()*names.length)];})();</script>`
     : "";
 
-  const html = `<!doctype html><html lang="es"${canvasAttribute}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 1) as EntryFunnelTemplate, engine, apiBase: params.apiBase, captureWhatsapp: config.template7Capture?.whatsapp })}</script><title>${escapeHtml(
+  const html = `<!doctype html><html lang="es"${canvasAttribute}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${experimentHead(config)}<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 1) as EntryFunnelTemplate, engine, apiBase: params.apiBase, captureWhatsapp: config.template7Capture?.whatsapp })}</script><title>${escapeHtml(
     metadata.title,
   )}</title>${buildPublicMetadataTags(
     config,
@@ -778,7 +779,7 @@ export function renderClassicTemplate7InlineHtml(params: RenderParams, deviceIdS
   const pixelId = String(config.tracking?.pixelId || "").trim().replace(/\D+/g, "");
   const isTemplate8 = config.layout?.template === 8;
   const originalAsset = renderTemplate7RuntimeAsset(params.slug, config, deviceIdScript);
-  const runtimeAsset = { ...originalAsset, preload: (includeTelemetryBootstrap ? `<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 7) as EntryFunnelTemplate, engine: 'classic', captureWhatsapp: config.template7Capture?.whatsapp })}</script>` : '') + originalAsset.preload };
+  const runtimeAsset = { ...originalAsset, preload: (includeTelemetryBootstrap ? `${experimentHead(config)}<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 7) as EntryFunnelTemplate, engine: 'classic', captureWhatsapp: config.template7Capture?.whatsapp })}</script>` : '') + originalAsset.preload };
   const html = `${runtimeAsset.preload}${runtimeAsset.config}${isTemplate8 ? "" : renderScriptElement(AtrioPrewarmScript({ slug: params.slug, landingId: config.id || "", deviceIdScript }))}${buildPreloadLinks(config)}<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>${pixelScriptForTemplate(pixelId, params.slug, config.tracking?.phoneCountryCode || "54", 7)}${buildPixelNoscript(pixelId)}${renderTemplate({ ...params, config, legalBasePath: `/${encodeURIComponent(params.slug)}` })}${renderPrivacyFooter(config.layout?.template === 9 ? config : { ...config, layout: { ...config.layout, template: 0 } })}${runtimeAsset.script}${resourceWarmup(config)}`;
   if (isTemplate8) return html;
   const reentry = buildTemplate7ReentryScript(template7GatewayOrigin(config), `/${encodeURIComponent(params.slug)}`, config.tracking?.target_provider !== "multi_skin");
@@ -792,7 +793,7 @@ export function renderClassicTemplate7Html(params: RenderParams, deviceIdScript:
   const gatewayOrigin = template7GatewayOrigin(params.config);
   const origins = [process.env.NEXT_PUBLIC_SUPABASE_URL, gatewayOrigin, ...(params.config.tracking?.pixelId ? ['https://www.facebook.com', 'https://connect.facebook.net'] : [])];
   const connections = [...new Set(origins.flatMap(origin => { try { return origin ? [new URL(origin).origin] : []; } catch { return []; } }))].map(origin => `<link rel="preconnect" href="${escapeHtml(origin)}"${origin === gatewayOrigin ? '' : ' crossorigin'}>`).join('');
-  return `<!doctype html><html lang="es"${brand ? template9CanvasAttribute(brand) : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${PUBLIC_LANDING_FAVICON_LINK}<meta name="theme-color" content="${brand?.deep ?? "#000000"}"><title>${escapeHtml(metadata.title)}</title>${buildPublicMetadataTags(params.config, params.slug, params.canonicalUrl)}${connections}<script>${buildLandingEntryFunnelScript({ landingId: params.config.id || '', template: (params.config.layout?.template || 7) as EntryFunnelTemplate, engine: 'classic', captureWhatsapp: params.config.template7Capture?.whatsapp })}</script></head><body>${renderClassicTemplate7InlineHtml(params, deviceIdScript, false)}</body></html>`;
+  return `<!doctype html><html lang="es"${brand ? template9CanvasAttribute(brand) : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${PUBLIC_LANDING_FAVICON_LINK}<meta name="theme-color" content="${brand?.deep ?? "#000000"}"><title>${escapeHtml(metadata.title)}</title>${buildPublicMetadataTags(params.config, params.slug, params.canonicalUrl)}${connections}${experimentHead(params.config)}<script>${buildLandingEntryFunnelScript({ landingId: params.config.id || '', template: (params.config.layout?.template || 7) as EntryFunnelTemplate, engine: 'classic', captureWhatsapp: params.config.template7Capture?.whatsapp })}</script></head><body>${renderClassicTemplate7InlineHtml(params, deviceIdScript, false)}</body></html>`;
 }
 
 /** All templates share delivery/assets; classic retains its identity and API adapter. */

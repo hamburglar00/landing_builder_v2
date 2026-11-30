@@ -70,6 +70,21 @@ export function safeProvisionTiming(header?: string | null): string {
   return Array.from(timings, ([name, ms]) => "atrio_" + name + ";dur=" + ms).join(", ");
 }
 
+/** Both clocks measure durations. The remainder also includes queuing and middleware. */
+export function provisionRequestDiagnostics(headers: Headers, elapsed: number) {
+  const header = headers.get("server-timing") ?? "";
+  const total = header.length <= 1024 && header.match(/(?:^|,\s*)atrio_total;dur=(\d{1,8})(?:\s*,|$)/);
+  const measured = total ? Number(total[1]) : null;
+  const roundTrip = Math.round(elapsed);
+  const region = headers.get("x-provision-region") ?? "";
+  return {
+    api2_region: /^[a-z]{2}(?:-[a-z0-9]+){1,3}-[0-9]+$/.test(region) ? region : null,
+    round_trip_to_headers_ms: roundTrip,
+    api2_total_ms: measured,
+    outside_api2_handler_ms: measured !== null && roundTrip >= measured ? roundTrip - measured : null,
+  };
+}
+
 // Older gateways validate the entire Server-Timing header against the original phase list.
 export function separatePreparationTiming(headers: Headers): void {
   const timing = headers.get("server-timing");

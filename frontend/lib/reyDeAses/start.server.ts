@@ -1,3 +1,4 @@
+import { assignedExperiment } from "../landing/entryExperiments";
 import { usesAccountCreationScreen, gatewayEntryWait, type GatewayEntryWait } from "../landing/gatewayEntry";
 import { confirmTemplate8Destination } from "../atrio/template7Destination.server";
 import { template8Provider, template8SkinCode } from "../landing/template8";
@@ -48,6 +49,8 @@ export type StartDependencies = {
 };
 
 export type Template7PreparedStart = {
+  experiment?: NonNullable<ReturnType<typeof assignedExperiment>>;
+  experimentLandingId?: string;
   newAccountCredentials?: boolean;
   returningAccount?: true | "direct";
   entryWait?: GatewayEntryWait;
@@ -243,9 +246,12 @@ async function handleTemplate7StartInner(
     const pending = deps.api2Status();
     if (pending) return json({ error: pending }, 503);
     const effectiveDeviceId = identity.deviceId;
+    const configuredExperiment = effectiveConfig.template === "template9"
+      ? assignedExperiment(landing.landing_config, payload.experiment_cohort) : undefined;
+    const simpleForm = !!configuredExperiment && (Number(configuredExperiment.cohort.split("-")[2]) & 1) !== 0;
     const resolveInput: PlayerResolveRequest = { advisor: resolvedAdvisor, deviceId: effectiveDeviceId, name: payload.name,
       ...(payload.phone ? { phone: payload.phone } : {}),
-      ...(effectiveConfig.template === "template7" || effectiveConfig.template === "template9" ? { whatsappRequested: effectiveConfig.template7WhatsappEnabled === true } : {}),
+      ...(effectiveConfig.template === "template7" || effectiveConfig.template === "template9" ? { whatsappRequested: !simpleForm && effectiveConfig.template7WhatsappEnabled === true } : {}),
       landingId: landing.id, landingSlug: landing.name, promoCode: payload.promo_code, targetProvider: provider };
     const player = validateResolvedPlayer(await timedServerStage(
       "template7_start",
@@ -277,7 +283,9 @@ async function handleTemplate7StartInner(
     const newAccountCredentials = creationScreen && account.created;
     const returningAccount = !account.created && (effectiveConfig.template === "template7" || effectiveConfig.template === "template9")
       ? creationScreen ? true : "direct" : undefined;
+    const experiment = account.created ? configuredExperiment : undefined;
     const prepared: Template7PreparedStart = {
+      ...(experiment ? { experiment, experimentLandingId: landing.id } : {}),
       ...(entryWait ? { entryWait } : {}),
       ...(newAccountCredentials ? { newAccountCredentials } : {}),
       ...(returningAccount ? { returningAccount } : {}),

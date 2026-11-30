@@ -21,6 +21,13 @@ for (const repo of ['ases-gateway', 'ganamos-gateway', 'multi-skin-gateway']) {
   if (process.argv.includes('--check')) {
     if (!(await readFile(destination)).equals(source)) throw new Error(`SDK desactualizado: ${repo}`);
   } else await writeFile(destination, source);
+  for (const asset of ['gateway-early-wallet.js', 'gateway-share-client.js', 'gateway-share-worker.js']) {
+    const expected = await readFile(productPath('landing-autologuin', 'public', asset));
+    const target = productPath(repo, 'public', asset);
+    if (process.argv.includes('--check')) {
+      if (!(await readFile(target)).equals(expected)) throw new Error('Asset de ingreso o comprobante desactualizado: ' + repo + '/' + asset);
+    } else await writeFile(target, expected);
+  }
   const capture = await readFile(productPath('landing-autologuin', 'src/lib/gateway-app-capture.ts'));
   const captureDestination = pathToFileURL(productPath(repo, 'src/lib/gateway-app-capture.ts'));
   if (process.argv.includes('--check')) {

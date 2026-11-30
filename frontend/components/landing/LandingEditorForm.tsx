@@ -54,7 +54,7 @@ function updateConfig(
   setConfig((prev) => ({ ...prev, ...patch }));
 }
 
-function ToggleSwitch({
+export function ToggleSwitch({
   checked,
   onChange,
   label,

@@ -197,6 +197,7 @@ export interface LandingThemeConfig {
   /** Proveedor de cuenta del Template 7; no lo decide el navegador. */
   targetProvider: TargetProvider;
   /** Pide WhatsApp de forma opcional en Template 7 y lo envía a Atrio si es válido. */
+  entryExperimentMask?: number;
   template7WhatsappEnabled: boolean;
   /** Optional: legacy rows inherit the product setting until explicitly configured. */
   gatewayEntry?: import("./gatewayEntry").GatewayEntry;

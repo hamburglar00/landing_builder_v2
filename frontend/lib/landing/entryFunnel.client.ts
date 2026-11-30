@@ -40,7 +40,7 @@ export function installEntryFunnel(config: {
   // A supplied context can run after a cross-origin handoff: its caller owns the
   // authenticated proxy endpoint. Only the landing itself selects this local path.
   if (!suppliedContext && telemetryPath) endpoint = telemetryPath;
-  const allowed = ["navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "telemetry_loss", "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected", "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded", "iframe_loaded", "chat_bootstrap_ready", "welcome_ready", "wallet_ready", "chat_usable", "chat_ready", "entry_error", "visibility_hidden", "resumed", "stage_timing", "casino_account_ready", "entry_retry", "attempt_started", "cta_available", "outbound_requested", "credentials_visible", "continue_clicked", "access_ready"];
+  const allowed = ["navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "early_bank_visible", "early_bank_copied", "safari_open_attempt", "external_browser_arrived", "telemetry_loss", "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected", "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded", "iframe_loaded", "chat_bootstrap_ready", "welcome_ready", "wallet_ready", "chat_usable", "chat_ready", "entry_error", "visibility_hidden", "resumed", "stage_timing", "casino_account_ready", "entry_retry", "attempt_started", "cta_available", "outbound_requested", "credentials_visible", "continue_clicked", "access_ready"];
   const whatsappStages = ["whatsapp_field_visible", "whatsapp_field_focus", "whatsapp_field_started", "whatsapp_form_submitted"];
   if (!suppliedContext && [7, 9].includes(Number(template)) && (metadata.engine === "constructor" || metadata.engine === "classic")) allowed.push(...whatsappStages);
   const provisionDetails = ["manager_lookup", "provider_configuration", "manager_authentication", "player_create"];
@@ -139,6 +139,7 @@ export function installEntryFunnel(config: {
   function body(events: Array<Record<string, unknown>>) {
     const proof = config.diagnosticProof?.();
     return JSON.stringify({ landing_id: flow.landing_id, flow_id: flow.flow_id, template: flow.template, events,
+      ...(flow.template === 9 && browser ? { experiment_cohort: (browser as Window & { __T9_ENTRY_COHORT__?: string }).__T9_ENTRY_COHORT__ } : {}),
       ...(typeof proof === "string" && /^e1\.[A-Za-z0-9_-]{1,2000}$/.test(proof) ? { diagnostic_proof: proof } : {}) });
   }
   const pendingKey = key + ":pending";

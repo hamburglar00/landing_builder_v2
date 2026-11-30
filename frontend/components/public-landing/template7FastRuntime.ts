@@ -211,7 +211,7 @@ export function buildTemplate7FastRuntime(
           return fetchWithEntryRecovery((cfg.apiBase || '/api') + '/template7/prepare', {
             method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({${classicDeviceIdScript ? "device_id:getOrCreateDeviceId()," : ""}landing_id:cfg.landingId,landing_slug:cfg.slug,
-              entry_funnel:window.__entryFunnel?window.__entryFunnel.context():undefined,
+              experiment_cohort: window.__T9_ENTRY_COHORT__, entry_funnel:window.__entryFunnel?window.__entryFunnel.context():undefined,
               atrio_client_id:advisor.atrioClientId || advisor.atrio_client_id,advisor_id:advisor.atrioId || advisor.atrio_id,
               advisor_slug:advisor.atrioSlug || advisor.atrio_slug,name:name,promo_code:promo,attribution:template7RecoveryAttribution()})
           }).then(function(response){try{if(window.__entryFunnel)window.__entryFunnel.timings(response.headers.get('server-timing'));}catch(_){}if(!response.ok){var error=new Error('entry pending');error.status=response.status;throw error;}return response.json()}).then(function(result){

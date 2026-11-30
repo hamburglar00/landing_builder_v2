@@ -25,6 +25,7 @@ function notificationSettingsKey(cfg: NotificationSettings | null) {
       cfg.promotion_winner_notifications_enabled ?? true,
     whatsapp_cloud_api_health_notifications_enabled:
       cfg.whatsapp_cloud_api_health_notifications_enabled ?? true,
+    t9_journey_alerts_enabled: cfg.t9_journey_alerts_enabled === true,
     channel: cfg.channel,
     telegram_chat_id: cfg.telegram_chat_id ?? "",
     telegram_start_token: cfg.telegram_start_token ?? "",
@@ -549,6 +550,17 @@ export default function NotificationsPageContent({
               }
             />
           </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-200">Recorrido de Template 9</h3>
+            <p className="mt-1 text-xs text-zinc-500">Recibí un aviso en Telegram si al menos cinco intentos quedan sin alta o sin chat y ninguno completa ese paso en 30 minutos.</p>
+          </div>
+          <ToggleSwitch label="Activar avisos de Template 9" checked={cfg.t9_journey_alerts_enabled}
+            onChange={(checked) => setCfg((prev) => prev ? { ...prev, t9_journey_alerts_enabled: checked } : prev)} />
         </div>
       </section>
 
