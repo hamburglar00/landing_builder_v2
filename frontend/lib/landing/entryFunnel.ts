@@ -1,6 +1,6 @@
 /** Internal diagnostics only. These identifiers are never accepted as authentication. */
 export const ENTRY_FUNNEL_EVENTS = [
-  "navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "telemetry_loss",
+  "navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "telemetry_loss",
   "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected",
   "whatsapp_field_visible", "whatsapp_field_focus", "whatsapp_field_started", "whatsapp_form_submitted",
   "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded",
