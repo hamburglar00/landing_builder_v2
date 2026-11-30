@@ -4,12 +4,13 @@ import { buildEntryFunnelFactoryScript } from "./landing/entryFunnel.client";
  * It grants no account access. Milestones never delay login or the trusted chat-ready handler. */
 const release = process.env.VERCEL_GIT_COMMIT_SHA || process.env.ENTRY_FUNNEL_RELEASE;
 const componentRelease = release && /^[0-9a-f]{7,40}$/.test(release) ? release : undefined;
-export const GATEWAY_ENTRY_FUNNEL_SCRIPT = `
-(function(){
+export const GATEWAY_ENTRY_FUNNEL_FACTORY = buildEntryFunnelFactoryScript();
+export function renderGatewayEntryFunnelBridge(install: string): string {
+  return `
+(function(install){
   if(typeof window==='undefined')return;
   if(window.__gatewayEntryFunnel)return;
   var queued=[],client=window.__entryFunnel||null,authoritative=false,proof,tabKey='gateway-entry-funnel:v2';
-  var install=${buildEntryFunnelFactoryScript()};
   function use(context,fromCookie){
     try{
       if(fromCookie&&authoritative)return;
@@ -42,4 +43,6 @@ export const GATEWAY_ENTRY_FUNNEL_SCRIPT = `
       .catch(function(){})
       .finally(function(){clearTimeout(timer);});
   }catch(_){}
-})();`;
+})(${install});`;
+}
+export const GATEWAY_ENTRY_FUNNEL_SCRIPT = renderGatewayEntryFunnelBridge(GATEWAY_ENTRY_FUNNEL_FACTORY);
