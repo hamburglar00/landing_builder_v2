@@ -14,6 +14,7 @@ test("saved entry modes are bounded and legacy absence stays absent", () => {
   }
   assert.deepEqual(gatewayEntryWait({ mode: "direct", seconds: 4 }), { enabled: false, seconds: 4, continueButtonEnabled: false });
   assert.deepEqual(gatewayEntryWait({ mode: "credentials", seconds: 60 }), { enabled: true, seconds: 60, continueButtonEnabled: true });
+  assert.deepEqual(gatewayEntryWait({ mode: "credentials_manual", seconds: 2 }), { enabled: false, seconds: 2, continueButtonEnabled: true });
   assert.equal(DEFAULT_CONFIG.gatewayEntry, undefined, "loading an old row must never silently change its entry behavior");
 });
 
@@ -30,7 +31,7 @@ test("only new drafts follow the default for T7 and T9; explicit and older polic
 });
 
 test("per-landing policy survives template changes and publication without affecting tracking", () => {
-  for (const gatewayEntry of [undefined, { mode: "credentials" as const, seconds: 9 }]) {
+  for (const gatewayEntry of [undefined, { mode: "credentials" as const, seconds: 9 }, { mode: "credentials_manual" as const, seconds: 2 }]) {
     const config = { ...DEFAULT_CONFIG, template: "template7" as const, gatewayEntry };
     const next = switchLandingTemplate(switchLandingTemplate(config, "template8"), "template9");
     assert.deepEqual(next.gatewayEntry, gatewayEntry);
