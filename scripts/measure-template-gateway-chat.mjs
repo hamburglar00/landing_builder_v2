@@ -4,7 +4,11 @@
 // Uses PRODUCT_WORKTREES_FILE when set. The browser renders each real form,
 // the shared gateway and its corresponding chat from local source. Account
 // creation, casino login, chat authorization and banking data use local
-// fixtures. The bank response is held until the first message is confirmed.
+// fixtures. By default the bank response is held until the first message is confirmed.
+// --copy-journey measures the manual Continue policy with the bank available at entry.
+// --read-credentials waits past the old two-second presentation deadline before clicking.
+// --historical-latency replaces the simulated account/login delays with the medians
+// observed before the change. Results describe a latency budget, not production data.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -23,7 +27,12 @@ const landingOrigin = "https://landing.fixture.invalid";
 const gatewayOrigin = "https://gateway.fixture.invalid";
 const chatOrigin = "https://chat.fixture.invalid";
 const slug = "fixture";
-const policy = { enabled: true, seconds: 15, continueButtonEnabled: true };
+// Compare tool/network time with a separate staffed-chat regression that deliberately delays the wallet.
+const measureCopy = process.argv.includes("--copy-journey");
+const readCredentials = process.argv.includes("--read-credentials");
+assert.ok(!readCredentials || measureCopy, "--read-credentials requires --copy-journey");
+const policy = { enabled: !measureCopy, seconds: measureCopy ? 2 : 15, continueButtonEnabled: true };
+const credentialsMode = measureCopy ? "credentials_manual" : "credentials";
 const account = { username: "fixtureplayer", password: "fixture-key" };
 const id = (n) => "a0000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const advisor = { atrioClientId: id(2), atrioId: id(3), atrioSlug: slug, preparationReady: false };
@@ -98,7 +107,9 @@ const bank = message(11, "asesor", "Datos de prueba", {
   source: "gateway_entry_wallet",
   wallet: { accountNumber: "0000000000000000000000", alias: "fixture.local", holderName: "Fixture" },
 });
-const durations = { account_ms: 150, login_ms: 350 };
+const durations = process.argv.includes("--historical-latency")
+  ? { account_ms: 5205, login_ms: 1154 }
+  : { account_ms: 150, login_ms: 350 };
 const checkWaitingScreens = process.argv.includes("--matrix");
 const frontendAsset = (root, pathname) => readFile(path.join(root, "public", pathname), "utf8");
 
@@ -115,6 +126,12 @@ async function run(browser, template, engine, target, scenario = "new") {
     serviceWorkers: "block",
     reducedMotion: late ? "reduce" : "no-preference",
   });
+  if (measureCopy) {
+    // Headless Chromium cannot answer its clipboard permission prompt. The widget still
+    // needs a real click, HTTPS and clipboard-write delegation from the actual gateway.
+    await context.grantPermissions(["clipboard-write"], { origin: chatOrigin });
+    await context.grantPermissions(["clipboard-read"], { origin: gatewayOrigin });
+  }
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   const errors = [],
@@ -134,9 +151,11 @@ async function run(browser, template, engine, target, scenario = "new") {
   const loginGate = new Promise((resolve) => {
     releaseLogin = resolve;
   });
+  if (measureCopy) releaseLogin();
   const bankGate = new Promise((resolve) => {
     releaseBank = resolve;
   });
+  if (measureCopy) releaseBank();
   // In the regression matrix, inspect each waiting screen before its real next stage completes.
   const confirmationGate = Promise.withResolvers();
   const widgetGate = Promise.withResolvers();
@@ -153,7 +172,7 @@ async function run(browser, template, engine, target, scenario = "new") {
       ctaDestination: "atrio",
       targetProvider: providerCode,
       multiSkinCode: "ganamos_plus",
-      gatewayEntry: { mode: direct ? "direct" : "credentials", seconds: policy.seconds },
+      gatewayEntry: { mode: direct ? "direct" : credentialsMode, seconds: policy.seconds },
     },
   });
   const formHtml =
@@ -183,6 +202,15 @@ async function run(browser, template, engine, target, scenario = "new") {
   await page.exposeBinding("benchmarkMark", (_, name, time) => mark(name, time));
   await context.addInitScript(() => {
     const record = (n) => window.benchmarkMark(n, Math.round(performance.timeOrigin + performance.now()));
+    const nameInput = "[data-template7-name], [name=firstName]";
+    if (location.origin === "https://landing.fixture.invalid" || location.pathname.startsWith("/l/")) {
+      window.benchmarkMark("navigation", Math.round(performance.timeOrigin));
+      const formPaint = () => {
+        if (document.querySelector(nameInput)?.getClientRects().length) record("form");
+        else requestAnimationFrame(formPaint);
+      };
+      requestAnimationFrame(formPaint);
+    }
     let observedForm = false,
       observedStage = false;
     // Inspect rendered frames on both sides of the navigation, including the one before hydration.
@@ -233,9 +261,13 @@ async function run(browser, template, engine, target, scenario = "new") {
         e.origin !== "https://chat.fixture.invalid" ||
         e.source !== document.querySelector("#gateway-chat-shell iframe")?.contentWindow ||
         e.data?.source !== "atrio-widget" ||
-        e.data.visibleEntry !== true
+        (e.data.visibleEntry !== true && e.data.type !== "atrio.widget.entry-diagnostic")
       )
         return;
+      if (e.data.type === "atrio.widget.entry-diagnostic" && e.data.name === "wallet_copy_ready") {
+        record("copy_ready");
+        window.benchmarkCopyReady = true;
+      }
       if (e.data.type === "atrio.widget.ready") record("chat_ready");
       if (e.data.type === "atrio.widget.usable") {
         record("chat_usable");
@@ -290,7 +322,7 @@ async function run(browser, template, engine, target, scenario = "new") {
               published_config: {
                 template: "template9",
                 publishTarget: "gateway",
-                gatewayEntry: { mode: direct ? "direct" : "credentials", seconds: policy.seconds },
+                gatewayEntry: { mode: direct ? "direct" : credentialsMode, seconds: policy.seconds },
               },
             },
           },
@@ -381,6 +413,10 @@ async function run(browser, template, engine, target, scenario = "new") {
           return route.fulfill({ json: { active: true } });
         }
         assert.equal(req.postDataJSON().entry_confirmation, "ge1.confirmed");
+        if (req.postDataJSON().check_only === true) {
+          mark("probe");
+          return route.fulfill({ json: { active: true, entry_confirmed: true, entry_id: "entry-fixture" } });
+        }
         confirms++;
         if (checkWaitingScreens && !direct) await confirmationGate.promise;
         return route.fulfill({ json: { active: true, entry_confirmed: true, entry_id: "entry-fixture" } });
@@ -410,7 +446,7 @@ async function run(browser, template, engine, target, scenario = "new") {
         if (body.action === "visible_entry") {
           await bankGate;
           return route.fulfill({
-            json: { messages: [earlyMessage, bank], walletReady: true, walletRequestCompleted: true, entryDiagnostics: [] },
+            json: { messages: messages ? [earlyMessage, bank] : [bank], walletReady: true, walletRequestCompleted: true, entryDiagnostics: [], entryMessageIds: { wallet: bank.id } },
           });
         }
         if (body.action === "message") {
@@ -467,8 +503,16 @@ async function run(browser, template, engine, target, scenario = "new") {
         releaseLogin();
         await started;
       }
+      if (readCredentials && !returning) {
+        await page.getByText("Tu acceso está listo. Continuá cuando quieras.", { exact: true }).waitFor();
+        await delay((policy.seconds + 0.25) * 1000);
+        assert.ok(marks.has("probe"), "the current session is checked while credentials are being read");
+        assert.equal(confirms, 0, "navigation confirmation waits for the player");
+        assert.equal(new URL(page.url()).pathname, "/prepare");
+        assert.ok(await next.isVisible() && await next.isEnabled(), "the player can continue at leisure");
+      }
       await next.click();
-      if (!late) assert.equal(marks.has("login_ready"), false, "the CTA works before login completes");
+      if (!late && !measureCopy) assert.equal(marks.has("login_ready"), false, "the CTA works before login completes");
       if (checkWaitingScreens) {
         assert.equal(await next.innerText(), "Ingresando a tu cuenta…");
         assert.equal(await next.isDisabled(), true);
@@ -494,16 +538,26 @@ async function run(browser, template, engine, target, scenario = "new") {
     const frame = page.frameLocator("#gateway-chat-shell iframe");
     const composer = frame.getByPlaceholder("Escribi un mensaje...");
     await page.waitForFunction(() => window.benchmarkChatUsable);
+    if (measureCopy) {
+      await page.waitForFunction(() => window.benchmarkCopyReady);
+      const copyCbu = frame.locator("button[data-entry-copy-account]");
+      assert.ok(await copyCbu.evaluate(() => isSecureContext && document.featurePolicy.allowsFeature("clipboard-write")),
+        "the real cross-origin chat must allow clipboard writes");
+      await copyCbu.click();
+      await copyCbu.getByText("CBU copiado", { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), bank.metadata.wallet.accountNumber);
+    }
     await composer.click();
     assert.equal(await composer.isEditable(), true);
     await composer.fill(earlyMessage.content);
     await composer.press("Enter");
     await frame.locator('[data-chat-message-id="' + earlyMessage.id + '"]').waitFor();
     mark("sent");
-    assert.equal(await frame.getByText("fixture.local", { exact: true }).count(), 0, "confirmed send precedes the bank response");
+    if (!measureCopy) assert.equal(await frame.getByText("fixture.local", { exact: true }).count(), 0, "confirmed send precedes the bank response");
     releaseBank();
     await frame.getByText("fixture.local", { exact: true }).first().waitFor();
     mark("bank");
+    if (measureCopy && !returning) assert.ok(marks.has("form") && marks.has("navigation") && marks.has("copy_ready"), "measured real form and actionable bank control");
     if (!returning && !direct) assert.ok(marks.has("creating_form"), "the landing shows inline progress before navigating");
     if (!returning && !direct)
       assert.ok(marks.has("creating_gateway"), "the gateway keeps the creation feedback until credentials are ready");
@@ -524,6 +578,13 @@ async function run(browser, template, engine, target, scenario = "new") {
       engine,
       template,
       scenario,
+      ...(measureCopy ? {
+        navigation_to_form_ms: elapsed("form", "navigation"),
+        form_to_submit_ms: elapsed("submit", "form"),
+        login_already_ready_at_continue: marks.get("login_ready") <= marks.get("continue"),
+        continue_to_chat_and_copy_ms: Math.max(marks.get("chat_usable"), marks.get("copy_ready")) - marks.get("continue"),
+        form_to_chat_and_copy_ms: Math.max(marks.get("chat_usable"), marks.get("copy_ready")) - marks.get("form"),
+      } : {}),
       name_to_credentials_ms: elapsed("credentials", "submit"),
       continue_to_usable_ms: elapsed("chat_usable", "continue"),
       name_to_chat_ready_ms: elapsed("chat_ready", "submit"),
@@ -575,6 +636,7 @@ try {
       ];
       for (const [engine, template] of cases) {
         if (filter("engine") && filter("engine") !== engine) continue;
+        if (filter("template") && filter("template") !== String(template)) continue;
         for (const scenario of matrix
           ? ["new", template === 7 ? "return-early" : "return-late", "direct", "new-direct"]
           : ["new"]) {
