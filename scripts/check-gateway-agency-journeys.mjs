@@ -91,7 +91,7 @@ async function serveNext(route, response, context, body) {
   return route.fulfill({ status: response.status, headers, body: body ?? await response.text() });
 }
 
-async function run(browser, target) {
+async function run(browser, target, template) {
   const { host, root, provider } = target;
   const { NextRequest, NextResponse } = createRequire(path.join(root, "package.json"))("next/server");
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
@@ -111,7 +111,6 @@ async function run(browser, target) {
     sent = [];
   const accounts = new Map(),
     sessions = new Map();
-  const template = target.platform % 2 === 0 ? "template7" : "template9";
   const config = landing.buildLandingConfig({
     id: uuid(31),
     name: "cruce",
@@ -648,7 +647,7 @@ async function run(browser, target) {
     assert.equal(calls.filter((x) => x.action === "register").length, 2);
     assert.deepEqual(errors, []);
     console.log(
-      target.code +
+      target.code + " " + template +
         " PASS: three creations, eight exact chats and messages, CBU copied and pasted, early/late CTA, retry, agency and template both ways",
     );
   } catch (error) {
@@ -672,7 +671,11 @@ const browser = await chromium.launch({ headless: true });
 try {
   const selected = targets.filter((target) => !process.argv[2] || target.code === process.argv[2]);
   assert.ok(selected.length, "Unknown gateway provider");
-  for (const spec of selected) await run(browser, await loadGateway(spec));
+  for (const spec of selected) {
+    const gateway = await loadGateway(spec);
+    await run(browser, gateway, "template9");
+    if (spec.code === "ganamos_net") await run(browser, gateway, "template7");
+  }
 } finally {
   await browser.close();
 }
