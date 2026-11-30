@@ -17,6 +17,26 @@ small{color:#425659}strong{color:#12414a}summary{cursor:pointer}
 <main>
 <h1>Desde el CTA hasta el chat en Denis y Chateamos</h1>
 <p>29 de noviembre de 2026 · Tiempos expresados desde la acción indicada · Hora argentina</p>
+<h2>Las tres esperas que experimenta el jugador</h2>
+<p>La meta es que desde que aparece el formulario hasta que se puede usar el chat y copiar el CBU pasen unos cinco segundos cuando el jugador escribe y continúa enseguida. La nueva medición requiere que estén confirmados el acceso del casino, el compositor del chat y un botón de copia visible y habilitado. La prueba de navegador además lee los 22 dígitos copiados y envía un mensaje.</p>
+<table><thead><tr><th>Mediana por recorrido</th><th>Denis antes del cambio</th><th>Local con servicios rápidos<br><small>5 altas simuladas</small></th><th>Local con demora histórica<br><small>3 altas simuladas</small></th></tr></thead><tbody>
+<tr><td>Abrir la landing → formulario visible</td><td>0,96 s · 191 visitas</td><td>0,11 s</td><td>0,10 s</td></tr>
+<tr><td>Enviar el nombre → credenciales visibles</td><td>6,22 s · 2 altas con esa marca</td><td>0,26 s</td><td>5,31 s</td></tr>
+<tr><td>Tocar Continuar → chat habilitado y CBU copiable</td><td>Sin muestras con los tres hitos</td><td>0,99 s</td><td>1,60 s</td></tr>
+<tr><td><strong>Formulario visible → chat habilitado y CBU copiable</strong></td><td>Sin la marca de copia</td><td><strong>2,23 s</strong></td><td><strong>8,26 s</strong></td></tr>
+</tbody></table>
+<p>El recorrido histórico más cercano fue formulario visible → tarjeta bancaria visible, con una mediana de 35,74 s, incluido el tiempo para escribir y leer. Desde enviar el nombre hasta que apareció la tarjeta fueron 13,31 s en 20 altas. En laboratorio el navegador completó el nombre y tocó Continuar en cuanto apareció. Los escenarios simularon, respectivamente, 150 ms y 5.205 ms para responder al alta, y 350 ms y 1.154 ms para el login. El escenario con demora histórica reproduce esas dos esperas y ejecuta la interfaz real en Chromium. Para comparar proveedores reales hace falta medirlos en la misma red y dispositivo. La consulta conserva visitas sin envío e informa cuántas tienen cada medición. <a href="../../scripts/template9-three-stage-report.sql">Consulta reproducible por visita e intento</a>.</p>
+<h3>Qué cambió en el recorrido local</h3>
+<ul>
+<li>El servidor devuelve al formulario los campos de configuración necesarios para ese destino. En el ejemplo de Denis el tamaño de esa respuesta pasó de 14.693 a 932 bytes antes de comprimir. El asesor único permite adelantar la preparación mientras el visitante escribe.</li>
+<li>El gateway empieza a pedir el alta desde la primera parte del documento de preparación y comparte el resultado con el flujo de ingreso. En cinco pares de pruebas con una demora artificial en la segunda parte del HTML, el inicio de esa petición pasó de 271 a 20 ms.</li>
+<li>La sesión se comprueba mientras se muestran las credenciales. En la prueba que dejó al jugador leyendo 2,70 s, el chat esperó el toque y, después de tocar, quedó utilizable con el CBU copiable en 0,69 s. Denis abre el chat únicamente cuando el jugador elige continuar.</li>
+<li>API2 reúne las lecturas de cuenta y credenciales y mantiene las comprobaciones de gerencia e identidad. Para PBAdmin Wallet lee la cuenta bancaria vigente de Panel3 en paralelo a la validación del jugador. La siguiente consulta de datos bancarios usa el valor actualizado. El mínimo sigue dependiendo de la gerencia. Atrio y NexoBet preparan la tarjeta y la bienvenida en paralelo.</li>
+</ul>
+<p>El tiempo pendiente de reducir está principalmente en el alta. Hay medición separada para autenticar a la gerencia en Ganamos NET y crear al jugador. La cobertura histórica de ese desglose fue insuficiente para atribuir la mayor parte de la espera a una de las dos llamadas. El nuevo informe permite comparar ambos pasos y el tiempo que la persona dedica a leer. <a href="https://nextjs.org/docs/app/getting-started/fetching-data#parallel-data-fetching">Guía de solicitudes paralelas de Next.js</a>, <a href="https://www.w3.org/TR/user-timing-3/">medición del navegador de W3C</a> y <a href="https://github.com/w3c/server-timing">tiempos del servidor en GitHub</a>.</p>
+<details><summary>Repetir los dos escenarios en Chromium local</summary><pre><code>node scripts/measure-template-gateway-chat.mjs 5 --engine=constructor --template=9 --copy-journey
+node scripts/measure-template-gateway-chat.mjs 3 --engine=constructor --template=9 --copy-journey --historical-latency</code></pre></details>
+<h2>Comparación previa a estas optimizaciones</h2>
 <p>En 20 altas nuevas de Denis, el jugador pudo escribir a los <strong>11,66 s de mediana</strong> desde el envío del nombre. La cuenta estuvo lista a los 6,40 s. La decisión de destino insumió 15 ms de mediana después del clic. Hay dos tramos con más margen que la rotación de asesores: obtener la cuenta y presentar las credenciales mientras se abre la sesión.</p>
 <h2>Qué hace el jugador en Chateamos</h2>
 <ol>
