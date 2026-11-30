@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -6,6 +7,11 @@ import { loadProductPaths } from "./product-worktrees.mjs";
 const product = loadProductPaths();
 const require = createRequire(product("landing-builder", "frontend/package.json"));
 const { build } = require("esbuild");
+// These short fixture conversations always fit on one page.
+export function fixtureChatPage(messages, known) {
+  const hash = createHash("sha256").update(JSON.stringify(messages)).digest("hex");
+  return { hash, hasMore: false, messages: known === hash ? null : messages };
+}
 export const targets = [
   { repo: "landing-autologuin", code: "rey_de_ases", appId: "reydeases_gateway", platform: 5, rewrite: "rewriteReyHtml" },
   { repo: "ases-gateway", code: "ases_del_norte", appId: "ases_del_norte_gateway", platform: 1, rewrite: "rewriteAsesHtml" },

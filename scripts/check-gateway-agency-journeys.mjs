@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { loadProductPaths } from "./product-worktrees.mjs";
-import { compileWidget, loadGateway, loadSource, targets } from "./gateway-browser-fixtures.mjs";
+import { compileWidget, fixtureChatPage, loadGateway, loadSource, targets } from "./gateway-browser-fixtures.mjs";
 
 const product = loadProductPaths();
 const require = createRequire(product("landing-builder", "frontend/package.json"));
@@ -22,7 +22,7 @@ const sessionCookie = "fixture_casino_session";
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
 const uuid = (n) => "a0000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const html = (body) => ({ contentType: "text/html; charset=utf-8", body });
-const messageId = uuid(9900);
+const messageIdForSend = (n) => uuid(12000 + n);
 const frontend = product("landing-builder", "frontend");
 const landingOrigin = "https://landing.fixture.invalid";
 Object.assign(process.env, {
@@ -98,11 +98,19 @@ async function run(browser, target, template) {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const accountNumber = String(123450000 + target.platform).padStart(22, "0");
-  const walletMessage = {
-    id: uuid(9901), sender: "asesor", type: "texto", content: "Datos para transferir",
-    created_at: new Date().toISOString(), read_at: null,
-    metadata: { wallet: { accountNumber, holderName: "Titular de prueba" } },
-  };
+  const cardCreatedAt = new Date().toISOString();
+  const sentMessageByAgency = new Map();
+  function walletMessage(agency) {
+    const wallet = {
+      id: "pbadmin:" + agency, source: "pbadmin_global", revision: 1,
+      accountNumber, holderName: "Titular de prueba", alias: "",
+    };
+    return {
+      id: uuid(9901 + agency), sender: "asesor", type: "texto", content: "Datos para transferir",
+      created_at: cardCreatedAt, read_at: null,
+      metadata: { source: "gateway_entry_wallet", walletId: wallet.id, wallet },
+    };
+  }
   const traces = [];
   const errors = [],
     calls = [],
@@ -384,7 +392,7 @@ async function run(browser, target, template) {
               .digest("base64url"),
           );
           const claims = JSON.parse(Buffer.from(data, "base64url"));
-          const identity = [...accounts.values()].find((account) => account.player_id === claims.playerId);
+          const [agency, identity] = [...accounts].find(([, account]) => account.player_id === claims.playerId);
           assert.equal(claims.appId, target.appId);
           assert.equal(claims.parentOrigin, origin);
           assert.equal(claims.targetProvider, target.code);
@@ -415,7 +423,7 @@ async function run(browser, target, template) {
             embeddedHasActiveWallet: true,
             conversationSessionToken: "local-" + identity.username,
             widgetTemplate: "atrio",
-            initialMessages: [walletMessage],
+            initialMessages: [walletMessage(agency)],
             session,
             quickStarters: [],
           };
@@ -432,23 +440,33 @@ async function run(browser, target, template) {
         if (p === "/fixture-widget.js") return route.fulfill({ contentType: "text/javascript", body: widget.js });
         if (p === "/api/gateway/chat") {
           const body = request.method() === "POST" ? request.postDataJSON() : {};
+          const entry = [...accounts].find(([, account]) => request.headers().authorization === "Bearer local-" + account.username);
+          if (!entry) return route.fulfill({ status: 401 });
+          const [agency, identity] = entry;
+          const card = walletMessage(agency);
+          if (body.action === "wallet_copy_details") {
+            if (body.messageId !== card.id) return route.fulfill({ status: 404 });
+            return route.fulfill({ json: { messageId: card.id, wallet: card.metadata.wallet } });
+          }
           if (body.action === "message") {
-            const username = request.headers().authorization.slice("Bearer local-".length);
+            const username = identity.username;
             assert.equal(body.content, "Hola " + username);
             sent.push(username);
-            return route.fulfill({
-              json: {
-                message: {
-                  id: messageId,
-                  sender: "cliente",
-                  content: body.content,
-                  type: "texto",
-                  created_at: new Date().toISOString(),
-                  read_at: null,
-                  metadata: {},
-                },
-              },
-            });
+            const message = {
+              id: messageIdForSend(sent.length),
+              sender: "cliente",
+              content: body.content,
+              type: "texto",
+              created_at: new Date().toISOString(),
+              read_at: null,
+              metadata: {},
+            };
+            sentMessageByAgency.set(agency, message);
+            return route.fulfill({ json: { message } });
+          }
+          if (body.action === "sync_messages") {
+            const latest = sentMessageByAgency.get(agency);
+            return route.fulfill({ json: fixtureChatPage(latest ? [card, latest] : [card], body.known) });
           }
           return route.fulfill({
             json: { messages: [], walletReady: false, walletRequestCompleted: false, entryDiagnostics: [] },
@@ -470,6 +488,7 @@ async function run(browser, target, template) {
       read: document.featurePolicy.allowsFeature("clipboard-read"),
     }));
     assert.deepEqual(clipboard, { write: true, read: false }, "Atrio can copy the CBU in the embedded chat");
+    const messageId = messageIdForSend(sent.length + 1);
     await composer.fill("Hola cliente" + agency);
     await composer.press("Enter");
     await frame.locator('[data-chat-message-id="' + messageId + '"]').waitFor();

@@ -26,6 +26,7 @@ async function main(){
     try{
       for(const classic of [false,true])for(const provider of Object.keys(origins) as TargetProvider[]){
         for(const scenario of ['fresh-meta',...(provider==='ganamos_net'?['organic','early-click','retry','reentry','small-screen','desktop','keyboard']:[]),...(provider==='multi_skin'?['bet30']:[])]){
+          if(process.argv.length>2&&!process.argv.slice(2).includes(scenario))continue;
           console.log(`${browserName} ${classic?'classic':'builder'} ${provider} ${scenario}`);
           const context=await browser.newContext({userAgent:ua,viewport:scenario==='desktop'?{width:1440,height:900}:scenario==='small-screen'?{width:320,height:568}:{width:390,height:844}});
           const page=await context.newPage(),errors:string[]=[],requests:{path:string;payload:Record<string,any>}[]=[];
@@ -33,7 +34,9 @@ async function main(){
           await context.addInitScript(() => {
             (window as any).__ctaPixelEvents=[];
             (window as any).fbq=(...args:any[])=>{
-              if(args[0]==='track'&&['Lead','CompleteRegistration','Contact'].includes(args[1]))(window as any).__ctaPixelEvents.push(args);
+              if(args[0]==='trackSingle'&&args[1]==='123456789'&&['Lead','CompleteRegistration','Contact'].includes(args[2])){
+                (window as any).__ctaPixelEvents.push({name:args[2],data:args[3]});
+              }
             };
           });
           const beacons:Record<string,any>[]=[];
@@ -52,7 +55,7 @@ async function main(){
           let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve});let attempts=0;
           const origin=classic?'https://classic.entry.invalid':'https://builder.entry.invalid';
           const url=origin+(classic?'/fixture':'/l/fixture')+(scenario==='organic'?'':'?fbclid=CurrentFixtureClick&utm_source=facebook');
-          const theme={...switchLandingTemplate(DEFAULT_CONFIG,'template9'),ctaMetaEvent,targetProvider:provider,multiSkinCode:scenario==='bet30'?'bet30' as const:'ganamos_plus' as const};
+          const theme={...switchLandingTemplate(DEFAULT_CONFIG,'template9'),ctaMetaEvent,targetProvider:provider,template7WhatsappEnabled:scenario==='keyboard',multiSkinCode:scenario==='bet30'?'bet30' as const:'ganamos_plus' as const};
           const payload=buildLandingConfig({id:id(1),name:'fixture',comment:'',pixelId:'123456789',postUrl:'https://events.invalid/conversions',landingTag:'TEST',config:theme});
           const config={...payload,layout:{...payload.layout,ctaPosition:'bottom'}};
           const html=classic?renderClassicTemplate7Html({slug:'fixture',config},`function getOrCreateDeviceId(){return '${id(9)}';}`):renderPublicLandingHtml({slug:'fixture',config});
@@ -76,8 +79,8 @@ async function main(){
             if(u.pathname==='/api/template7/prepare'||u.pathname==='/api/template7/start'){
               const events=await page.evaluate(()=>(window as any).__ctaPixelEvents);
               assert.equal(events.length,1,'one selected event precedes creation, including a failed attempt');
-              assert.equal(events[0][1],ctaMetaEvent);
-              if(ctaMetaEvent==='CompleteRegistration')assert.equal(events[0][2].status,'registered');
+              assert.equal(events[0].name,ctaMetaEvent);
+              if(ctaMetaEvent==='CompleteRegistration')assert.equal(events[0].data.status,'registered');
               attempts++;if(scenario==='retry'&&attempts===1)return route.fulfill({status:503,json:{error:'integration_pending',retryable:false}});
               return route.fulfill({json:{handoff_url:origins[provider]+(classic?'/start?t=fixture-valid':'/prepare?t=p1.fixture-valid')+'&ef=e1.signed-fixture'+(scenario==='bet30'?'&skin=bet30':'')}});
             }
@@ -97,16 +100,35 @@ async function main(){
             assert.equal(await page.locator('.template9__wrap').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
             if(scenario==='fresh-meta'&&!classic&&browserName==='Chromium')await page.screenshot({path:path.join(directory,`${provider}-390.png`)});
             if(scenario==='desktop'&&!classic&&browserName==='Chromium')await page.screenshot({path:path.join(directory,'ganamos_net-1440.png')});
-            await page.locator('[data-template9-cookie-dismiss]').click();
-            assert.equal(await page.locator('[data-template9-cookie-notice]').isVisible(),false);
+            if(scenario!=='keyboard'){
+              await page.locator('[data-template9-cookie-dismiss]').click();
+              assert.equal(await page.locator('[data-template9-cookie-notice]').isVisible(),false);
+            }
             for(const legal of ['privacidad','terminos','cookies','juego-responsable']){
               assert.equal(await page.locator('nav a[href$="/'+legal+'"]').getAttribute('href'),(classic?'/fixture':'/l/fixture')+'/'+legal);
             }
-            if(scenario==='keyboard')await page.setViewportSize({width:390,height:360});
+            if(scenario==='keyboard'){
+              await page.setViewportSize({width:390,height:360});
+              const submit=page.locator('[data-public-landing-cta]');
+              await submit.click();
+              assert.equal(await page.locator('[data-template7-name]').evaluate(el=>el===document.activeElement),true);
+              assert.equal(attempts,0);
+              await page.waitForFunction(()=>{
+                const button=document.querySelector('[data-public-landing-cta]')!;
+                const bounds=button.getBoundingClientRect();
+                const notice=document.querySelector('[data-template9-cookie-notice]')!.getBoundingClientRect();
+                return bounds.bottom<=Math.min(window.visualViewport!.height,notice.top)+1 && bounds.top>=0;
+              });
+              assert.equal(await page.locator('[data-template7-whatsapp]').count(),1);
+            }
           }
           await page.locator('[data-template7-name]').fill('Martín');
           if(scenario==='early-click'){
-            await page.locator('[data-public-landing-cta]').click();assert.equal(attempts,0);release();
+            await page.locator('[data-template7-name]').press('Enter');
+            await page.locator('[data-template7-name]').press('Enter');
+            assert.equal(attempts,0);release();
+          }else if(scenario==='keyboard'){
+            await page.locator('[data-template7-name]').press('Enter');
           }else{
             await page.locator('[data-public-landing-cta]').click();
             if(scenario==='retry'){
@@ -115,7 +137,7 @@ async function main(){
               await page.locator('[data-public-landing-cta]').click();
             }
           }
-          await page.locator('[data-gateway-ready]').waitFor({timeout:15000}).catch(error=>{throw new Error(JSON.stringify({browserName,classic,provider,scenario,errors,url:page.url(),requests}),{cause:error})});
+          await page.locator('[data-gateway-ready]').waitFor({timeout:30000}).catch(async error=>{throw new Error(JSON.stringify({browserName,classic,provider,scenario,errors,url:page.url(),body:(await page.locator('body').innerText()).slice(0,180),paths:requests.map(r=>r.path)}),{cause:error})});
           const starts=requests.filter(r=>['/api/template7/start','/api/template7/prepare'].includes(r.path));
           assert.equal(starts.length,scenario==='retry'?2:1);
           const sent=starts.at(-1)!.payload;

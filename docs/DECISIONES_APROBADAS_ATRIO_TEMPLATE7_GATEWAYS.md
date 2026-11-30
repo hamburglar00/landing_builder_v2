@@ -1867,3 +1867,24 @@ Leo eligió una exhibición de credenciales de **2 segundos solo para Denis**. E
 Denis muestra las credenciales de cada alta y espera siempre que el jugador toque «Continuar». La preparación del acceso puede comenzar apenas se crea la cuenta. El modo se elige por landing y distingue la espera del toque del ingreso automático con temporizador.
 
 Para medir el recorrido completo, el punto final requiere la sesión del casino confirmada, el chat utilizable y el botón «Copiar CBU» de la tarjeta vigente visible y habilitado. El informe conserva por separado el tiempo que el jugador dedica a completar el formulario y a leer las credenciales. La cuenta bancaria pública de PBAdmin se lee desde la configuración de Panel3. El mínimo y las instrucciones siguen correspondiendo a cada gerencia y asesor.
+
+### Cambios de cuenta de PBAdmin Wallet en el chat (30/11/2026)
+
+Al guardar una modificación de la cuenta para jugadores en Panel3, API2 comunica los nuevos datos a Atrio y a NexoBet. Las tarjetas de esa billetera enviadas en las últimas 24 horas deben mostrar los datos vigentes, también en las conversaciones abiertas. El jugador que toque «Copiar CBU» o «Copiar alias» debe obtener el valor vigente para su cuenta y gerencia. Las billeteras propias de cada asesor o proveedor conservan sus datos. El guardado inicia la actualización y las entregas pendientes se pueden reintentar.
+
+La restricción de agregar triggers aplica exclusivamente a API2 (MySQL). En Atrio y NexoBet se pueden usar triggers de PostgreSQL cuando aporten una ventaja concreta. Para este flujo, API2 registra el cambio en la misma transacción que guarda la configuración y cada chat aplica la revisión recibida mediante una llamada explícita.
+
+
+### Pase al navegador y prioridad del chat (30/11/2026)
+
+Cuando la landing está configurada para esperar «Continuar», la sesión del casino y el pase pueden prepararse mientras el jugador lee las credenciales. Si toca antes de que termine la preparación, se conserva ese toque para la cuenta y el chat que acaba de abrir. Si Android requiere un nuevo gesto para abrir el navegador, se ofrece «Abrir en el navegador» junto a «Continuar acá».
+
+En iPhone, desde Facebook o Instagram, la guía señala el menú ··· y explica cómo elegir «Abrir en el navegador». Se puede copiar el enlace temporal o continuar en el navegador interno. Cuando la salida se inicia desde la guía para subir un comprobante, el navegador de destino vuelve a mostrar esa guía en el mismo chat. La llegada se registra cuando la sesión se canjeó correctamente en el navegador externo y el chat ya se puede usar.
+
+En los cuatro gateways, al ingresar con el chat abierto se priorizan el chat y los datos bancarios. El casino comienza a cargar cuando está lista la tarjeta o al minimizar el chat. Si el chat tarda en responder, el casino arranca igualmente.
+
+### Formulario y diagnóstico de Template 9 (30/11/2026)
+
+En Builder, Landing Clásica y la landing nativa de NexoBet, al tocar el botón con el nombre vacío se enfoca ese campo. Con un nombre válido, la tecla «Ir» y el botón envían el mismo formulario. El teclado debe dejar accesible el botón y un doble toque debe producir una sola solicitud.
+
+El diagnóstico de acceso distingue una cuenta lista sin chat de una cuenta que espera «Continuar». Para las nuevas muestras guarda la familia del navegador y el dispositivo del clic. Los comprobantes que tienen una confirmación vinculada se distinguen de los que aún necesitan conciliación. Los [informes de salud del recorrido](../scripts/FUNNEL-HEALTH.md) se consultan con la ventana y el alcance elegidos.

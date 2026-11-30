@@ -1,7 +1,23 @@
 import { createClient } from "@supabase/supabase-js";
 import { validateEntryFunnelBatch, type EntryFunnelBatch } from "./entryFunnel";
 
-export type EntryFunnelBackend = { write(batch: EntryFunnelBatch): Promise<boolean> };
+type ClientCohort = { browser: string; device: string };
+export type EntryFunnelBackend = { write(batch: EntryFunnelBatch, cohort: ClientCohort): Promise<boolean> };
+
+/** Only coarse categories go to storage. A forwarding server can have an unrecognizable UA. */
+export function entryClientCohort(userAgent: string | null): ClientCohort {
+  const ua = (userAgent ?? "").slice(0, 1200);
+  let browser = "unknown", device = "unknown";
+  if (/Instagram/i.test(ua)) browser = "instagram";
+  else if (/FB_IAB|FBAN\/|FBAV\//i.test(ua)) browser = "facebook";
+  else if (/; wv\)|Edg[A-Z]*\/|SamsungBrowser\/|OPR\/|Firefox\/|FxiOS\//i.test(ua)) browser = "other";
+  else if (/Chrome\/|CriOS\//i.test(ua)) browser = "chrome";
+  else if (/Version\/.*Safari\//i.test(ua)) browser = "safari";
+  if (/Android/i.test(ua)) device = "android";
+  else if (/iPhone|iPad|iPod/i.test(ua)) device = "ios";
+  else if (browser !== "unknown" && /Windows NT|Macintosh|Linux x86|CrOS/i.test(ua)) device = "desktop";
+  return { browser, device };
+}
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 /** No CORS, cookies, client-selected tenant or authentication identity. Service RPC derives ownership. */
 export async function handleEntryFunnel(request: Request, backend: EntryFunnelBackend): Promise<Response> {
@@ -33,13 +49,13 @@ export async function handleEntryFunnel(request: Request, backend: EntryFunnelBa
     try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { return reply(400); }
     const batch = validateEntryFunnelBatch(payload);
     if (!batch) return reply(400);
-    return await backend.write(batch) ? Response.json({ accepted: true, event_ids: [...new Set(batch.events.map(event => event.id))] }, { status: 200, headers }) : reply(422);
+    return await backend.write(batch, entryClientCohort(request.headers.get("user-agent"))) ? Response.json({ accepted: true, event_ids: [...new Set(batch.events.map(event => event.id))] }, { status: 200, headers }) : reply(422);
   } catch { return reply(503); }
   finally { reader?.releaseLock(); }
 }
 
 export function productionEntryFunnelBackend(): EntryFunnelBackend {
-  return { async write(batch) {
+  return { async write(batch, cohort) {
     const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SERVICE_ROLE_KEY;
     if (!url || !key) throw new Error("entry_funnel_unavailable");
@@ -48,7 +64,7 @@ export function productionEntryFunnelBackend(): EntryFunnelBackend {
     } });
     const { data, error } = await db.rpc("record_entry_funnel_events", {
       p_landing_id: batch.landing_id, p_flow_id: batch.flow_id, p_template: batch.template, p_events: batch.events,
-    });
+    }).setHeader("x-entry-client-browser", cohort.browser).setHeader("x-entry-client-device", cohort.device);
     if (error) throw new Error("entry_funnel_unavailable");
     return data === true;
   } };

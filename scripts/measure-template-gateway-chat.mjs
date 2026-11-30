@@ -6,6 +6,7 @@
 // creation, casino login, chat authorization and banking data use local
 // fixtures. By default the bank response is held until the first message is confirmed.
 // --copy-journey measures the manual Continue policy with the bank available at entry.
+// Add --wallet-change to change the account while that card is on screen and test its copy button.
 // --read-credentials waits past the old two-second presentation deadline before clicking.
 // --historical-latency replaces the simulated account/login delays with the medians
 // observed before the change. Results describe a latency budget, not production data.
@@ -21,7 +22,7 @@ const frontend = product("landing-builder", "frontend");
 const atrio = product("internal-chat");
 const nexo = product("NexoBet");
 const require = createRequire(path.join(frontend, "package.json"));
-import { loadSource, compileWidget, loadGateway, targets } from "./gateway-browser-fixtures.mjs";
+import { loadSource, compileWidget, fixtureChatPage, loadGateway, targets } from "./gateway-browser-fixtures.mjs";
 const { chromium } = require("playwright");
 const landingOrigin = "https://landing.fixture.invalid";
 const gatewayOrigin = "https://gateway.fixture.invalid";
@@ -29,6 +30,8 @@ const chatOrigin = "https://chat.fixture.invalid";
 const slug = "fixture";
 // Compare tool/network time with a separate staffed-chat regression that deliberately delays the wallet.
 const measureCopy = process.argv.includes("--copy-journey");
+const checkWalletChange = process.argv.includes("--wallet-change");
+assert.ok(!checkWalletChange || measureCopy, "--wallet-change requires --copy-journey");
 const readCredentials = process.argv.includes("--read-credentials");
 assert.ok(!readCredentials || measureCopy, "--read-credentials requires --copy-journey");
 const policy = { enabled: !measureCopy, seconds: measureCopy ? 2 : 15, continueButtonEnabled: true };
@@ -105,8 +108,9 @@ const message = (n, sender, content, metadata = {}) => ({
 const earlyMessage = message(10, "cliente", "Mensaje de prueba");
 const bank = message(11, "asesor", "Datos de prueba", {
   source: "gateway_entry_wallet",
-  wallet: { accountNumber: "0000000000000000000000", alias: "fixture.local", holderName: "Fixture" },
+  wallet: { id: "pbadmin:123", source: "pbadmin_global", revision: 1, accountNumber: "0000000000000000000000", alias: "fixture.local", holderName: "Fixture" },
 });
+bank.created_at = new Date().toISOString();
 const durations = process.argv.includes("--historical-latency")
   ? { account_ms: 5205, login_ms: 1154 }
   : { account_ms: 150, login_ms: 350 };
@@ -155,6 +159,9 @@ async function run(browser, template, engine, target, scenario = "new") {
   const bankGate = new Promise((resolve) => {
     releaseBank = resolve;
   });
+  let currentWallet = bank.metadata.wallet;
+  let bankPublished = false;
+  let walletCopyRequests = 0;
   if (measureCopy) releaseBank();
   // In the regression matrix, inspect each waiting screen before its real next stage completes.
   const confirmationGate = Promise.withResolvers();
@@ -443,8 +450,14 @@ async function run(browser, template, engine, target, scenario = "new") {
       if (p === "/api/gateway/chat") {
         assert.equal(req.headers().authorization, "Bearer fixture-session");
         const body = req.method() === "POST" ? req.postDataJSON() : {};
+        if (body.action === "wallet_copy_details") {
+          assert.equal(body.messageId, bank.id);
+          walletCopyRequests++;
+          return route.fulfill({ json: { messageId: bank.id, wallet: currentWallet } });
+        }
         if (body.action === "visible_entry") {
           await bankGate;
+          bankPublished = true;
           return route.fulfill({
             json: { messages: messages ? [earlyMessage, bank] : [bank], walletReady: true, walletRequestCompleted: true, entryDiagnostics: [], entryMessageIds: { wallet: bank.id } },
           });
@@ -454,7 +467,9 @@ async function run(browser, template, engine, target, scenario = "new") {
           messages++;
           return route.fulfill({ json: { message: earlyMessage } });
         }
-        return route.fulfill({ json: { messages: messages ? [earlyMessage] : [] } });
+        const history = [...(messages ? [earlyMessage] : []), ...(bankPublished ? [bank] : [])];
+        if (body.action === "sync_messages") return route.fulfill({ json: fixtureChatPage(history, body.known) });
+        return route.fulfill({ json: { messages: history } });
       }
       if (p.startsWith("/api/")) return route.fulfill({ json: { ok: true, profile: {} } });
     }
@@ -557,6 +572,16 @@ async function run(browser, template, engine, target, scenario = "new") {
     releaseBank();
     await frame.getByText("fixture.local", { exact: true }).first().waitFor();
     mark("bank");
+    if (checkWalletChange) {
+      assert.equal(walletCopyRequests, 1, "copy must resolve the PBAdmin card for the current session");
+      currentWallet = { ...currentWallet, revision: 2, accountNumber: "0000000000000000000017", alias: "fixture.updated" };
+      // Keep the original message in the feed to exercise a click before the chat update arrives.
+      const card = frame.locator('[data-chat-message-id="' + bank.id + '"]');
+      await card.locator("button[data-entry-copy-account]").click();
+      await page.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, currentWallet.accountNumber);
+      await card.getByText(currentWallet.alias, { exact: true }).waitFor();
+      assert.equal(walletCopyRequests, 2);
+    }
     if (measureCopy && !returning) assert.ok(marks.has("form") && marks.has("navigation") && marks.has("copy_ready"), "measured real form and actionable bank control");
     if (!returning && !direct) assert.ok(marks.has("creating_form"), "the landing shows inline progress before navigating");
     if (!returning && !direct)
@@ -603,6 +628,7 @@ async function run(browser, template, engine, target, scenario = "new") {
         url: page.url(),
         errors,
         requests: [...new Set(traces)],
+        submittedMessages: messages,
       }),
       { cause: error },
     );

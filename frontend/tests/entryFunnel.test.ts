@@ -10,6 +10,30 @@ const request = (body: unknown, origin = "https://landing.panelbotadmin.com") =>
   method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
+test("collector forwards only coarse browser and device buckets, independent of user-supplied cohort headers", async () => {
+  const cases = [
+    ["Mozilla/5.0 (Linux; Android 13; wv) Chrome/140.0 FB_IAB/FB4A", "facebook", "android"],
+    ["Mozilla/5.0 (iPhone) AppleWebKit/605 Instagram 400", "instagram", "ios"],
+    ["Mozilla/5.0 (iPad) Version/18.0 Mobile Safari/604", "safari", "ios"],
+    ["Mozilla/5.0 (iPhone) CriOS/140 Mobile Safari/604", "chrome", "ios"],
+    ["Mozilla/5.0 (Linux; Android 13) Chrome/140 Mobile Safari/537", "chrome", "android"],
+    ["Mozilla/5.0 (Linux; Android 13; wv) Chrome/140 Mobile Safari/537", "other", "android"],
+    ["Mozilla/5.0 (Windows NT 10.0) Chrome/140 Edg/140", "other", "desktop"],
+    ["node", "unknown", "unknown"],
+  ];
+  for (const [ua, browser, device] of cases) {
+    const req = request(batch);
+    req.headers.set("user-agent", ua);
+    req.headers.set("x-entry-client-browser", "untrusted");
+    const result = await handleEntryFunnel(req, { async write(observed, cohort) {
+      assert.deepEqual(cohort, { browser, device });
+      assert.deepEqual(observed, batch);
+      return true;
+    } });
+    assert.equal(result.status, 200);
+  }
+});
+
 test("funnel input never accepts partial names, URLs, auth, advertising identifiers or arbitrary errors", () => {
   assert.deepEqual(validateEntryFunnelBatch(batch), batch);
   for (const key of ["name_partial", "name", "token", "password", "url", "fbclid", "fbc", "user_id", "owner_id", "ip"]) {

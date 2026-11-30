@@ -1372,7 +1372,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           var firstName = nameInput ? String(nameInput.value || "").trim() : "";
           if (!firstName) {
             if (nameInput) nameInput.focus();
-            button.disabled = true;
+            button.disabled = button.type !== "submit";
             return;
           }
           var rawWhatsapp = whatsappInput ? String(whatsappInput.value || "").trim() : "";
@@ -1650,7 +1650,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       function initCtas() {
         var ctas = Array.prototype.slice.call(document.querySelectorAll("[data-public-landing-cta]"));
         ctas.forEach(function (button) {
-          button.addEventListener("click", function () { handleCtaClick(button); });
+          button.addEventListener("click", function (event) { if (button.type === "submit") event.preventDefault(); handleCtaClick(button); });
         });
 
         // Al volver de WhatsApp con la pagina restaurada desde bfcache, un CTA nuevo
@@ -1692,7 +1692,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         if (!input || !button || !form) return;
         function sync() {
           if (clickLocked) return;
-          button.disabled = !String(input.value || "").trim();
+          button.disabled = button.type !== "submit" && !String(input.value || "").trim();
         }
         input.addEventListener("input", sync);
         if (whatsappInput && whatsappWarning) {

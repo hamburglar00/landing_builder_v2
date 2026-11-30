@@ -14,6 +14,7 @@ try {
   for (const migration of ["20261030234129_entry_funnel_observability", "20261031132341_entry_funnel_chat_diagnostics", "20261031170412_entry_funnel_chat_usable", "20261104003407_entry_attempt_timings", "20261105193317_entry_render_timings", "20261110025708_entry_funnel_all_templates_provenance", "20261110163119_entry_funnel_navigation_delivery_observability", "20261115013453_gateway_entry_funnel_engine", "20261120162200_optional_whatsapp_field_funnel"]) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}.sql`, import.meta.url), "utf8"));
   }
+  await db.exec(await readFile(new URL("../supabase/migrations/20261130145945_t9_entry_client_cohort.sql", import.meta.url), "utf8"));
   await db.query("insert into landings values($1,$2,$3)", [id(1),id(2),{template:"template7"}]);
   const record = async (events, flow=id(3)) => {
     await db.exec("set role service_role");
@@ -22,8 +23,14 @@ try {
   };
   const event = (n, navigation=id(4)) => ({id:id(n),name:"stage_timing",phase:"phone_total",duration_ms:20,elapsed_ms:50,navigation_id:navigation,navigation_elapsed_ms:40,request_id:id(5),component:"landing",component_release:"abcdef0",phone_outcome:"ready"});
   assert.equal(await record([event(10)]),true); checks++;
+  assert.equal((await db.query("select client_browser from entry_funnel_events where event_id=$1",[id(10)])).rows[0].client_browser,"unknown"); checks++;
+  await db.query("select set_config('request.headers',$1,false)", [JSON.stringify({"x-entry-client-browser":"instagram","x-entry-client-device":"ios"})]);
   assert.equal(await record([event(10),event(10)]),true); checks++;
+  assert.equal((await db.query("select client_device from entry_funnel_events where event_id=$1",[id(10)])).rows[0].client_device,"unknown"); checks++;
   assert.equal((await db.query("select event_count from entry_funnel_limits")).rows[0].event_count,1); checks++;
+  assert.equal(await record([event(321)]),true); checks++;
+  assert.deepEqual((await db.query("select client_browser,client_device from entry_funnel_events where event_id=$1",[id(321)])).rows[0],
+    {client_browser:"instagram",client_device:"ios"}); checks++;
   for (const invalid of [{navigation_id:"private"},{navigation_elapsed_ms:-1},{component:"username"},{component_release:"token"},{phone_outcome:"phone-number"},{phone_readiness:"private"},{wallet_outcome:null},{loss_count:0},{request_id:"private"},{phone_outcome:["ready"]}]) {
     assert.equal(await record([{...event(11),...invalid}]),false); checks++;
   }

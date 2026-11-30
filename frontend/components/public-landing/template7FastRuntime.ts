@@ -283,7 +283,7 @@ export function buildTemplate7FastRuntime(
           if(state&&!state.settled)cancelTemplate7Destination();
           var name=document.querySelector('[data-template7-name]');
           document.querySelectorAll('[data-public-landing-cta]').forEach(function(button) {
-            button.disabled=!name||!String(name.value||'').trim();
+            button.disabled=button.type!=='submit'&&(!name||!String(name.value||'').trim());
             setButtonText(button,getRestButtonText(button));
           });
           setTemplate7Error('');
@@ -353,9 +353,12 @@ export function buildTemplate7FastRuntime(
     // they reach native button listeners. Capture above that root; the existing
     // click lock and Contact deduplication still own submission.
     source = replaceOnce(source,
-      '          button.addEventListener("click", function () { handleCtaClick(button); });',
+      '          button.addEventListener("click", function (event) { if (button.type === "submit") event.preventDefault(); handleCtaClick(button); });',
       `          window.addEventListener("click", function (event) {
-            if (event.target && event.target.nodeType && button.contains(event.target)) handleCtaClick(button);
+            if (event.target && event.target.nodeType && button.contains(event.target)) {
+              if (button.type === "submit") event.preventDefault();
+              handleCtaClick(button);
+            }
           }, true);`,
     );
     source = replaceOnce(source, "body: JSON.stringify({\n            landing_id: cfg.landingId,",
@@ -365,7 +368,10 @@ export function buildTemplate7FastRuntime(
   source = replaceOnce(source, "      function handleCtaClick(button) {", `      function handleCtaClick(button) {
         if (clickLocked || button.disabled) return;
         var entryName = document.querySelector("[data-template7-name]");
-        if (!entryName || !String(entryName.value || "").trim()) return;
+        if (!entryName || !String(entryName.value || "").trim()) {
+          if (entryName && button.type === "submit") entryName.focus();
+          return;
+        }
         if (window.__T7_WHATSAPP_FORM_SUBMITTED__) window.__T7_WHATSAPP_FORM_SUBMITTED__();
         template7EntryGeneration++;
         window.__T7_ENTRY_STARTED__ = true;`);

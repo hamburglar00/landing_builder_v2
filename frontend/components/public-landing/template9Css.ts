@@ -1,6 +1,6 @@
 export const TEMPLATE9_CSS = `
 .template9,.template9 *{box-sizing:border-box}
-.template9{position:fixed;inset:0;height:100%;height:100dvh;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);background:var(--t9-deep);font:16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;isolation:isolate}
+.template9{position:fixed;inset:0;top:var(--t9-visible-top,0);height:100%;height:var(--t9-visible-height,100dvh);display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);background:var(--t9-deep);font:16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;isolation:isolate}
 .template9 [hidden]{display:none!important}
 .template9 button{font-family:inherit;cursor:pointer}
 .template9 input,.template9 .template9__cta,.template9__cookies button[data-template9-cookie-dismiss]{font-family:Arial,sans-serif}
