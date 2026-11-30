@@ -21,13 +21,21 @@ test("internal account statistics record only confirmed new accounts for all fou
       const { deps } = dependencies(null, provider);
       const original = deps.resolveAccount;
       deps.resolveAccount = async input => ({ ...await original(input), created });
-      const outcomes: unknown[] = [];
+      const outcomes: Parameters<NonNullable<StartDependencies["recordAccountCreated"]>>[0][] = [];
       deps.recordAccountCreated = outcome => { outcomes.push(outcome); };
-      const response = await handleReyStart(request(validPayload), deps);
+      const start = request(validPayload);
+      const response = await handleReyStart(start, deps);
       assert.equal(response.status, 200);
       assert.equal(outcomes.length, created ? 1 : 0);
-      if (created) assert.deepEqual(outcomes[0], { userId: ownerId, landingId, promoCode: "LP-a1b2",
-        providerAccountId: provider === "multi_skin" ? multiSkinAccountId : providerAccountId, agencyId: 272 });
+      if (created) {
+        const { meta, ...outcome } = outcomes[0];
+        assert.deepEqual(outcome, { userId: ownerId, landingId, promoCode: "LP-a1b2",
+          providerAccountId: provider === "multi_skin" ? multiSkinAccountId : providerAccountId, agencyId: 272 });
+        assert.equal(meta?.request, start);
+        assert.equal(meta?.landing.id, landingId);
+        assert.equal(meta?.landing.user_id, ownerId);
+        assert.deepEqual(meta?.landing.landing_config, { layout: { template: 7 } });
+      }
     }
   }
 });
