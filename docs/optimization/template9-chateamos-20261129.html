@@ -35,6 +35,18 @@ small{color:#425659}strong{color:#12414a}summary{cursor:pointer}
 <tr><td>Chat listo para escribir</td><td class="num">11,66 s</td><td class="num">14,33 s</td></tr>
 <tr><td>Tarjeta bancaria visible</td><td class="num">13,31 s</td><td class="num">15,34 s</td></tr></tbody></table>
 <p>Dentro de cada intento, cuenta lista → sesión confirmada tardó 4,12 s de mediana. Desde la confirmación de sesión hasta el chat fueron 1,50 s y del chat a la tarjeta, 1,32 s. Los percentiles se calculan por tramo. Las medianas de pasos separados no se suman para obtener la del total.</p>
+<h3>Qué hizo el casino mientras se mostraban las credenciales</h3>
+<p>En los mismos 20 intentos, relacionamos el inicio y fin de cada solicitud con el hito de cuenta lista. El inicio se obtiene restando la duración a la marca de fin de esa solicitud.</p>
+<table><thead><tr><th>Tramo del mismo intento</th><th class="num">Mediana</th><th class="num">Percentil 90</th></tr></thead><tbody>
+<tr><td>Clic en crear cuenta → inicio de la solicitud de alta</td><td class="num">0,75 s</td><td class="num">2,22 s</td></tr>
+<tr><td>Dentro de ese tramo, petición del enlace de preparación</td><td class="num">0,21 s</td><td class="num">0,73 s</td></tr>
+<tr><td>Enlace recibido → inicio de la solicitud de alta en el gateway</td><td class="num">0,49 s</td><td class="num">1,68 s</td></tr>
+<tr><td>Cuenta lista → inicio del login del casino</td><td class="num">0,016 s</td><td class="num">0,030 s</td></tr>
+<tr><td>Cuenta lista → respuesta del login del casino</td><td class="num">1,20 s</td><td class="num">1,39 s</td></tr>
+<tr><td>Respuesta del login → inicio de la comprobación final de sesión</td><td class="num">2,78 s</td><td class="num">2,95 s</td></tr>
+<tr><td>Duración de la comprobación final de sesión</td><td class="num">0,12 s</td><td class="num">0,15 s</td></tr>
+</tbody></table>
+<p>El reloj de cuatro segundos influyó en el momento en que se hizo la comprobación final. El login del proveedor ya corría mientras el jugador podía leer. Para evaluar los próximos cambios conviene medir por separado cuándo la sesión está técnicamente lista y cuánto espera la persona antes de tocar Continuar.</p>
 <h2>Qué explica los tiempos</h2>
 <ul>
 <li><strong>Asesor único.</strong> El destino se conoce antes de enviar el nombre. El calentamiento puede aprovechar el tiempo en que el usuario escribe. Al enviar, el servidor verifica que el asesor siga habilitado y que la cuenta corresponda a esa gerencia. El dato público de la landing sirve para adelantar la conexión.</li>
@@ -43,18 +55,19 @@ small{color:#425659}strong{color:#12414a}summary{cursor:pointer}
 <li><strong>El chat.</strong> La primera apertura del iframe hasta completar la hidratación tardó 1,04 s de mediana. Desde que el chat se vio hasta poder escribir pasaron 46 ms. La primera pantalla ya puede usar los datos que trae el servidor y mostrar el compositor antes de tener la tarjeta bancaria.</li>
 </ul>
 <h2>Cambio publicado en Denis</h2>
-<p>El 29/11 a las <strong>22:15:15</strong> se guardaron 2 s de exposición en la configuración del editor y en la publicada de Denis. El servicio público entregó <code>{"mode":"credentials","seconds":2}</code>. El modo conserva las credenciales y el botón Continuar. Con los tiempos de las 20 altas anteriores, la reducción estimada es de unos 2 s de mediana. El resultado efectivo requiere nuevas altas.</p>
+<p>El 29/11 a las 22:15:15 se redujo inicialmente el temporizador a dos segundos. A las <strong>22:47:34</strong>, Denis pasó al modo <code>credentials_manual</code> en el editor y en la landing publicada. La cuenta y la clave quedan visibles hasta que el jugador toca «Continuar». El login ya puede empezar mientras lee. Con el JavaScript público de Ganamos NET y respuestas simuladas, la pantalla seguía esperando pasados 4,1 s y un solo toque produjo una sola navegación.</p>
 <h2>Optimizaciones de código probadas en local</h2>
 <ul>
 <li>Builder y Clásica inician antes la preparación en destino fijo. El manejador del formulario comienza en el mismo ciclo del clic. En el HTML de prueba la preparación aparece 10.811 bytes antes y se elimina su inicialización duplicada. NexoBet nativo también adelanta la conexión cuando el gateway queda en otro dominio.</li>
 <li>Atrio y NexoBet reutilizan lecturas que ya fueron autorizadas para ese intento. Se evitan consultas repetidas al detectar un dispositivo nuevo y al resolver un único bot elegible. Las instrucciones del asesor y la configuración del tercer chip se obtienen en el arranque. El saldo y la cuenta bancaria vigentes siguen sus comprobaciones normales.</li>
 <li>Los cuatro gateways reutilizan el JS y el CSS públicos ya descargados durante la preparación. La versión cambia con el contenido. En tres corridas por versión con 120 ms de latencia de red simulada, este tramo pasó de 228 a 127 ms de mediana. Se evitaron dos solicitudes de revalidación. El acceso, la identidad y los datos privados continúan asociados a la sesión.</li>
 <li>En API2, al preparar el nombre de usuario se comprueban en una sola ida a MySQL las dos tablas de la gerencia. Se conserva la reserva que protege ante dos altas simultáneas. En las pruebas aisladas pasaron 146 comprobaciones de alta y HTTP y 23 sobre MySQL 8.4. Las trazas de Ganamos NET distinguen la autenticación del gerente del envío de la orden de creación del jugador.</li>
+<li>También se unificó una lectura posterior a la respuesta del casino al guardar la cuenta en API2. En las pruebas de este ajuste pasaron 43 casos de aplicación y 24 contra MySQL. Los cuatro gateways comprobaron en pruebas locales que la sesión se puede verificar en segundo plano mientras el jugador lee. Un toque temprano alcanza para continuar cuando el casino responde.</li>
 <li>En Chromium local se completó Template 9 en Rey de Ases, Ases del Norte, Ganamos NET y Ganamos+, además de Template 7 en Ganamos NET. Las pruebas verificaron escritura y envío de mensaje, copia de CBU, reingreso y reintentos con servicios externos simulados.</li>
 </ul>
 <h2>Cómo comparar el resultado publicado</h2>
 <p>Comparar altas nuevas del mismo motor y casino, con el mismo punto de partida y llegada. Separar el tramo desde el envío del nombre al chat del tiempo que la persona decide pasar leyendo sus credenciales. Comparar por separado el navegador interno de Facebook, el de Instagram y Chrome. Registrar si hubo salto externo, si volvió al mismo chat y cuándo aparecieron los datos bancarios. Para Chateamos, repetir desde el mismo Android y la misma red y marcar por pantalla el momento en que efectivamente se puede escribir.</p>
-<p>Para medir el efecto del cambio de hoy, usar la hora del <em>clic</em> posterior a las 22:15:15 del 29/11. Para evaluar la optimización de código, además separar versiones de producción y usar trazas que contengan las etapas relevantes. Informar cuántos intentos tienen cada marca, tanto en los rápidos como en los lentos.</p>
+<p>Para el modo manual, tomar clics posteriores a las 22:47:34 del 29/11 y separar por versión publicada. Comparar el tiempo técnico hasta que la sesión queda lista y el tiempo desde «Continuar» hasta que se puede escribir. Informar cuántos intentos tienen cada marca, tanto en los rápidos como en los lentos.</p>
 <details><summary>Consulta de la medición de referencia en Builder</summary><pre><code>with per_attempt as (
   select flow_id, attempt_id,
     min(elapsed_ms) filter (where event_name='cta_clicked') as cta,
