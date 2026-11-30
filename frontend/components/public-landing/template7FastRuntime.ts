@@ -2,7 +2,7 @@ import { buildPublicLandingRuntimeSource, buildRuntimeConfig } from "./PublicLan
 import type { PublicLandingConfig } from "./types";
 import { GATEWAY_ENTRY_TRANSITION_RUNTIME, resolveGatewayEntryBrand } from "../../lib/gateway-entry-transition";
 import { gatewayOriginFor } from "../../lib/reyDeAses/gatewayOrigins";
-import { normalizeGatewayEntry } from "../../lib/landing/gatewayEntry";
+import { gatewayEntryWait } from "../../lib/landing/gatewayEntry";
 import { adaptTemplate8Runtime } from "./template8Runtime";
 import { getMultiSkinBrand } from "../../lib/skin-branding";
 import { MULTI_SKIN_CODES } from "../../lib/multi-skin-catalog";
@@ -21,7 +21,7 @@ export function buildTemplate7RuntimeConfig(
 ) {
   const isTemplate8 = config.layout?.template === 8;
   return { ...buildRuntimeConfig({ slug, config, ...transport }), socialProofItems: [], automaticLandingSelection: !!classicDeviceIdScript,
-    ...((config.layout?.template === 7 || config.layout?.template === 9) && normalizeGatewayEntry(config.gatewayEntry)?.mode === "credentials" ? { creationScreen: true } : {}),
+    ...((config.layout?.template === 7 || config.layout?.template === 9) && gatewayEntryWait(config.gatewayEntry)?.continueButtonEnabled ? { creationScreen: true } : {}),
     ...(config.layout?.template === 9 ? { template: 7, entryTemplate: 9, ctaDestination: "atrio" } : {}),
     ...(isTemplate8 ? { template: 7, entryTemplate: 8, template8: true, ctaDestination: "atrio", targetProvider: "", cardIndex: null,
       template8Cards: (config.content?.template8?.cards || []).map((card, i) => {

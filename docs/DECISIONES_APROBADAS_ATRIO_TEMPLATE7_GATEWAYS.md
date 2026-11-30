@@ -1855,3 +1855,7 @@ API2 envía FIRST_CUSTOMER_MESSAGE, PLAYER_USERNAME y WHATSAPP_ACCOUNT_CREATED a
 ### Recordatorios de escritorio en Atrio y NexoBet (26/11/2026)
 
 La instalación del panel se ofrece automáticamente solo en dispositivos móviles. La activación de notificaciones y la conexión de Telegram conservan los controles de Configuración.
+
+### Ingreso de cuentas nuevas de Denis (29/11/2026)
+
+Denis muestra las credenciales de cada alta y espera siempre que el jugador toque «Continuar». La preparación del acceso puede comenzar apenas se crea la cuenta. El modo se elige por landing y distingue la espera del toque del ingreso automático con temporizador.

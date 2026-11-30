@@ -1359,7 +1359,7 @@ export function LandingEditorForm({
           <CustomSelect portal id={fieldId("gateway-entry-mode")}
             value={config.gatewayEntry?.mode ?? "legacy"}
             onChange={(mode) => {
-              if (mode === "direct" || mode === "credentials") updateConfig(setConfig, {
+              if (mode === "direct" || mode === "credentials" || mode === "credentials_manual") updateConfig(setConfig, {
                 gatewayEntryFollowsTemplate: false,
                 gatewayEntry: { mode, seconds: config.gatewayEntry?.seconds ?? 4 },
               });
@@ -1367,7 +1367,8 @@ export function LandingEditorForm({
             options={[
               ...(!config.gatewayEntry ? [{ value: "legacy", label: "Conservar configuración actual" }] : []),
               { value: "direct", label: "Ingresar directamente" },
-              { value: "credentials", label: "Mostrar usuario y clave antes de ingresar" },
+              { value: "credentials", label: "Mostrar usuario y clave con ingreso automático" },
+              { value: "credentials_manual", label: "Mostrar usuario y clave y esperar «Continuar»" },
             ]} />
         </div>
         {config.gatewayEntry?.mode === "credentials" && <div className="mt-3">
