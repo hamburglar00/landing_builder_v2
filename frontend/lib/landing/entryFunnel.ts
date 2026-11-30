@@ -15,6 +15,7 @@ export const ENTRY_FUNNEL_PHASES = [
   "preparation_dns", "preparation_connect", "preparation_tls", "preparation_ttfb", "preparation_download", "preparation_navigation",
   "destination_scope", "destination_resolve", "destination_fallback", "destination_total", "identity_bootstrap",
   "builder_context", "atrio_identity", "casino_account", "atrio_link", "gateway_handoff", "entry_finalize", "entry_total",
+  "manager_lookup", "provider_configuration", "manager_authentication", "player_create",
   "account_lookup", "provider_create", "provider_verify", "account_finalize", "provider_login", "session_confirm",
   "landing_dom", "landing_load", "landing_fcp", "landing_lcp", "landing_blocked", "landing_runtime",
   "gateway_dom", "gateway_load", "gateway_fcp", "gateway_lcp", "gateway_blocked", "gateway_runtime",

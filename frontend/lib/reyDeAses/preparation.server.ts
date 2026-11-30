@@ -6,6 +6,7 @@ import { validateEntryFunnelContext, type EntryFunnelContext } from "../landing/
 import { CLIENT_ID_COOKIE_NAME, isDeviceId } from "./clientIdentity.server";
 import { finalizeTemplate7PreparedStart, handleTemplate7AccountWithIdentity, handleTemplate7StartWithIdentity, productionDependencies, type StartDependencies, type Template7PreparedStart } from "./start.server";
 import { decryptClaims, encryptionKey, gatewayOrigin, json, readJson, requireSecret, TOKEN_TTL_SECONDS, MAX_TOKEN_LENGTH, type PreparationEnvironment } from "./preparation-issue.server";
+import { separatePreparationTiming } from "./performance.server";
 import { canonicalStartHandoffUrl } from "./handoff-url";
 export { handleTemplate7Prepare } from "./preparation-issue.server";
 
@@ -213,12 +214,15 @@ export async function handleTemplate7PreparationAccount(
         return response;
       },
     );
+    separatePreparationTiming(result.headers);
     if (!result.ok && diagnosticContext) {
       // Diagnostics originate in the authenticated, decrypted preparation. No token/name is returned.
       const body = await result.json();
       const failure = json({ ...body, entry_funnel: diagnosticContext }, result.status);
       const timing = result.headers.get("server-timing");
       if (timing) failure.headers.set("Server-Timing", timing);
+      const detailTiming = result.headers.get("X-Entry-Provision-Timing");
+      if (detailTiming) failure.headers.set("X-Entry-Provision-Timing", detailTiming);
       const retryAfter = result.headers.get("retry-after");
       if (retryAfter && /^\d{1,4}$/.test(retryAfter)) failure.headers.set("retry-after", retryAfter);
       return failure;

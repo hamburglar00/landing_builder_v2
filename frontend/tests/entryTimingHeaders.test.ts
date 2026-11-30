@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { safeProvisionTiming, template7ServerTiming } from "../lib/reyDeAses/performance.server";
+import { safeProvisionTiming, separatePreparationTiming, template7ServerTiming } from "../lib/reyDeAses/performance.server";
 
 test("provider timings forward only bounded numeric phases and discard descriptions/unknown headers", () => {
   const timing = safeProvisionTiming('atrio_database_lookup;dur=12, atrio_provider_create;dur=940, username;desc="private", atrio_local_finalize;dur=20, atrio_provider_verify;dur=99999999');
@@ -10,4 +10,24 @@ test("provider timings forward only bounded numeric phases and discard descripti
   assert.match(result, /atrio_provider_create;dur=940/);
   assert.doesNotMatch(result, /private|username|99999999/);
   assert.equal(safeProvisionTiming("x".repeat(1025)), "");
+});
+
+test("preserves fractional API2 timings and the complete legacy gateway header for a cold account", () => {
+  const durations = safeProvisionTiming([
+    "atrio_database_lookup;dur=12.4", "atrio_provider_create;dur=1173.4", "atrio_provider_verify;dur=17.8",
+    "atrio_local_finalize;dur=10.0", "atrio_manager_lookup;dur=8.7", "atrio_provider_configuration;dur=0.1",
+    "atrio_manager_authentication;dur=118.5", "atrio_player_create;dur=1042.6", "atrio_player_create;dur=20",
+  ].join(", "));
+  const headers = new Headers({ "Server-Timing": template7ServerTiming(1300, true, {context: 45}, durations) });
+  separatePreparationTiming(headers);
+  assert.equal(headers.get("Server-Timing"), 't7-account;dur=1300;desc="created", t7-context;dur=45, atrio_database_lookup;dur=12, atrio_provider_create;dur=1173, atrio_provider_verify;dur=18, atrio_local_finalize;dur=10');
+  assert.equal(headers.get("X-Entry-Provision-Timing"), "atrio_manager_lookup;dur=9, atrio_provider_configuration;dur=0, atrio_manager_authentication;dur=119, atrio_player_create;dur=1043");
+  assert.equal(safeProvisionTiming('atrio_player_create;dur=86400000.1, atrio_manager_lookup;dur=3;desc="private", atrio_provider_create;dur=-4'), "");
+});
+
+test("does not synthesize timings when an older API2 or recovered account omits them", () => {
+  const headers = new Headers({ "Server-Timing": template7ServerTiming(10, false, {}) });
+  separatePreparationTiming(headers);
+  assert.equal(headers.get("Server-Timing"), 't7-account;dur=10;desc="recovered"');
+  assert.equal(headers.get("X-Entry-Provision-Timing"), null);
 });

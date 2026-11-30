@@ -167,6 +167,24 @@ test("prepare responde de inmediato con un pase opaco y complete conserva identi
   assert.deepEqual(await response.json(), { handoff_url: "https://gateway.example.com/start?t=handoff" });
 });
 
+test("cold account carries the full legacy timings and optional provider detail across the private boundary", async () => {
+  const token = await prepareToken();
+  const dependencies = deps();
+  const resolve = dependencies.resolveAccount;
+  dependencies.resolveAccount = async input => ({
+    ...await resolve(input),
+    created: true,
+    provisionTiming: "atrio_provider_create;dur=1173.4, atrio_manager_lookup;dur=13.8, atrio_provider_configuration;dur=0.1, atrio_manager_authentication;dur=52.4, atrio_player_create;dur=1120.5",
+  });
+  const response = await handleTemplate7PreparationAccount(new Request("https://issuer.test/account", {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}` },
+    body: JSON.stringify({ token }),
+  }), env, dependencies, now + 1000);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("Server-Timing") || "", /^t7-account;dur=\d+;desc="created".*, atrio_provider_create;dur=1173$/);
+  assert.equal(response.headers.get("X-Entry-Provision-Timing"), "atrio_manager_lookup;dur=14, atrio_provider_configuration;dur=0, atrio_manager_authentication;dur=52, atrio_player_create;dur=1121");
+});
+
 test("only a new T7/T9 account with published credentials mode can show its password before login", async () => {
   const token = await prepareToken();
   for (const [template, policy, draftMode, created, expected] of [

@@ -43,7 +43,8 @@ export function installEntryFunnel(config: {
   const allowed = ["navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "telemetry_loss", "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected", "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded", "iframe_loaded", "chat_bootstrap_ready", "welcome_ready", "wallet_ready", "chat_usable", "chat_ready", "entry_error", "visibility_hidden", "resumed", "stage_timing", "casino_account_ready", "entry_retry", "attempt_started", "cta_available", "outbound_requested", "credentials_visible", "continue_clicked", "access_ready"];
   const whatsappStages = ["whatsapp_field_visible", "whatsapp_field_focus", "whatsapp_field_started", "whatsapp_form_submitted"];
   if (!suppliedContext && [7, 9].includes(Number(template)) && (metadata.engine === "constructor" || metadata.engine === "classic")) allowed.push(...whatsappStages);
-  const phases = ["phone_owner", "phone_plan", "phone_cache", "phone_select", "phone_total", "landing_dns", "landing_connect", "landing_tls", "landing_ttfb", "landing_download", "landing_navigation",
+  const provisionDetails = ["manager_lookup", "provider_configuration", "manager_authentication", "player_create"];
+  const phases = [...provisionDetails, "phone_owner", "phone_plan", "phone_cache", "phone_select", "phone_total", "landing_dns", "landing_connect", "landing_tls", "landing_ttfb", "landing_download", "landing_navigation",
     "gateway_dns", "gateway_connect", "gateway_tls", "gateway_ttfb", "gateway_download", "gateway_navigation",
     "casino_ttfb", "casino_download", "casino_navigation",
   "preparation_dns", "preparation_connect", "preparation_tls", "preparation_ttfb", "preparation_download", "preparation_navigation",
@@ -169,26 +170,38 @@ export function installEntryFunnel(config: {
     queueLosses();
     if (timer) { clearTimeout(timer); timer = undefined; }
     if (!queue.length || inflight && !beacon) return;
-    const events = queue.slice(0, 20);
+    // An older collector rejects an entire batch if it sees an unknown phase.
+    // Keep optional provider timings separate so all business milestones still arrive.
+    const isDetail = (event: Record<string, unknown>) => event.name === "stage_timing" && provisionDetails.includes(String(event.phase));
+    const batches: typeof queue[] = [];
+    for (const group of [queue.filter(event => !isDetail(event)), queue.filter(isDetail)]) {
+      for (let offset = 0; offset < group.length; offset += 20) batches.push(group.slice(offset, offset + 20));
+    }
+    if (!beacon) batches.length = 1;
     if (beacon && navigator.sendBeacon) {
       try {
         // Retain until an acknowledged fetch. Replays carry the same IDs and SQL deduplicates.
         let accepted = true;
-        for (let offset = 0; offset < queue.length; offset += 20) {
-          const batch = body(queue.slice(offset, offset + 20));
-          if (!navigator.sendBeacon(endpoint, new Blob([batch], { type: "text/plain" }))) { accepted = false; break; }
+        for (const batch of batches) {
+          if (!navigator.sendBeacon(endpoint, new Blob([body(batch)], { type: "text/plain" }))) { accepted = false; break; }
         }
         if (accepted) return;
       } catch { /* fallback to keepalive */ }
     }
     inflight = true;
-    const batches = beacon ? Array.from({ length: Math.ceil(queue.length / 20) }, (_, index) => queue.slice(index * 20, index * 20 + 20)) : [events];
     Promise.all(batches.map(batch => fetch(endpoint, {
       method: "POST", body: body(batch),
       headers: { "Content-Type": "application/json" }, credentials: "same-origin", keepalive: true, cache: "no-store"
     }).then(async response => {
         const result = await response.json().catch(() => null);
         if (!response.ok || result?.accepted !== true || !Array.isArray(result.event_ids)) {
+          if (batch.every(isDetail) && ((response.status === 400 && result?.reason === "invalid_batch") ||
+              (response.status === 422 && result?.reason === "collector_rejected"))) {
+            const rejected = new Set(batch.map(event => event.id));
+            queue = queue.filter(event => !rejected.has(event.id));
+            saveQueue();
+            return;
+          }
           throw new Error(["collector_rejected", "invalid_batch", "context_mismatch", "rate_limited", "delivery_failed"].includes(result?.reason) ? result.reason : response.status === 429 ? "rate_limited" : response.status === 409 ? "context_mismatch" : response.status === 400 ? "invalid_batch" : "delivery_failed");
         }
         const sent = new Set(batch.map(e => e.id));
@@ -259,6 +272,7 @@ export function installEntryFunnel(config: {
     const map: Record<string, string> = { "phone-owner": "phone_owner", "phone-plan": "phone_plan", "phone-cache": "phone_cache", "phone-select": "phone_select", "phone-total": "phone_total", "t7-destination-scope": "destination_scope", "t7-destination-resolve": "destination_resolve", "t7-destination-fallback": "destination_fallback", "t7-destination-total": "destination_total", "t7-identity-bootstrap": "identity_bootstrap", "t7-context": "builder_context", "t7-identity": "atrio_identity", "t7-account": "casino_account",
       "t7-link": "atrio_link", "t7-handoff": "gateway_handoff", "t7-finalize": "entry_finalize", "t7-total": "entry_total",
       "atrio_database_lookup": "account_lookup", "atrio_provider_create": "provider_create", "atrio_provider_verify": "provider_verify", "atrio_local_finalize": "account_finalize" };
+    for (const phase of provisionDetails) map["atrio_" + phase] = phase;
     for (const part of header.split(",")) {
       const match = /^\s*([a-z0-9_-]+);dur=([0-9]+)(?:;desc="(?:created|recovered)")?\s*$/.exec(part);
       if (match && map[match[1]]) emit("stage_timing", { ...details, phase: map[match[1]], duration_ms: Number(match[2]) });

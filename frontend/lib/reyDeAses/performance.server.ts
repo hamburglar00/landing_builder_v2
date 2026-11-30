@@ -57,10 +57,28 @@ export function logServerFlowTotal(flow: string, startedAt: number, trace?: unkn
   }));
 }
 
-/** Forward only numeric, known API2 phases; never reflect arbitrary header descriptions. */
+// API2 emits tenths of a millisecond. Normalize before passing through integer-only collectors.
 export function safeProvisionTiming(header?: string | null): string {
   if (!header || header.length > 1024) return "";
-  return header.split(",").map(part => part.trim()).filter(part =>
-    /^atrio_(?:database_lookup|provider_create|provider_verify|local_finalize);dur=[0-9]{1,8}$/.test(part) &&
-    Number(part.split("=")[1]) <= 86400000).slice(0, 8).join(", ");
+  const timings = new Map<string, number>();
+  for (const part of header.split(",")) {
+    const match = /^atrio_(database_lookup|provider_create|provider_verify|local_finalize|manager_lookup|provider_configuration|manager_authentication|player_create);dur=(\d{1,8}(?:\.\d{1,3})?)$/.exec(part.trim());
+    if (!match || timings.has(match[1])) continue;
+    const ms = Number(match[2]);
+    if (ms <= 86400000) timings.set(match[1], Math.round(ms));
+  }
+  return Array.from(timings, ([name, ms]) => "atrio_" + name + ";dur=" + ms).join(", ");
+}
+
+// Older gateways validate the entire Server-Timing header against the original phase list.
+export function separatePreparationTiming(headers: Headers): void {
+  const timing = headers.get("server-timing");
+  if (!timing) return;
+  const parts = timing.split(",").map(part => part.trim());
+  const details = parts.filter(part => /^atrio_(?:manager_lookup|provider_configuration|manager_authentication|player_create);dur=\d{1,8}$/.test(part));
+  if (!details.length) return;
+  const established = parts.filter(part => !details.includes(part));
+  if (established.length) headers.set("Server-Timing", established.join(", "));
+  else headers.delete("Server-Timing");
+  headers.set("X-Entry-Provision-Timing", details.join(", "));
 }
