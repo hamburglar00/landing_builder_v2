@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Desde el CTA hasta el chat · Denis y Chateamos · 29 de noviembre de 2026</title>
+<style>
+:root{color-scheme:light;font:16px/1.55 system-ui,sans-serif;color:#162832;background:#fff}
+body{max-width:920px;margin:auto;padding:32px 22px 64px}h1,h2,h3{line-height:1.18}
+h1{font-size:clamp(1.9rem,5vw,3rem);max-width:800px}h2{margin:2rem 0 .6rem;font-size:1.45rem}
+p,li{max-width:80ch}li{margin:.42rem 0}a{color:#005960}table{width:100%;border-collapse:collapse;margin:.8rem 0}
+th,td{padding:.48rem .6rem;border-bottom:1px solid #d5e0e1;text-align:left;vertical-align:top}
+th{background:#edf4f2}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+pre{background:#f4f6f7;border:1px solid #dce4e4;overflow:auto;padding:1rem;font-size:.83rem}
+small{color:#425659}strong{color:#12414a}summary{cursor:pointer}
+</style></head><body>
+<main>
+<h1>Desde el CTA hasta el chat en Denis y Chateamos</h1>
+<p>29 de noviembre de 2026 · Tiempos expresados desde la acción indicada · Hora argentina</p>
+<p>En 20 altas nuevas de Denis, el jugador pudo escribir a los <strong>11,66 s de mediana</strong> desde el envío del nombre. La cuenta estuvo lista a los 6,40 s. La decisión de destino insumió 15 ms de mediana después del clic. Hay dos tramos con más margen que la rotación de asesores: obtener la cuenta y presentar las credenciales mientras se abre la sesión.</p>
+<h2>Qué hace el jugador en Chateamos</h2>
+<ol>
+<li>Abre <a href="https://reganamos.net/landing1">landing1</a>. La página pública contiene el formulario y la lógica para enviarlo. Al revisar la sesión del <a href="https://app.chateamos.io/">panel de Chateamos</a>, landing1 tenía 382 usuarios antes de esta prueba. La configuración permitía al jugador elegir una clave de 6 a 12 caracteres.</li>
+<li>Envía el formulario. El navegador hace una petición de alta al mismo dominio. Cuando se completa, la respuesta trae las credenciales y el destino. La animación de avance es visual. Tras la respuesta de éxito, la página deja transcurrir unos 350 ms antes de presentar la cuenta. La navegación puede seguir aunque falle la medición publicitaria.</li>
+<li>En Chrome de escritorio creé una cuenta de prueba. Desde tocar «Crear mi cuenta» hasta detectar «Continuar a mi cuenta» pasaron <strong>2,165 s</strong>. Es una sola alta. La prueba de hoy alcanzó la pantalla de credenciales. El control de Chrome se interrumpió al continuar, por lo que carecemos de un tiempo nuevo desde ese clic al chat.</li>
+<li>Al continuar, el flujo normal usa el destino devuelto por el servidor y la alternativa de la propia landing abre la acción Cargar. Para Facebook e Instagram en Android existe una rama que prepara el salto de sesión e intenta abrir el navegador externo. En iPhone ofrece instrucciones y copia del enlace. El tiempo de esos recorridos en un teléfono real sigue pendiente.</li>
+<li>En la <strong>prueba del 14 de noviembre</strong>, el casino y el chat compartían documento. Después de obtener la sesión del chat, el widget pedía perfil, mensajes y acción Cargar en paralelo. Desde Continuar, el compositor apareció hacia los 3,00 s y los datos bancarios hacia los 3,49 s. La página terminó de cargar a los 9,89 s. Son observaciones históricas de otra sesión. No hay medición de sus consultas internas al casino.</li>
+</ol>
+<h2>Qué se midió en Denis antes del cambio de hoy</h2>
+<p>Landing Denis, motor Constructor, Template 9 en producción. Ventana del 22 al 29 de noviembre a las 22 h. Se relacionó el primer clic de cada intento con el primer registro de cada hito del mismo recorrido. Las 20 altas emparejadas fueron nuevas y las 20 llegaron a la tarjeta. Estas mediciones describen intentos completos con telemetría; para estimar abandono hacen falta también los inicios sin llegada. El origen técnico figura como desconocido.</p>
+<table><thead><tr><th>Desde el clic en crear cuenta</th><th class="num">Mediana</th><th class="num">Percentil 90</th></tr></thead>
+<tbody><tr><td>Destino resuelto</td><td class="num">0,015 s</td><td class="num">0,067 s</td></tr>
+<tr><td>Cuenta lista</td><td class="num">6,40 s</td><td class="num">7,59 s</td></tr>
+<tr><td>Sesión del casino confirmada</td><td class="num">10,16 s</td><td class="num">11,72 s</td></tr>
+<tr><td>Chat listo para escribir</td><td class="num">11,66 s</td><td class="num">14,33 s</td></tr>
+<tr><td>Tarjeta bancaria visible</td><td class="num">13,31 s</td><td class="num">15,34 s</td></tr></tbody></table>
+<p>Dentro de cada intento, cuenta lista → sesión confirmada tardó 4,12 s de mediana. Desde la confirmación de sesión hasta el chat fueron 1,50 s y del chat a la tarjeta, 1,32 s. Los percentiles se calculan por tramo. Las medianas de pasos separados no se suman para obtener la del total.</p>
+<h2>Qué explica los tiempos</h2>
+<ul>
+<li><strong>Asesor único.</strong> El destino se conoce antes de enviar el nombre. El calentamiento puede aprovechar el tiempo en que el usuario escribe. Al enviar, el servidor verifica que el asesor siga habilitado y que la cuenta corresponda a esa gerencia. El dato público de la landing sirve para adelantar la conexión.</li>
+<li><strong>Creación de cuenta.</strong> La petición de alta tardó 5,15 s de mediana. Dentro del recorrido, la fase de cuenta del casino midió 2,79 s y el contexto de Builder 0,68 s. El tiempo del alta del proveedor llegaba desglosado en 1 de 20 intentos. Reprodujimos una causa: API2 envía duraciones con décimas y había filtros que solo aceptaban enteros. Se está verificando la transmisión por separado de la búsqueda de gerencia, la configuración del proveedor, la autenticación del gerente y el alta del jugador.</li>
+<li><strong>La espera de 4 s.</strong> Denis heredaba la exhibición de credenciales de Template 9. En 15 de las 20 altas la comprobación final comenzó entre 3,95 y 4,10 s después de haber mostrado la cuenta. Mientras el jugador ve su usuario y su clave, el login ya corre en paralelo (1,17 s de mediana). Se confirma la cookie justo antes de navegar (0,12 s). Tocar Continuar permite adelantar la entrada cuando está lista.</li>
+<li><strong>El chat.</strong> La primera apertura del iframe hasta completar la hidratación tardó 1,04 s de mediana. Desde que el chat se vio hasta poder escribir pasaron 46 ms. La primera pantalla ya puede usar los datos que trae el servidor y mostrar el compositor antes de tener la tarjeta bancaria.</li>
+</ul>
+<h2>Cambio publicado en Denis</h2>
+<p>El 29/11 a las <strong>22:15:15</strong> se guardaron 2 s de exposición en la configuración del editor y en la publicada de Denis. El servicio público entregó <code>{"mode":"credentials","seconds":2}</code>. El modo conserva las credenciales y el botón Continuar. Con los tiempos de las 20 altas anteriores, la reducción estimada es de unos 2 s de mediana. El resultado efectivo requiere nuevas altas.</p>
+<h2>Optimizaciones de código probadas en local</h2>
+<ul>
+<li>Builder y Clásica inician antes la preparación en destino fijo. El manejador del formulario comienza en el mismo ciclo del clic. En el HTML de prueba la preparación aparece 10.811 bytes antes y se elimina su inicialización duplicada. NexoBet nativo también adelanta la conexión cuando el gateway queda en otro dominio.</li>
+<li>Atrio y NexoBet reutilizan lecturas que ya fueron autorizadas para ese intento. Se evitan consultas repetidas al detectar un dispositivo nuevo y al resolver un único bot elegible. Las instrucciones del asesor y la configuración del tercer chip se obtienen en el arranque. El saldo y la cuenta bancaria vigentes siguen sus comprobaciones normales.</li>
+<li>Los cuatro gateways reutilizan el JS y el CSS públicos ya descargados durante la preparación. La versión cambia con el contenido. En tres corridas por versión con 120 ms de latencia de red simulada, este tramo pasó de 228 a 127 ms de mediana. Se evitaron dos solicitudes de revalidación. El acceso, la identidad y los datos privados continúan asociados a la sesión.</li>
+<li>En API2, al preparar el nombre de usuario se comprueban en una sola ida a MySQL las dos tablas de la gerencia. Se conserva la reserva que protege ante dos altas simultáneas. En las pruebas aisladas pasaron 146 comprobaciones de alta y HTTP y 23 sobre MySQL 8.4. Las trazas de Ganamos NET distinguen la autenticación del gerente del envío de la orden de creación del jugador.</li>
+<li>En Chromium local se completó Template 9 en Rey de Ases, Ases del Norte, Ganamos NET y Ganamos+, además de Template 7 en Ganamos NET. Las pruebas verificaron escritura y envío de mensaje, copia de CBU, reingreso y reintentos con servicios externos simulados.</li>
+</ul>
+<h2>Cómo comparar el resultado publicado</h2>
+<p>Comparar altas nuevas del mismo motor y casino, con el mismo punto de partida y llegada. Separar el tramo desde el envío del nombre al chat del tiempo que la persona decide pasar leyendo sus credenciales. Comparar por separado el navegador interno de Facebook, el de Instagram y Chrome. Registrar si hubo salto externo, si volvió al mismo chat y cuándo aparecieron los datos bancarios. Para Chateamos, repetir desde el mismo Android y la misma red y marcar por pantalla el momento en que efectivamente se puede escribir.</p>
+<p>Para medir el efecto del cambio de hoy, usar la hora del <em>clic</em> posterior a las 22:15:15 del 29/11. Para evaluar la optimización de código, además separar versiones de producción y usar trazas que contengan las etapas relevantes. Informar cuántos intentos tienen cada marca, tanto en los rápidos como en los lentos.</p>
+<details><summary>Consulta de la medición de referencia en Builder</summary><pre><code>with per_attempt as (
+  select flow_id, attempt_id,
+    min(elapsed_ms) filter (where event_name='cta_clicked') as cta,
+    min(elapsed_ms) filter (where event_name='destination_ready') as destino,
+    min(elapsed_ms) filter (where event_name='account_ready') as cuenta,
+    min(elapsed_ms) filter (where event_name='login_confirmed') as ingreso,
+    min(elapsed_ms) filter (where event_name='chat_usable') as chat,
+    min(elapsed_ms) filter (where event_name='wallet_visible') as tarjeta
+  from public.entry_funnel_events
+  where landing_id='8603832e-cec5-4e6f-a24c-6221bc7e0736'
+    and template=9 and engine='constructor' and environment='production'
+    and received_at &gt;= '2026-11-22 22:00:00-03' and received_at &lt; '2026-11-29 22:00:00-03'
+  group by flow_id, attempt_id
+)
+select paso, count(*) as intentos,
+  round((percentile_cont(0.5) within group (order by ms))::numeric) as p50_ms,
+  round((percentile_cont(0.9) within group (order by ms))::numeric) as p90_ms
+from per_attempt cross join lateral (values
+  ('01 destino', destino-cta), ('02 cuenta', cuenta-cta), ('03 ingreso', ingreso-cta),
+  ('04 chat',chat-cta), ('05 tarjeta',tarjeta-cta), ('06 cuenta a ingreso',ingreso-cuenta),
+  ('07 ingreso a chat',chat-ingreso), ('08 chat a tarjeta',tarjeta-chat)
+) pasos(paso,ms)
+where cta is not null and ms &gt;= 0
+group by paso order by paso</code></pre></details>
+</main></body></html>

@@ -1855,3 +1855,9 @@ API2 envía FIRST_CUSTOMER_MESSAGE, PLAYER_USERNAME y WHATSAPP_ACCOUNT_CREATED a
 ### Recordatorios de escritorio en Atrio y NexoBet (26/11/2026)
 
 La instalación del panel se ofrece automáticamente solo en dispositivos móviles. La activación de notificaciones y la conexión de Telegram conservan los controles de Configuración.
+
+### Ingreso de Template 9 con un asesor único (29/11/2026)
+
+En una landing con un solo asesor elegible, adelantar la preparación del destino mientras el jugador completa el formulario. El servidor comprueba al enviar que la cuenta, la gerencia y el asesor correspondan a ese ingreso. Los datos privados siguen asociados a la sesión. Las optimizaciones comunes cubren los cuatro gateways y sus motores correspondientes.
+
+Leo eligió una exhibición de credenciales de **2 segundos solo para Denis**. El cambio se publicó el 29/11/2026 a las 22:15, hora argentina. El jugador puede copiar la cuenta o tocar Continuar mientras el casino prepara el acceso. Para medir el impacto se toma el tiempo desde el clic hasta poder escribir en el mismo chat. [Mediciones y condiciones de la comparación](optimization/template9-chateamos-20261129.html).
