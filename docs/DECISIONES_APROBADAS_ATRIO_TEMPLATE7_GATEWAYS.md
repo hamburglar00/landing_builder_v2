@@ -1865,3 +1865,5 @@ Leo eligió una exhibición de credenciales de **2 segundos solo para Denis**. E
 ### Ingreso de cuentas nuevas de Denis (29/11/2026)
 
 Denis muestra las credenciales de cada alta y espera siempre que el jugador toque «Continuar». La preparación del acceso puede comenzar apenas se crea la cuenta. El modo se elige por landing y distingue la espera del toque del ingreso automático con temporizador.
+
+Para medir el recorrido completo, el punto final requiere la sesión del casino confirmada, el chat utilizable y el botón «Copiar CBU» de la tarjeta vigente visible y habilitado. El informe conserva por separado el tiempo que el jugador dedica a completar el formulario y a leer las credenciales. La cuenta bancaria pública de PBAdmin se lee desde la configuración de Panel3. El mínimo y las instrucciones siguen correspondiendo a cada gerencia y asesor.

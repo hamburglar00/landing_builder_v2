@@ -382,7 +382,7 @@ function productionContextResolver() {
 
   return async (request: Request, payload: StartRequest, identity: ClientIdentity): Promise<ResolvedStartContext> => {
     const keys = template7StartRateLimitKeys(request, payload.landing_id, identity.deviceId, identity.needsCookie);
-    const { data, error } = await supabase.rpc(payload.card_index ? "resolve_template8_start_context" : "resolve_template7_start_context", {
+    const { data, error } = await supabase.rpc(payload.card_index ? "resolve_template8_start_context" : "resolve_template7_entry_context", {
       ...(payload.card_index ? { p_card_index: payload.card_index } : {}),
       p_landing_id: payload.landing_id,
       p_landing_slug: payload.landing_slug,
