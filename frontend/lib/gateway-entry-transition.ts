@@ -179,7 +179,7 @@ function createGatewayEntryTransition(root) {
       var details=chatDetails(data);
       if(Number.isSafeInteger(data.duration_ms)&&data.duration_ms>=0&&data.duration_ms<=86400000)details.duration_ms=data.duration_ms;else return;
       if(entryReady&&["chat_bootstrap_ready","welcome_ready","wallet_ready"].includes(data.name))return;
-      if(["navigation_started","chat_bootstrap_ready","welcome_ready","wallet_ready","welcome_visible","wallet_visible"].includes(data.name)){milestone(data.name,details);return}
+      if(["navigation_started","chat_bootstrap_ready","welcome_ready","wallet_ready","welcome_visible","wallet_visible","wallet_copy_ready"].includes(data.name)){milestone(data.name,details);return}
       if(data.name==="wallet_result"&&["available","not_applicable","unavailable","error"].includes(data.wallet_outcome)){details.wallet_outcome=data.wallet_outcome;milestone("wallet_result",details);return}
       if(data.name==="entry_error"&&["chat_bootstrap","welcome","wallet"].includes(data.error_stage)&&["chat_unavailable","request_timeout","network_error","rate_limited","session_unavailable","unknown"].includes(data.error_code)){
         details.error_stage=data.error_stage;details.error_code=data.error_code;
