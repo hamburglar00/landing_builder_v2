@@ -86,7 +86,8 @@ function t7EarlyStage(name,errorCode){
   var early=window.__ENTRY_FUNNEL_EARLY__;
   if(early&&typeof early.record==='function'){early.record(name,errorCode);return;}
   if(!early||early.events.some(function(item){return item.name===name}))return;
-  if(early.events.length<8)early.events.push({id:crypto.randomUUID?crypto.randomUUID():undefined,name:name,at:Date.now(),navigation_id:window.__ENTRY_FUNNEL_NAVIGATION__?.id,navigation_started_at:window.__ENTRY_FUNNEL_NAVIGATION__?.started_at,...(errorCode?{error_code:errorCode}:{})});
+  var navigation=window.__ENTRY_FUNNEL_NAVIGATION__;
+  if(early.events.length<8)early.events.push({id:crypto.randomUUID?crypto.randomUUID():undefined,name:name,at:Date.now(),navigation_id:navigation&&navigation.id,navigation_started_at:navigation&&navigation.started_at,...(errorCode?{error_code:errorCode}:{})});
 }
 function t7EarlyFlush(){
   if(window.__T7_RUNTIME_READY__)return;
@@ -95,7 +96,8 @@ function t7EarlyFlush(){
     if(early&&typeof early.flush==='function'){early.flush();return;}
     if(!flow||!early.events.length||!navigator.sendBeacon)return;
     var events=early.events.filter(function(event){return event.id}).map(function(event){return Object.assign(t7Provenance(flow),{id:event.id,name:event.name,elapsed_ms:Math.max(0,Math.min(86400000,event.at-flow.started_at)),navigation_id:event.navigation_id,navigation_elapsed_ms:Math.max(0,Math.min(86400000,event.at-event.navigation_started_at)),component:'landing',...(flow.release?{component_release:flow.release}:{}),...(event.error_code?{error_code:event.error_code}:{})})});
-    navigator.sendBeacon((window.__PUBLIC_LANDING_RUNTIME_CONFIG__?.apiBase || '/api') + '/entry-funnel',new Blob([JSON.stringify({landing_id:flow.landing_id,flow_id:flow.flow_id,template:flow.template,events:events})],{type:'text/plain'}));
+    var runtimeConfig=window.__PUBLIC_LANDING_RUNTIME_CONFIG__;
+    navigator.sendBeacon(((runtimeConfig&&runtimeConfig.apiBase)||'/api') + '/entry-funnel',new Blob([JSON.stringify({landing_id:flow.landing_id,flow_id:flow.flow_id,template:flow.template,events:events})],{type:'text/plain'}));
   }catch(e){}
 }
 if(typeof window.__ENTRY_FUNNEL_EARLY__.flush!=='function'){

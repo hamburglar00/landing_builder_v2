@@ -10,6 +10,9 @@ const requireBuilder = createRequire(new URL("../frontend/package.json", import.
 const { build } = requireBuilder("esbuild");
 const { chromium, webkit } = requireBuilder(process.env.PLAYWRIGHT_MODULE_PATH || path.join(process.env.APPDATA, "npm/node_modules/playwright"));
 const providers = { "landing-autologuin": "rey_de_ases", "ases-gateway": "ases_del_norte", "ganamos-gateway": "ganamos_net", "multi-skin-gateway": "multi_skin" };
+const compatible = process.argv.includes("--compat");
+const gatewayScript = compatible ? "gateway-compat/gateway-client.js" : "gateway-client.js";
+const sdkPath = compatible ? "/gateway-compat/gateway-app-sdk.js" : "/gateway-app-sdk.js";
 const compiled = await build({ absWorkingDir: path.join(workspace, "landing-autologuin"), entryPoints: ["src/lib/gateway-entry-transition.ts"], bundle: true, write: false, platform: "node", format: "esm" });
 const { renderGatewayEntryTransition } = await import("data:text/javascript;base64," + Buffer.from(compiled.outputFiles[0].text).toString("base64"));
 const results = [];
@@ -18,7 +21,7 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
   const browser = await browserType.launch({ headless: true });
   try {
     for (const [repo, provider] of Object.entries(providers)) {
-      const [css, js] = await Promise.all(["gateway-client.css", "gateway-client.js"].map(file => readFile(path.join(workspace, repo, "public", file), "utf8")));
+      const [css, js] = await Promise.all(["gateway-client.css", gatewayScript].map(file => readFile(path.join(workspace, repo, "public", file), "utf8")));
       for (const mode of ["visible-entry", "preload", "legacy"]) {
         const initialOpen = mode !== "preload";
         const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -34,7 +37,7 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
           </script>` });
           if (url.origin !== "https://fixture.test") return route.abort();
           if (url.pathname === "/gateway-client.js") return route.fulfill({ contentType: "application/javascript", body: js });
-          if (url.pathname === "/gateway-app-sdk.js") { sdkRequests++; return route.fulfill({ contentType: "application/javascript", body: "" }); }
+          if (url.pathname === sdkPath) { sdkRequests++; return route.fulfill({ contentType: "application/javascript", body: "" }); }
           if (url.pathname.startsWith("/api/")) return route.fulfill({ json: { ok: true } });
           if (url.pathname !== "/") return route.fulfill({ status: 204 });
           return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>

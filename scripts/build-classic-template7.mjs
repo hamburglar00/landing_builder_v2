@@ -60,7 +60,8 @@ if (process.argv.includes("--write")) {
   await writeFile(registrationStatsTarget, registrationStatsSource);
   console.log(`Generated shared Template 7 renderer (${Buffer.byteLength(source)} bytes, server-side only).`);
 } else {
-  if (await readFile(entryPolicyTarget, "utf8") !== entryPolicySource) throw new Error("Classic entry policy is out of sync.");
+  const classicEntryPolicy = await readFile(entryPolicyTarget, "utf8");
+  if (classicEntryPolicy.replaceAll("\r\n", "\n") !== entryPolicySource.replaceAll("\r\n", "\n")) throw new Error("Classic entry policy is out of sync.");
   const current = await readFile(target, "utf8");
   if (current !== source) throw new Error("Classic Template 7 is out of sync; regenerate before release.");
   if (await readFile(registrationStatsTarget, 'utf8') !== registrationStatsSource) throw new Error('Confirmed account statistics are out of sync.');

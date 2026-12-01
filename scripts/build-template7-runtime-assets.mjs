@@ -10,7 +10,7 @@ const require=createRequire(path.join(root,'frontend/package.json'));
 const {build,transform}=require('esbuild');
 // Minify the finished browser program, never the generator: it serializes
 // functions and applies compatibility transforms before this step.
-const minify = async source => (await transform(source, { minify: true, target: 'es2020', legalComments: 'none' })).code;
+const minify = async source => (await transform(source, { minify: true, target: 'chrome79', legalComments: 'none' })).code;
 const bundle=await build({absWorkingDir:path.join(root,'frontend'),entryPoints:['components/public-landing/template7FastRuntime.ts'],bundle:true,write:false,platform:'node',format:'cjs',target:'es2020',jsx:'automatic',external:['react','react/jsx-runtime']});
 const loaded={exports:{}};
 new Function('module','exports','require',bundle.outputFiles[0].text)(loaded,loaded.exports,require);
