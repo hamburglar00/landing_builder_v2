@@ -181,7 +181,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       const colors = await page.evaluate(() => ({
         greeting: getComputedStyle(document.getElementById("agency-returning-title")).color,
         username: getComputedStyle(document.getElementById("agency-returning-name")).color,
-        accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+        accent: getComputedStyle(document.documentElement).getPropertyValue("--returning-accent").trim(),
       }));
       assert.equal(colors.greeting, "rgb(255, 255, 255)");
       const accentRgb = colors.accent.slice(1).match(/../g).map(pair => parseInt(pair, 16)).join(", ");
