@@ -69,32 +69,42 @@ export async function reserveAtrioMetaJourney(input: {
   const sources = landing.landing_config as { tracking?: { pixelId?: string } } | null;
   const pixel = String(landing.pixel_id || sources?.tracking?.pixelId || "").trim();
   if (!/^\d{5,25}$/.test(pixel)) return null;
+  const fbc = name === "ViewContent"
+    ? currentVisitFbc(input.fbc, input.provenance, landing.id, pixel, landing.workspace_currency)
+    : normalizeFbc(input.fbc);
+  if (name === "ViewContent" && !fbc) return null;
+  const browserEnabled = name === "ViewContent" && raw.sendViewContentPixel === true;
+  const eventId = createHash("sha256").update([landing.user_id, name, name === "ViewContent" ? landing.id : "", input.key].join(":")).digest("hex");
+  const browserEvent = browserEnabled ? { eventId, pixel, browserEnabled, async deliver() {} } : null;
   const db = getSupabaseServerClient();
   const [pixelResult, workspaceResult] = await Promise.all([
     db.from("conversions_pixel_configs").select("meta_access_token,meta_api_version,meta_ads_only_capi,send_atrio_view_content,send_atrio_initiate_checkout,send_whatsapp_view_content")
       .eq("user_id", landing.user_id).eq("pixel_id", pixel).maybeSingle(),
     db.from("conversions_config").select("capi_workspace_settings").eq("user_id", landing.user_id).maybeSingle(),
   ]);
-  if (pixelResult.error || workspaceResult.error) throw Error("Meta journey configuration unavailable");
+  if (pixelResult.error || workspaceResult.error) {
+    if (browserEvent) return browserEvent;
+    throw Error("Meta journey configuration unavailable");
+  }
   const settings = pixelResult.data;
-  if (!settings?.meta_access_token || workspaceResult.data?.capi_workspace_settings?.[landing.workspace_currency] === false) return null;
-  const fbc = name === "ViewContent"
-    ? currentVisitFbc(input.fbc, input.provenance, landing.id, pixel, landing.workspace_currency)
-    : normalizeFbc(input.fbc);
+  if (!settings?.meta_access_token || workspaceResult.data?.capi_workspace_settings?.[landing.workspace_currency] === false) return browserEvent;
   const sendViewContent = isAtrio ? settings.send_atrio_view_content : settings.send_whatsapp_view_content;
-  if (name === "ViewContent" ? !sendViewContent || !fbc
-      : !settings.send_atrio_initiate_checkout || settings.meta_ads_only_capi && !fbc) return null;
+  if (name === "ViewContent" ? !sendViewContent
+      : !settings.send_atrio_initiate_checkout || settings.meta_ads_only_capi && !fbc) return browserEvent;
   const fbp = typeof input.fbp === "string" && /^fb\.\d\.\d{13}\.\d{1,24}$/.test(input.fbp) ? input.fbp : "";
-  const eventId = createHash("sha256").update([landing.user_id, name, name === "ViewContent" ? landing.id : "", input.key].join(":")).digest("hex");
   const stamp = Math.floor(Date.now() / 1_000);
   const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
     event_id: eventId, user_id: landing.user_id, landing_id: landing.id, pixel_id: pixel, event_name: name, event_time: stamp,
   }, { onConflict: "event_id", ignoreDuplicates: true }).select("event_id").maybeSingle();
-  if (error) throw Error("Meta journey event could not be reserved");
+  if (error) {
+    if (browserEvent) return browserEvent;
+    throw Error("Meta journey event could not be reserved");
+  }
   const version = /^v\d{1,3}\.\d{1,2}$/.test(settings.meta_api_version || "") ? settings.meta_api_version : "v25.0";
   return {
     eventId,
     pixel,
+    browserEnabled,
     async deliver() {
       if (!claim) return;
       let status = "failed";

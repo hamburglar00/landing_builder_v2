@@ -43,6 +43,7 @@ export const DEFAULT_CONFIG: LandingThemeConfig = {
   ctaBackgroundColor: "gold",
   ctaGlowColor: "gold",
   sendContactPixel: true,
+  sendViewContentPixel: false,
   ctaDestination: "whatsapp",
   targetProvider: "rey_de_ases",
   template7WhatsappEnabled: false,

@@ -28,7 +28,7 @@ export async function captureAtrioMetaView(request: NextRequest, input: Record<s
     });
     if (!event) return reply();
     after(async () => { try { await event.deliver(); } catch { /* Independent from the landing. */ } });
-    return reply(event.eventId, 200, event.pixel);
+    return event.browserEnabled ? reply(event.eventId, 200, event.pixel) : reply();
   } catch {
     return reply(undefined, 503);
   }

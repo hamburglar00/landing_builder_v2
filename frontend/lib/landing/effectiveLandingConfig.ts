@@ -3,7 +3,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const GLOBAL_CONFIG_KEYS = [
-  "marketCountry", "sendContactPixel", "ctaMetaEvent", "ctaDestination", "targetProvider",
+  "marketCountry", "sendContactPixel", "sendViewContentPixel", "ctaMetaEvent", "ctaDestination", "targetProvider",
   "atrioRedirectUrl", "atrioClientId", "atrioId", "atrioSlug", "gatewayEntry",
 ];
 

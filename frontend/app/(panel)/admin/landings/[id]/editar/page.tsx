@@ -30,6 +30,7 @@ import {
   CtaDestinationSection,
   isAtrioUrlValidForSave,
 } from "@/components/landing/CtaDestinationSection";
+import { LandingPixelSwitches } from "@/components/landing/LandingPixelSwitches";
 import { buildLandingConfig } from "@/lib/landing/buildLandingConfig";
 import { withCurrentTemplateSnapshot } from "@/lib/landing/templateVariants";
 import { publishLandingChanges } from "@/lib/landing/publishLanding";
@@ -687,42 +688,12 @@ export default function AdminLandingEditarPage() {
                 buttonClassName="h-10 px-3 text-sm"
               />
             </div>
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 px-3 py-2">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium text-zinc-300">{["template7", "template8", "template9"].includes(landing.config.template) ? "Enviar evento del CTA via Pixel" : "Enviar Contact via Pixel"}</p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={landing.config.sendContactPixel}
-                  onClick={() =>
-                    setLanding((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            config: {
-                              ...prev.config,
-                              sendContactPixel: !prev.config.sendContactPixel,
-                            },
-                          }
-                        : prev,
-                    )
-                  }
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${
-                    landing.config.sendContactPixel
-                      ? "border-emerald-500/60 bg-emerald-500/30"
-                      : "border-zinc-700 bg-zinc-800"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${
-                      landing.config.sendContactPixel ? "translate-x-5" : "translate-x-0.5"
-                    }`}
-                  />
-                </button>
-              </div>
-          </div>
+            <LandingPixelSwitches
+              config={landing.config}
+              onChange={(flag, checked) => setLanding((prev) =>
+                prev ? { ...prev, config: { ...prev.config, [flag]: checked } } : prev
+              )}
+            />
             <div>
               <label className="block text-xs font-medium text-zinc-400 mb-1">URL Post <span className="text-red-400">*</span></label>
               <div className="flex gap-2">

@@ -95,6 +95,7 @@ function globalConfig(config: LandingThemeConfig) {
     gatewayEntry: config.gatewayEntry,
     marketCountry: config.marketCountry,
     sendContactPixel: config.sendContactPixel,
+    sendViewContentPixel: config.sendViewContentPixel ?? false,
     ctaMetaEvent: config.ctaMetaEvent,
     ctaDestination: config.ctaDestination,
     atrioRedirectUrl: config.atrioRedirectUrl,

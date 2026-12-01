@@ -1859,3 +1859,7 @@ La instalación del panel se ofrece automáticamente solo en dispositivos móvil
 ### Ingreso de cuentas nuevas de Denis (29/11/2026)
 
 Denis muestra las credenciales de cada alta y espera siempre que el jugador toque «Continuar». La preparación del acceso puede comenzar apenas se crea la cuenta. El modo se elige por landing y distingue la espera del toque del ingreso automático con temporizador.
+
+### Tracking por landing y envíos por servidor (30/11/2026)
+
+En Tracking se muestra primero «Enviar ViewContent por Pixel» y después el switch del CTA. En WhatsApp el CTA envía Contact por Pixel. En las plantillas Atrio se conserva la elección ya disponible. Integraciones → Meta CAPI controla el envío de ViewContent por servidor. Ambos transportes verifican la evidencia de la visita actual y comparten el identificador de la sesión. La migración conserva en cada landing los envíos por Pixel que ya estaban habilitados. Landing Clásica y Gateway leen la misma configuración de Builder. NexoBet usa el mismo orden y su propia base, con sus plantillas Atrio.
