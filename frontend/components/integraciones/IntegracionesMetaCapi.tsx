@@ -2176,7 +2176,7 @@ export default function IntegracionesMetaCapi() {
                   <SettingsSwitch
                     checked={draft.send_whatsapp_view_content === true}
                     label="ViewContent"
-                    help="Envía por Pixel y CAPI cuando la visita actual llega desde Meta Ads."
+                    help="Envía por CAPI cuando la visita actual llega desde Meta Ads. El Pixel se configura en Tracking de la landing."
                     onChange={() => setDraft((p) => p && { ...p, send_whatsapp_view_content: !p.send_whatsapp_view_content })}
                   />
                   <SettingsSwitch
@@ -2240,7 +2240,7 @@ export default function IntegracionesMetaCapi() {
                   <SettingsSwitch
                     checked={draft.send_atrio_view_content === true}
                     label="ViewContent"
-                    help="Envía por Pixel y CAPI cuando la visita actual llega desde Meta Ads."
+                    help="Envía por CAPI cuando la visita actual llega desde Meta Ads. El Pixel se configura en Tracking de la landing."
                     onChange={() => setDraft((p) => p && { ...p, send_atrio_view_content: !p.send_atrio_view_content })}
                   />
                   <SettingsSwitch

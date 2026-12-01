@@ -1898,3 +1898,7 @@ Si falla la salida al navegador externo, el jugador puede seguir en el actual y 
 Tras la confirmación del casino se avisa de la acreditación sin aguardar una consulta posterior de saldo para el bono. Al ofrecer instalación, push o referidos debe mediar una acción del jugador entre dos invitaciones. Para instalación y push se prefieren finales de flujo como una carga confirmada o un retiro pagado. Para incidentes del recorrido se usa el Telegram del propietario en Builder; para un comprobante concreto, el del asesor responsable.
 
 [Implementación, cobertura y pruebas pendientes](validation/LOTE_T9_20261130.md).
+
+### Tracking por landing y envíos por servidor (30/11/2026)
+
+En Tracking se muestra primero «Enviar ViewContent por Pixel» y después el switch del CTA. En WhatsApp el CTA envía Contact por Pixel. En las plantillas Atrio se conserva la elección ya disponible. Integraciones → Meta CAPI controla el envío de ViewContent por servidor. Ambos transportes verifican la evidencia de la visita actual y comparten el identificador de la sesión. La migración conserva en cada landing los envíos por Pixel que ya estaban habilitados. Landing Clásica y Gateway leen la misma configuración de Builder. NexoBet usa el mismo orden y su propia base, con sus plantillas Atrio.
