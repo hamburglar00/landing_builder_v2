@@ -87,7 +87,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
           return route.fulfill({ json: { active: exact, entry_confirmed: exact } });
         }
         if(url.pathname === "/manifest.webmanifest") return route.fulfill({json:{name:"Fixture",icons:[]}});
-        assert.equal(url.pathname, "/home");
+        assert.ok(["/home", "/entry"].includes(url.pathname));
         return route.fulfill({ contentType: "text/html", body: "<main>Casino y chat</main>" });
       });
       await page.goto("https://gateway.example/17");
@@ -143,7 +143,8 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       await page.locator("#agency-feedback").filter({hasText:"No pudimos confirmar"}).waitFor();
       assert.equal(await page.locator("#agency-continue").textContent(), "Continuar a mi cuenta");
       assert.equal(await page.locator("#agency-continue").getAttribute("aria-busy"), "false");
-      confirmed=true; await page.locator("#agency-continue").click(); await page.waitForURL("**/home?gateway_chat=open");
+      confirmed=true; await page.locator("#agency-continue").click();
+      await page.waitForURL("**/entry?gateway_chat=open&gateway_action=wallet");
       assert.equal(calls.at(-1).action, "prepare_created"); checks++;
       for(const state of ['active','different','network']) {
         recovery=state;const before=calls.length;await page.goto('https://gateway.example/17');
