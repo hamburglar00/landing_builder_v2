@@ -1,6 +1,8 @@
 import { getOrCreateClientIdentity } from './clientIdentity.server';
 import { configuredTargetProvider, configuredSkinCode, isTemplate7Landing, parseTemplate7StartPayload, type StartDb } from './start.server';
 import { gatewayOriginFor } from './gatewayOrigins';
+import { resolveEffectiveLandingConfig } from '../landing/effectiveLandingConfig';
+import { writePrewarmedStartContext } from './prewarmedStartContext.server';
 
 type WarmInput = { advisor_id: string; advisor_slug: string; device_id: string; landing_id: string; target_provider: string };
 export function createTemplate7WarmHandler(deps: {
@@ -37,6 +39,11 @@ export function createTemplate7WarmHandler(deps: {
       if (!provider) return json({ error: 'unavailable' }, 503);
       const skinCode=configuredSkinCode(landing,provider);
       if (provider==='multi_skin' && !skinCode) return json({error:'unavailable'},503);
+      const secret = (deps.env ?? process.env).TEMPLATE7_PREPARATION_TOKEN_KEY;
+      const effective = resolveEffectiveLandingConfig(landing.config, landing.landing_config);
+      const singleAdvisor = secret && effective.template === 'template9' && landing.updated_at
+        ? deps.db.singleAdvisor?.(landing.id, advisor.id).catch(() => false)
+        : undefined;
       const prepared = await deps.prepare({ advisor_id: advisor.atrio_id, advisor_slug: advisor.slug, device_id: identity.deviceId, landing_id: landing.id, target_provider: provider });
       if (prepared?.existing_name && prepared.promo_code && deps.recover) {
         const response = await deps.recover(request, {...value,name:prepared.existing_name,promo_code:prepared.promo_code,attribution:{target_provider:provider,...(skinCode?{skin_code:skinCode}:{})}});
@@ -44,8 +51,13 @@ export function createTemplate7WarmHandler(deps: {
         return json({ready:true,...await response.json()},200);
       }
       const gateway = new URL(gatewayOriginFor(provider, skinCode, deps.env) || '');
-      if (gateway.protocol !== 'https:' || gateway.username || gateway.password || gateway.pathname !== '/' || gateway.search || gateway.hash) return json({ ready: true }, 200);
-      return json({ ready: true, gateway_origin: gateway.origin }, 200);
+      const response = gateway.protocol !== 'https:' || gateway.username || gateway.password || gateway.pathname !== '/' || gateway.search || gateway.hash
+        ? json({ ready: true }, 200)
+        : json({ ready: true, gateway_origin: gateway.origin }, 200);
+      if (secret && await singleAdvisor) {
+        writePrewarmedStartContext(response, request, { status: 'ok', provider, advisor, landing }, identity.deviceId, secret);
+      }
+      return response;
     } catch { return json({ error: 'preparation_unavailable' }, 503); }
   };
 }

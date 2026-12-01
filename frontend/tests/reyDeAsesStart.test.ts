@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { handleReyStart, type StartDependencies } from "../lib/reyDeAses/start.server";
-import { api2Readiness, createProviderHandoff, gatewayReadiness, linkInternalChatProviderAccount, resolveInternalChatPlayer, resolveTargetAccount } from "../lib/reyDeAses/integrations.server";
+import { api2Readiness, createProviderHandoff, gatewayReadiness, linkInternalChatProviderAccount, preparePlayerConnection, resolveInternalChatPlayer, resolveTargetAccount } from "../lib/reyDeAses/integrations.server";
 import type { ResolvedPlayer } from "../lib/reyDeAses/contracts";
 import type { TargetProvider } from "../lib/landing/types";
 
@@ -267,6 +269,69 @@ test("sin API2 devuelve error controlado, no llama al gateway y no expone secret
   assert.deepEqual(await result.json(), { error: "integration_pending" });
   assert.ok(!calls.includes("gateway"));
   assert.ok(!calls.includes("internal-chat"));
+});
+
+test("T9 opens the Atrio socket during the live check; a denied scope sends zero HTTP requests", async () => {
+  const { INTERNAL_CHAT_ORIGIN, INTERNAL_CHAT_PLAYER_RESOLVE_KEY } = process.env;
+  const received: Array<Record<string, unknown>> = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    assert.equal(req.method, "POST");
+    assert.equal(req.url, "/api/gateway/players/resolve");
+    assert.equal(req.headers.authorization, "Bearer fixture-only");
+    assert.equal(req.headers["content-length"], String(Buffer.byteLength(body)));
+    received.push(JSON.parse(body));
+    if (received.length === 2) { res.destroy(); return; }
+    res.setHeader("Connection", "close");
+    res.end(JSON.stringify(resolvedPlayer()));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    process.env.INTERNAL_CHAT_ORIGIN = "http://127.0.0.1:" + address.port;
+    process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY = "fixture-only";
+    const payload = { ...validPayload, entry_funnel: { landing_id: landingId, flow_id: deviceId, template: 9,
+      telemetry_origin: "https://landing.panelbotadmin.com", started_at: Date.now(), engine: "classic",
+      release: "abcdef1234", environment: "development", source: "synthetic" } };
+    for (const status of ["landing_unavailable", "advisor_not_assigned", "rate_limited", "ok", "lost_response"] as const) {
+      const { deps, calls } = dependencies();
+      deps.preparePlayerConnection = preparePlayerConnection;
+      // Independent sockets for the proof of ordering, including on local Node versions that pool keep-alives.
+      const opened = once(server, "connection", { signal: AbortSignal.timeout(2000) });
+      deps.resolveContext = async () => {
+        await opened;
+        assert.equal(received.length, status === "lost_response" ? 1 : 0);
+        if (status !== "ok" && status !== "lost_response") return { status };
+        return { status: "ok", provider: "rey_de_ases", landing: (await deps.db.landing(landingId))!,
+          advisor: (await deps.db.advisor(clientId))! };
+      };
+      const response = await handleReyStart(request(payload), deps);
+      if (status === "ok") {
+        assert.equal(response.status, 200);
+        assert.equal(received[0].device_id, deviceId);
+        assert.equal(received[0].advisor_id, advisorId);
+        assert.equal(received[0].promo_code, validPayload.promo_code);
+        assert.equal(calls.filter(call => call === "api2").length, 1);
+      } else {
+        assert.equal(response.status, status === "lost_response" ? 503 : status === "rate_limited" ? 429 : 403);
+        assert.ok(!calls.includes("api2"));
+        assert.equal(received.length, status === "lost_response" ? 2 : 0);
+      }
+      assert.ok(!calls.includes("internal-chat"));
+    }
+  } finally {
+    if (INTERNAL_CHAT_ORIGIN === undefined) delete process.env.INTERNAL_CHAT_ORIGIN;
+    else process.env.INTERNAL_CHAT_ORIGIN = INTERNAL_CHAT_ORIGIN;
+    if (INTERNAL_CHAT_PLAYER_RESOLVE_KEY === undefined) delete process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY;
+    else process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY = INTERNAL_CHAT_PLAYER_RESOLVE_KEY;
+    const closed = once(server, "close");
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
 });
 
 test("el proveedor lo decide la landing, no un valor adulterado del navegador", async () => {

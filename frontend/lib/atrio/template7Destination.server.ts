@@ -2,6 +2,9 @@ import { template8Provider } from "../landing/template8";
 import { resolveEffectiveLandingConfig } from "../landing/effectiveLandingConfig";
 import { createClient } from "@supabase/supabase-js";
 import { template7WarmRateLimitKeys } from "../reyDeAses/rateLimit.server";
+import { writePrewarmedStartContext } from "../reyDeAses/prewarmedStartContext.server";
+import type { ResolvedStartContext } from "../reyDeAses/start.server";
+import type { TargetProvider } from "../landing/types";
 
 type Landing = { id: string; name: string; user_id: string; workspace_currency: string; config: unknown };
 type Advisor = { id: string; atrio_id: string; slug: string; user_id: string; workspace_currency: string };
@@ -10,6 +13,8 @@ export type DestinationResolutionBackend = {
   context(landingId: string, landingSlug: string, deviceId: string, request: Request, classic: boolean, cardIndex?: number): Promise<DestinationContext>;
   resolve(input: object, operation?: "resolve" | "verify"): Promise<Record<string, unknown>>;
   fallback(slug: string, allowedIds?: string[]): Promise<Record<string, unknown> | null>;
+  startLanding?(id: string): Promise<ResolvedStartContext["landing"]>;
+  startContextSecret?: string;
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const json = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -63,6 +68,10 @@ export async function handleTemplate7Destination(
     const advisors = context.advisors;
     if (!advisors.length && context.retired_only === true) return respond({ entryUnavailable: true });
     if (!advisors.length || advisors.some(a => a.user_id !== landing.user_id || a.workspace_currency !== landing.workspace_currency || !uuid.test(a.atrio_id))) return respond({ error: "advisor_not_assigned" }, 403);
+    const secret = backend.startContextSecret;
+    const startLanding = secret && config.template === "template9" && advisors.length === 1
+      ? backend.startLanding?.(landing.id).catch(() => undefined)
+      : undefined;
     const resolution = await timed("resolve", () => backend.resolve({ landing_id: landing.id, target_provider: provider, device_id: deviceId, allowed_advisor_ids: advisors.map(advisor => advisor.atrio_id), ...(isTemplate8 ? { reserve_only: input.commit !== true } : {}) }));
     if (resolution.entry_unavailable === true) return respond({ entryUnavailable: true });
     if (resolution.configuration === null) {
@@ -79,7 +88,7 @@ export async function handleTemplate7Destination(
     }
     const advisor = advisors.find(row => row.atrio_id === resolution.advisor_id && row.slug === resolution.advisor_slug);
     if (!advisor || resolution.target_provider !== provider || !uuid.test(String(resolution.connection_id))) return respond({ error: "advisor_not_assigned" }, 403);
-    return respond({
+    const response = respond({
       atrioClientId: advisor.id, atrioId: advisor.atrio_id, atrioSlug: advisor.slug,
       atrioRedirectUrl: `https://www.atrio.website/${encodeURIComponent(advisor.slug)}`,
       managerId: resolution.manager_id, managerType: resolution.manager_type,
@@ -89,6 +98,14 @@ export async function handleTemplate7Destination(
         existingName: resolution.existing_name, promoCode: resolution.promo_code,
       } : {}),
     });
+    const prepared = await startLanding;
+    if (secret && prepared && prepared.name === landing.name && prepared.user_id === landing.user_id &&
+        prepared.workspace_currency === landing.workspace_currency) {
+      writePrewarmedStartContext(response, request, {
+        status: "ok", landing: prepared, advisor, provider: provider as TargetProvider,
+      }, deviceId, secret);
+    }
+    return response;
   } catch { return respond({ error: "destination_unavailable" }, 503); }
 }
 
@@ -98,6 +115,14 @@ export function productionDestinationBackend(): DestinationResolutionBackend {
   if (!url || !key) throw new Error("database unavailable");
   const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   return {
+    startContextSecret: process.env.TEMPLATE7_PREPARATION_TOKEN_KEY,
+    async startLanding(id) {
+      const { data, error } = await db.from("landings")
+        .select("id,name,user_id,workspace_currency,config,landing_config,updated_at")
+        .eq("id", id).abortSignal(AbortSignal.timeout(1200)).maybeSingle();
+      if (error) throw error;
+      return (data ?? undefined) as ResolvedStartContext["landing"];
+    },
     async context(landingId, landingSlug, deviceId, request, classic, cardIndex) {
       const keys = template7WarmRateLimitKeys(request, cardIndex ? `${deviceId}:template8` : deviceId);
       const result = await db.rpc(cardIndex ? "resolve_template8_limited_destination_context" : "resolve_template7_limited_destination_context", {

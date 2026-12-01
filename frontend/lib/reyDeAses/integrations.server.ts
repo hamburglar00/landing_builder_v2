@@ -6,6 +6,8 @@ import type { MultiSkinCode, TargetProvider } from "../landing/types";
 import { isDeviceId } from "./clientIdentity.server";
 import { gatewayOriginFor } from "./gatewayOrigins";
 import { canonicalStartHandoffUrl } from "./handoff-url";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 
 export class TargetIntegrationError extends Error {
   constructor(public readonly code: "integration_pending" | "upstream_unavailable", public readonly retryable = code === "upstream_unavailable", public readonly provisionTiming = "") {
@@ -119,9 +121,8 @@ export function validateResolvedPlayer(result: unknown, input: Pick<PlayerResolv
   return player as ResolvedPlayer;
 }
 
-export async function resolveInternalChatPlayer(input: PlayerResolveRequest): Promise<ResolvedPlayer> {
-  const origin = configuredOrigin(process.env.INTERNAL_CHAT_ORIGIN);
-  const result = await postJson(origin, "/api/gateway/players/resolve", process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY, {
+function playerResolvePayload(input: PlayerResolveRequest) {
+  return {
     advisor_id: input.advisor.advisorId,
     advisor_slug: input.advisor.advisorSlug,
     device_id: input.deviceId,
@@ -134,9 +135,76 @@ export async function resolveInternalChatPlayer(input: PlayerResolveRequest): Pr
     promo_code: input.promoCode,
     target_provider: input.targetProvider,
     source: "landing_builder",
+  };
+}
 
-  });
+export async function resolveInternalChatPlayer(input: PlayerResolveRequest): Promise<ResolvedPlayer> {
+  const origin = configuredOrigin(process.env.INTERNAL_CHAT_ORIGIN);
+  const result = await postJson(origin, "/api/gateway/players/resolve", process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY, playerResolvePayload(input));
   return validateResolvedPlayer(result, input);
+}
+
+// Bound speculative sockets per server instance; additional starts use the normal fetch.
+let pendingPlayerConnections = 0;
+
+export function preparePlayerConnection() {
+  const key = process.env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY;
+  if (pendingPlayerConnections >= 8 || !key) return null;
+  const origin = configuredOrigin(process.env.INTERNAL_CHAT_ORIGIN);
+  const endpoint = new URL("/api/gateway/players/resolve", origin);
+  const request = (endpoint.protocol === "https:" ? httpsRequest : httpRequest)(endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Accept-Encoding": "identity" },
+  });
+  // Node opens the transport now, but will not send HTTP headers or body until end().
+  pendingPlayerConnections++;
+  let pending = true;
+  function releaseSlot() {
+    if (!pending) return;
+    pending = false;
+    pendingPlayerConnections--;
+  }
+  const response = new Promise<unknown>((resolve, reject) => {
+    request.once("error", reject);
+    request.once("response", async message => {
+      try {
+        if (!message.statusCode || message.statusCode < 200 || message.statusCode >= 300) {
+          throw new TargetIntegrationError("upstream_unavailable");
+        }
+        const chunks: Buffer[] = [];
+        let length = 0;
+        for await (const chunk of message) {
+          length += chunk.length;
+          if (length > 65_536) throw new Error("oversize response");
+          chunks.push(chunk);
+        }
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch (error) { message.destroy(); reject(error); }
+    });
+  });
+  // A refused connection can settle before the permission check has completed.
+  void response.catch(() => {});
+  return {
+    cancel() {
+      if (!pending) return;
+      releaseSlot();
+      request.destroy();
+    },
+    async resolve(input: PlayerResolveRequest): Promise<ResolvedPlayer> {
+      releaseSlot();
+      if (request.destroyed) return resolveInternalChatPlayer(input);
+      const timer = setTimeout(() => request.destroy(new Error("timeout")), 7000);
+      try {
+        const body = JSON.stringify(playerResolvePayload(input));
+        request.setHeader("Content-Length", Buffer.byteLength(body));
+        request.end(body);
+        return validateResolvedPlayer(await response, input);
+      } catch (error) {
+        if (error instanceof TargetIntegrationError) throw error;
+        throw new TargetIntegrationError("upstream_unavailable");
+      } finally { clearTimeout(timer); }
+    },
+  };
 }
 
 export async function resolveTargetAccount(request: Api2ResolveAccountRequest): Promise<TargetAccount> {

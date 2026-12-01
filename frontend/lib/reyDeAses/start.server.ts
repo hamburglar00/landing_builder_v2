@@ -10,18 +10,19 @@ import type { AssignedAdvisor, Api2ResolveAccountRequest, HandoffResult, LinkedP
 import { getOrCreateClientIdentity, withClientIdentityCookie, type ClientIdentity } from "./clientIdentity.server";
 import { logServerFlowTotal, timedServerStage, template7ServerTiming, type Template7StageTimings } from "./performance.server";
 import { allowTemplate7Start, template7StartRateLimitKeys } from "./rateLimit.server";
-import { api2Readiness, createProviderHandoff, gatewayReadiness, linkInternalChatProviderAccount, resolveInternalChatPlayer, resolveTargetAccount, TargetIntegrationError, validateResolvedPlayer } from "./integrations.server";
+import { api2Readiness, createProviderHandoff, gatewayReadiness, linkInternalChatProviderAccount, preparePlayerConnection, resolveInternalChatPlayer, resolveTargetAccount, TargetIntegrationError, validateResolvedPlayer } from "./integrations.server";
 import { parseTemplate7StartPayload } from "./start-payload.server";
 import { entryRequestTrace } from "../landing/entryFunnel.server";
 import type { EntryFunnelContext } from "../landing/entryFunnel";
 import { recordConfirmedAccountRegistration, type ConfirmedAccountRegistration } from "./registrationStats.server";
+import { readPrewarmedStartContext } from "./prewarmedStartContext.server";
 export { parseTemplate7StartPayload } from "./start-payload.server";
 
-type LandingRow = { id: string; name: string; user_id: string; workspace_currency: string; config: unknown; landing_config: unknown };
+type LandingRow = { id: string; name: string; user_id: string; workspace_currency: string; config: unknown; landing_config: unknown; updated_at?: string };
 type AssignmentRow = { landing_id: string; atrio_client_id: string; user_id: string };
 type AdvisorRow = { id: string; user_id: string; workspace_currency: string; slug: string; atrio_id: string };
 type StartContextStatus = "ok" | "landing_not_found" | "integration_pending" | "landing_unavailable" | "rate_limited" | "advisor_not_assigned";
-type ResolvedStartContext = {
+export type ResolvedStartContext = {
   status: StartContextStatus;
   landing?: LandingRow;
   provider?: TargetProvider;
@@ -33,12 +34,14 @@ export type StartDb = {
   assignment(landingId: string, atrioClientId: string): Promise<AssignmentRow | null>;
   advisor(atrioClientId: string): Promise<AdvisorRow | null>;
   blocked(userId: string): Promise<boolean>;
+  singleAdvisor?(landingId: string, atrioClientId: string): Promise<boolean>;
 };
 
 export type StartDependencies = {
   recordAccountCreated?(input: ConfirmedAccountRegistration): void;
   db: StartDb;
   resolveContext?(request: Request, payload: StartRequest, identity: ClientIdentity): Promise<ResolvedStartContext>;
+  preparePlayerConnection?: typeof preparePlayerConnection;
   api2Status(): "integration_pending" | null;
   gatewayStatus(provider: TargetProvider): "integration_pending" | null;
   allowStart(request: Request, landingId: string, deviceId: string, needsCookie: boolean): Promise<boolean>;
@@ -173,6 +176,7 @@ async function handleTemplate7StartInner(
   const flowStartedAt = performance.now();
   const trace = entryRequestTrace(request, payload.entry_funnel);
   const stageTimings: Template7StageTimings = {};
+  let connection: ReturnType<typeof preparePlayerConnection> = null;
   try {
     let landing: LandingRow;
     let provider: TargetProvider;
@@ -180,6 +184,12 @@ async function handleTemplate7StartInner(
     const contextResolved = Boolean(deps.resolveContext);
 
     if (deps.resolveContext) {
+      // The funnel hint selects a transport optimization only. Permissions, the
+      // assigned advisor and all player data still come from the live checks.
+      if (!identity.needsCookie && !payload.card_index && payload.entry_funnel?.template === 9) {
+        try { connection = deps.preparePlayerConnection?.() ?? null; }
+        catch { /* The established resolver still works without preconnection. */ }
+      }
       const context = await bounded(timedServerStage(
         "template7_start",
         "context_transaction",
@@ -256,7 +266,7 @@ async function handleTemplate7StartInner(
     const player = validateResolvedPlayer(await timedServerStage(
       "template7_start",
       "internal_chat_resolve",
-      () => deps.resolvePlayer(resolveInput),
+      () => connection ? connection.resolve(resolveInput) : deps.resolvePlayer(resolveInput),
       ms => { stageTimings.identity = ms; }, trace,
     ), resolveInput);
     const accountStartedAt = performance.now();
@@ -314,6 +324,7 @@ async function handleTemplate7StartInner(
     }
     return json({ error: "service_unavailable" }, 503);
   } finally {
+    connection?.cancel();
     logServerFlowTotal("template7_start", flowStartedAt, trace);
   }
 }
@@ -359,7 +370,7 @@ function productionDb(): StartDb {
   const supabase = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
   return {
     async landing(id) {
-      const { data, error } = await supabase.from("landings").select("id,name,user_id,workspace_currency,config,landing_config").eq("id", id).maybeSingle();
+      const { data, error } = await supabase.from("landings").select("id,name,user_id,workspace_currency,config,landing_config,updated_at").eq("id", id).maybeSingle();
       if (error) throw error;
       return data as LandingRow | null;
     },
@@ -379,6 +390,12 @@ function productionDb(): StartDb {
       if (error) throw error;
       return data === true;
     },
+    async singleAdvisor(landingId, atrioClientId) {
+      const { data, error } = await supabase.from("landings_atrio_clients").select("atrio_client_id")
+        .eq("landing_id", landingId).limit(2);
+      if (error) throw error;
+      return data.length === 1 && data[0].atrio_client_id === atrioClientId;
+    },
   };
 }
 
@@ -390,6 +407,24 @@ function productionContextResolver() {
 
   return async (request: Request, payload: StartRequest, identity: ClientIdentity): Promise<ResolvedStartContext> => {
     const keys = template7StartRateLimitKeys(request, payload.landing_id, identity.deviceId, identity.needsCookie);
+    const secret = process.env.TEMPLATE7_PREPARATION_TOKEN_KEY;
+    const warmed = secret && !identity.needsCookie && !payload.card_index
+      ? readPrewarmedStartContext(request, payload, identity.deviceId, secret)
+      : undefined;
+    if (warmed) {
+      const guard = await supabase.rpc("guard_template9_prewarmed_start", {
+        p_landing_id: warmed.landing.id, p_owner_user_id: warmed.landing.user_id,
+        p_landing_slug: warmed.landing.name, p_revision: warmed.landing.updated_at,
+        p_global_bucket_key: keys.global, p_start_bucket_key: keys.start,
+      });
+      // A missing migration or stale revision falls back before any attempt is charged.
+      if (guard.error && guard.error.code !== "PGRST202" && guard.error.code !== "42883") throw guard.error;
+      if (!guard.error) {
+        if (guard.data === "ok") return warmed;
+        if (guard.data === "rate_limited" || guard.data === "landing_unavailable") return { status: guard.data };
+        if (guard.data !== "stale") throw new Error("invalid prewarmed start guard result");
+      }
+    }
     const { data, error } = await supabase.rpc(payload.card_index ? "resolve_template8_start_context" : "resolve_template7_entry_context", {
       ...(payload.card_index ? { p_card_index: payload.card_index } : {}),
       p_landing_id: payload.landing_id,
@@ -443,6 +478,7 @@ export function productionDependencies(): StartDependencies {
     recordAccountCreated: recordConfirmedAccountRegistration,
     db: productionDb(),
     resolveContext: productionContextResolver(),
+    preparePlayerConnection,
     api2Status: api2Readiness,
     gatewayStatus: gatewayReadiness,
     allowStart: allowTemplate7Start,

@@ -202,6 +202,22 @@ function resolutionBackend(overrides: Partial<DestinationResolutionBackend> = {}
   };
 }
 const selection = { landing_id: ids.landing, landing_slug: "test" };
+test("an already prepared destination still gives single-advisor T9 a start context", async () => {
+  const nine = { ...landing, config: { ...landing.config, template: "template9" } };
+  const backend = resolutionBackend({
+    startContextSecret: "test-key",
+    context: async () => ({ allowed: true, landing: nine, blocked: false, advisors: [client] }),
+    startLanding: async () => ({ ...nine, landing_config: {}, updated_at: "2026-12-01T00:00:00Z" }),
+    resolve: async () => ({
+      advisor_id: ids.advisor, advisor_slug: client.slug, connection_id: ids.connection,
+      target_provider: "ganamos_net", preparation_ready: true,
+    }),
+  });
+  const response = await handleTemplate7Destination(request(selection), ids.device, backend);
+  assert.equal((await response.json()).preparationReady, true);
+  assert.match(response.headers.get("Set-Cookie") ?? "", /^t9_start_context=/);
+});
+
 test("a retired route cannot fall through to a new advisor, including during directory reconciliation", async () => {
   const fallback = async () => { throw new Error("unexpected fallback"); };
   for (const backend of [
