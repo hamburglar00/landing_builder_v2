@@ -1899,6 +1899,10 @@ Tras la confirmación del casino se avisa de la acreditación sin aguardar una c
 
 [Implementación, cobertura y pruebas pendientes](validation/LOTE_T9_20261130.md).
 
+### Salida al navegador según el modo de ingreso (01/12/2026)
+
+En el modo manual de Denis se preparan y verifican la cuenta y la sesión mientras el jugador lee. El toque en «Continuar» mantiene el pase de esa misma cuenta. En el modo con segundos, Facebook e Instagram ofrecen «Abrir en el navegador» durante la presentación. En dispositivos compatibles, al vencer el plazo el ingreso sigue su curso. En modo directo el chat abre enseguida y permite salir al navegador desde su cabecera. Cuando se identifica una incompatibilidad conocida del lobby se ofrece el pase antes de cargarlo. La primera regla cubre Ganamos NET en Android con Chromium anterior a 80 dentro de Meta. Para agregar otro proveedor se requiere evidencia de su incompatibilidad.
+
 ### Tracking por landing y envíos por servidor (30/11/2026)
 
 En Tracking se muestra primero «Enviar ViewContent por Pixel» y después el switch del CTA. En WhatsApp el CTA envía Contact por Pixel. En las plantillas Atrio se conserva la elección ya disponible. Integraciones → Meta CAPI controla el envío de ViewContent por servidor. Ambos transportes verifican la evidencia de la visita actual y comparten el identificador de la sesión. La migración conserva en cada landing los envíos por Pixel que ya estaban habilitados. Landing Clásica y Gateway leen la misma configuración de Builder. NexoBet usa el mismo orden y su propia base, con sus plantillas Atrio.
