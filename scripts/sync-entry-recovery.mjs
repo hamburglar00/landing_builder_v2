@@ -16,7 +16,7 @@ const source = await readFile(path.join(canonical, moduleName), "utf8");
 const built = await build({
   absWorkingDir: canonical,
   stdin: { contents: 'export { fetchWithEntryRecovery } from "./request-recovery.ts"', resolveDir: canonical },
-  bundle: true, write: false, platform: "browser", target: "es2020",
+  bundle: true, write: false, platform: "browser", target: "chrome79",
   format: "iife", globalName: "entryRecovery", minify: true, legalComments: "none",
   plugins: [{
     name: "omit-generated-reexport",

@@ -1,10 +1,10 @@
-import { buildEntryFunnelFactoryScript } from "./landing/entryFunnel.client";
+import browserFactory from "./entry-funnel-factory.browser.json";
 
 /** Diagnostic context uses a per-tab sealed proof; cookie-only ingress stays compatible.
  * It grants no account access. Milestones never delay login or the trusted chat-ready handler. */
 const release = process.env.VERCEL_GIT_COMMIT_SHA || process.env.ENTRY_FUNNEL_RELEASE;
 const componentRelease = release && /^[0-9a-f]{7,40}$/.test(release) ? release : undefined;
-export const GATEWAY_ENTRY_FUNNEL_FACTORY = buildEntryFunnelFactoryScript();
+export const GATEWAY_ENTRY_FUNNEL_FACTORY = browserFactory;
 export function renderGatewayEntryFunnelBridge(install: string): string {
   return `
 (function(install){

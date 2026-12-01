@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { loadProductPaths } from "./product-worktrees.mjs";
+import { loadSource } from "./gateway-browser-fixtures.mjs";
 
 const require = createRequire(new URL("../frontend/package.json", import.meta.url));
 const { parse } = require("acorn");
@@ -38,5 +39,20 @@ for (const gateway of ["landing-autologuin", "ases-gateway", "ganamos-gateway", 
     check(await read(gateway, "public", "gateway-compat", name), `${gateway}/${name}`);
   }
   check(await read(gateway, "public", "gateway-compat", "gateway-share-client.js"), `${gateway}/gateway-share-client.js`, "module");
+  const { renderPreparationPage, renderGatewayEntryShell } = await loadSource(productPath(gateway), [
+    'export { renderPreparationPage } from "./src/lib/preparation-page";',
+    'export { renderGatewayEntryShell } from "./src/lib/gateway-entry-shell";',
+  ].join("\n"));
+  const theme = { logo: "/fixture.webp", logoAlt: "Test" };
+  const pages = [
+    renderPreparationPage("p1.test", theme, "ef.test", { browserTransfer: true, offerExternalBeforeCasino: true }),
+    renderPreparationPage("classic-pass", theme, "ef.test", { browserTransfer: true }),
+    renderGatewayEntryShell("/home", "#111", "Test"),
+  ];
+  for (const [i, page] of pages.entries()) {
+    const scripts = [...page.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+    if (!scripts.length) throw new Error(`Missing inline scripts in ${gateway}, page ${i}`);
+    scripts.forEach((script, index) => check(script[1], `${gateway}/page-${i}/inline-${index}`));
+  }
 }
 console.log("Landing, Clásica y los cuatro gateways: sintaxis de entrada comprobada para Chrome 79.");
