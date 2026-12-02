@@ -56,6 +56,12 @@ for (const repo of ["landing-autologuin", "ases-gateway", "ganamos-gateway", "mu
       after = after.replace(anchor, expected);
     }
   }
+  const scheduleMinimize = '      if (open) scheduleAutomaticInstall(false);\n      else if (wasOpen) scheduleAutomaticInstall(true, true);';
+  const previousSchedule = '      scheduleAutomaticInstall(!open);';
+  if (!after.includes(scheduleMinimize)) {
+    if (!after.includes(previousSchedule)) throw Error(`Missing chat visibility hook: ${repo}`);
+    after = after.replace(previousSchedule, scheduleMinimize);
+  }
   if (check) { if (after !== before) throw Error(`Install offer differs: ${repo}`); }
   else await writeFile(target, after);
 }
