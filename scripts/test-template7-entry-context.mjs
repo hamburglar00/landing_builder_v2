@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {loadSource} from './gateway-browser-fixtures.mjs';
 
+const frontend = new URL('../frontend/', import.meta.url);
+const require = createRequire(new URL('package.json', frontend));
 const {PGlite} = await import(process.env.PGLITE_MODULE
-  ? pathToFileURL(process.env.PGLITE_MODULE).href : '@electric-sql/pglite');
+  ? pathToFileURL(process.env.PGLITE_MODULE).href : pathToFileURL(require.resolve('@electric-sql/pglite')).href);
+const {assignedExperiment} = await loadSource(fileURLToPath(frontend),
+  "export {assignedExperiment} from './lib/landing/entryExperiments';");
 const db = new PGlite();
 try {
   // Stand-in for the independently tested, mutating rate-limit/permission RPC.
@@ -63,6 +69,9 @@ try {
   assert.deepEqual(experiment.landing_config_published, {
     layout: published.layout, tracking: published.tracking, gatewayEntry: policy, entryExperimentMask: 4,
   });
+  assert.equal(assignedExperiment(experiment.landing_config_published, 'v1-4-4')?.safari_tap, true);
+  assert.equal(assignedExperiment(experiment.landing_config_published, 'v1-4-0')?.safari_tap, false);
+  assert.equal(assignedExperiment(experiment.landing_config_published, 'v1-7-4'), undefined);
   const historical = await resolve('ok',{ctaDestination:'atrio',legacy:'value'});
   assert.deepEqual(historical.landing_config_raw,{ctaDestination:'atrio',legacy:'value'});
   assert.deepEqual(historical.landing_config_published,published);

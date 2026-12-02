@@ -1,4 +1,5 @@
-// Real styles and dialog markup with a fixture pass. Native UI is tested separately.
+// Real mobile pages, buttons and styles. Capture the OS navigation request and
+// simulate returning focus after Facebook cancels its native confirmation.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
@@ -20,6 +21,43 @@ const androidUa = "Mozilla/5.0 (Linux; Android 13; wv) [FBAN/FB4A;FBAV/500.0]";
 const mobileUa = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) [FBAN/FBIOS;FBAV/550.0]";
 const assetPaths = new Set(["/gateway-compat/gateway-browser-transfer.js", "/gateway-pwa-guide.js"]);
 const browserPass = origin + "/browser-transfer#a." + "T".repeat(43);
+const proof = "confirmed-fixture";
+const account = {
+  username: "jugador318", password: "fixture", entry_confirmation: proof, entry_id: "entry-fixture",
+  redirect_url: "/entry?gateway_chat=open&gateway_action=wallet",
+};
+const session = { active: true, entry_confirmed: true, entry_id: account.entry_id };
+const entryWait = { enabled: false, seconds: 4, continueButtonEnabled: true };
+
+async function checkContinue(page, path, android, control = false) {
+  await page.goto(origin + path);
+  const button = page.locator(path === "/318" ? "#agency-continue" : "#continue");
+  await button.waitFor();
+  await page.waitForFunction(() => window.gatewayBrowserTransfer?.prepare());
+  await button.tap();
+  const dialog = page.locator("dialog.gateway-browser-guide");
+  if (control) {
+    await dialog.waitFor();
+    assert.deepEqual(await page.evaluate(() => window.fixtureExternalRequests), []);
+  } else {
+    await page.waitForFunction(() => window.fixtureExternalRequests.length === 1);
+    const [requested] = await page.evaluate(() => window.fixtureExternalRequests);
+    if (android) {
+      assert.match(requested, /^intent:\/\/gateway\.fixture\.invalid\/browser-transfer#/);
+    } else {
+      assert.equal(requested, browserPass.replace(/^https:/, "x-safari-https:"));
+      assert.equal(await dialog.count(), 0, "The iOS guide stays closed during native confirmation");
+      await page.evaluate(() => {
+        dispatchEvent(new Event("blur"));
+        dispatchEvent(new Event("focus"));
+      });
+      await dialog.waitFor();
+    }
+  }
+  await dialog.getByRole("button", { name: "Continuar acá", exact: true }).click();
+  await page.waitForURL(url => url.pathname === "/entry");
+  assert.match(page.url(), /\/entry\?gateway_chat=open/);
+}
 let checks = 0;
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
@@ -37,15 +75,47 @@ for (const engine of [chromium, webkit]) {
       for (const android of [false, true]) {
         const context = await browser.newContext({
           viewport: { width: android ? 320 : 375, height: 720 },
-          userAgent: android ? androidUa : mobileUa, reducedMotion: "reduce", serviceWorkers: "block",
+          userAgent: android ? androidUa : mobileUa, hasTouch: true, reducedMotion: "reduce", serviceWorkers: "block",
         });
         try {
+          let scenario = new URLSearchParams();
           await context.route("**/*", async route => {
-            const { pathname } = new URL(route.request().url());
+            const { pathname, searchParams } = new URL(route.request().url());
             if (pathname === "/318") return route.fulfill({ contentType: "text/html", body: authPage });
-            if (pathname === "/prepare") return route.fulfill({ contentType: "text/html", body: preparer });
-            if (pathname === "/api/session/browser-transfer") return route.fulfill({ json: { url: browserPass, expiresAt: Date.now() + 30000 } });
-            if (assetPaths.has(pathname)) return route.fulfill({ contentType: "text/javascript", body: await readFile(product(repo, "public", pathname.slice(1))) });
+            if (pathname === "/prepare") {
+              scenario = searchParams;
+              return route.fulfill({ contentType: "text/html", body: preparer });
+            }
+            if (pathname === "/api/agency-entry/318") {
+              assert.equal(route.request().postDataJSON().action, "resume");
+              return route.fulfill({ json: { ...account, active: true } });
+            }
+            if (pathname === "/api/preparations/complete" || pathname === "/api/preparations/account") {
+              const returning = scenario.has("returning");
+              const control = scenario.has("control");
+              return route.fulfill({ json: {
+                ...account, entry_token: "fixture", continuation_token: "fixture", handoff_url: origin + "/start?t=h1.fixture",
+                entry_wait: entryWait, returning_account: returning, account_created: !returning,
+                entry_experiment: { safari_tap: !control },
+              } });
+            }
+            if (pathname === "/start") return route.fulfill({ json: { ...account, entry_wait: entryWait } });
+            if (pathname === "/api/session/recover") {
+              assert.equal(route.request().postDataJSON().entry_confirmation, proof);
+              return route.fulfill({ json: session });
+            }
+            if (pathname === "/entry") return route.fulfill({ contentType: "text/html", body: "<title>Casino de prueba</title>" });
+            if (pathname === "/api/session/browser-transfer") {
+              assert.ok([proof, "fixture"].includes(route.request().postDataJSON().entry_confirmation));
+              return route.fulfill({ json: { url: browserPass, expiresAt: Date.now() + 30000 } });
+            }
+            if (assetPaths.has(pathname)) {
+              const asset = await readFile(product(repo, "public", pathname.slice(1)), "utf8");
+              const body = pathname.endsWith("/gateway-browser-transfer.js")
+                ? asset.replaceAll("location.assign(", "window.fixtureExternalRequests.push(")
+                : asset;
+              return route.fulfill({ contentType: "text/javascript", body });
+            }
             if (pathname.endsWith(".png") || pathname.endsWith(".webp") || pathname.endsWith(".avif")) {
               const image = await readFile(product(repo, "public", pathname.slice(1))).catch(() => null);
               if (image) return route.fulfill({ body: image });
@@ -53,6 +123,15 @@ for (const engine of [chromium, webkit]) {
             return route.fulfill({ json: { active: false } });
           });
           const page = await context.newPage();
+          await page.addInitScript(() => { window.fixtureExternalRequests = []; });
+          const nativeEngine = android ? engine === chromium : engine === webkit;
+          if (nativeEngine && (!skin || skin === "ganamos_plus")) {
+            await checkContinue(page, "/318", android);
+            await checkContinue(page, "/prepare?t=p1.fixture", android);
+            await checkContinue(page, "/prepare?t=p1.fixture&returning", android);
+            if (!android) await checkContinue(page, "/prepare?t=p1.fixture&control", false, true);
+            console.log(engine.name(), skin || code, "mobile Continue from agency, signup and reentry PASS");
+          }
           if (android) {
             // Keep the dialog in the page; native intent launch is covered separately.
             await page.addInitScript(() => Object.defineProperty(navigator, 'userActivation', {

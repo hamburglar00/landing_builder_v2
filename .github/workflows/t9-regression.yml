@@ -1,0 +1,36 @@
+name: Regresión de acceso móvil de Template 9
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  builder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TEMPLATE9_ARTIFACT_DIR: ${{ runner.temp }}/t9-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend --no-audit --no-fund
+      - name: Verificar que PostgreSQL conserva la variante de Safari
+        run: node scripts/test-template7-entry-context.mjs
+      - name: Verificar la recuperación y el pase firmado
+        working-directory: frontend
+        run: >-
+          npx --no-install tsx --import ./tests/revalidation-server-loader.mjs --test
+          tests/template7Warm.test.ts tests/template7ManagerWarmRuntime.test.ts
+          tests/template7Preparation.test.ts
+      - name: Instalar Chromium y WebKit
+        working-directory: frontend
+        run: npx --no-install playwright install --with-deps chromium webkit
+      - name: Probar el alta y reingreso con perfiles de Android e iPhone
+        working-directory: frontend
+        run: npx --no-install tsx scripts/template9-browser-check.ts reentry experiment-simple experiment-control

@@ -12,6 +12,7 @@
     "test": "tsx --import ./tests/revalidation-server-loader.mjs --test tests/**/*.test.ts",
     "test:entry-integration": "tsc --project tsconfig.entry-integration.json --noEmit && tsx --import ./tests/revalidation-server-loader.mjs --test tests/effectiveSkinEntry.test.ts",
     "test:gateway-journeys": "node ../scripts/check-gateway-agency-journeys.mjs",
+    "test:mobile-release": "node ../scripts/test-template7-entry-context.mjs && node ../scripts/check-browser-handoff-presentation.mjs && npm run test:gateway-journeys",
     "sync:meta-sdk": "node scripts/sync-meta-param-builder.mjs",
     "postinstall": "npm run sync:meta-sdk",
     "check:encoding": "node ../scripts/check-encoding.js",
@@ -33,6 +34,7 @@
     "sharp": "^0.34.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.3.15",
     "@tailwindcss/postcss": "^4",
     "@types/d3-geo": "^3.1.0",
     "@types/node": "^20",
