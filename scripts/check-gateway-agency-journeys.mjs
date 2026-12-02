@@ -400,11 +400,26 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
         if (p === provider.homePath) return route.fulfill(html('<!doctype html><title>Casino de prueba</title><a href="' + fixtureGame + '">Abrir slot de prueba</a>'));
         if (p === fixtureGame) {
           assert.equal(sessions.get(token)?.username, "cliente31");
-          return route.fulfill(html('<!doctype html><title>Slot de prueba</title><button id="spin">Girar</button><output></output><a href="' + provider.homePath + '">Volver al inicio</a><script>document.querySelector("#spin").onclick=async function(){const response=await fetch("/fixture/spin",{method:"POST"});if(response.ok)document.querySelector("output").textContent="Giro confirmado"}</script>'));
+          return route.fulfill(html(`<!doctype html><title>Slot de prueba</title>
+            <h1>Tablero de prueba</h1><label for="bet">Apuesta</label><input id="bet" value="10" readonly>
+            <button id="raise">Aumentar apuesta</button><button id="spin">Girar</button>
+            <output id="result"></output><a href="${provider.homePath}">Volver al inicio</a>
+            <script>
+              const bet = document.querySelector('#bet');
+              document.querySelector('#raise').onclick = () => { bet.value = String(Number(bet.value) + 10); };
+              document.querySelector('#spin').onclick = async () => {
+                const response = await fetch('/fixture/spin', {
+                  method: 'POST', headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ bet: Number(bet.value) })
+                });
+                if (response.ok) document.querySelector('#result').textContent = 'Giro confirmado';
+              };
+            </script>`));
         }
         if (p === "/fixture/spin") {
           assert.equal(request.method(), "POST");
           assert.equal(sessions.get(token)?.username, "cliente31");
+          assert.deepEqual(request.postDataJSON(), { bet: 20 });
           spins++;
           return route.fulfill({ json: { ok: true } });
         }
@@ -700,10 +715,15 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
     await bubble.waitFor({ state: "visible" });
     await casino.getByRole("link", { name: "Abrir slot de prueba" }).click();
     const game = promotesGame ? page : casino;
-    await game.getByRole("button", { name: "Girar" }).waitFor();
+    await game.getByRole("heading", { name: "Tablero de prueba" }).waitFor();
     if (promotesGame) assert.equal(new URL(page.url()).pathname, fixtureGame);
     await bubble.waitFor({ state: "hidden" });
     assert.equal(await page.locator("#gateway-chat-shell").isVisible(), false);
+    const bet = game.getByLabel("Apuesta", { exact: true });
+    assert.equal(await bet.inputValue(), "10");
+    await game.getByRole("button", { name: "Aumentar apuesta" }).click();
+    assert.equal(await bet.inputValue(), "20");
+    assert.equal(spins, 0);
     await game.getByRole("button", { name: "Girar" }).click();
     await game.getByText("Giro confirmado").waitFor();
     assert.equal(spins, 1);

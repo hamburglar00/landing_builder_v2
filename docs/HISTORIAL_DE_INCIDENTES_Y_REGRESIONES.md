@@ -59,6 +59,12 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 **Comparación directa con el casino original, 02/12/2026.** En `ganamosbet.plus`, el inicio de sesión nativo de la misma cuenta respondió 200 y `/api/profile/wallet` confirmó saldo 0. Al tocar `1590` y `2391` en el lobby original, `/api/games/single/:id` respondió HTTP 200 con `status: false` y «Necesitas recargar saldo para jugar». En ambos casos volvió a Inicio sin obtener pase. Con `26`, la API sí entregó un pase y el lanzador de Pragmatic respondió 200. El rechazo de estos dos títulos se reprodujo fuera del gateway. No se hicieron giros ni movimientos de saldo.
 
+**Retest de tablero y controles con $1, 02/12/2026.** Se comprobó el saldo en la misma cuenta de prueba. En Chrome Android físico, Wanted Dead or a Wild (`1590`, Hacksaw) cargó su introducción tras más de un minuto, abrió el tablero al tocar «Continuar» y cambió la apuesta de $50 a $75 con `+`. Atrás devolvió al lobby. 5 Joker Hit (`2391`, EGT Digital) mostró el tablero, abrió «Opciones de apuesta» y cambió la apuesta seleccionada de $2,50 a $5. Dentro de 5 Joker Hit se observó la burbuja de Atrio oculta. El saldo permaneció en $1. Estos controles se comprobaron sin girar.
+
+También se comprobaron tablero completo y controles en Gates of Olympus (`26`, Pragmatic, $60 a $100), Cosmic Cash (`218`, Wild Streak por el lanzador Pragmatic, $10 a $20) y Supreme Zeus (`4534`, Hacksaw, $100 a $90). Gates y Cosmic volvieron al lobby con Atrás. Joker's Jewels (`102`) llegó a su lanzador en la pasada rápida y queda pendiente de validar con el criterio de tablero y controles. El retest de iPhone y la matriz de los demás proveedores siguen pendientes.
+
+40 Joker Hit (`2382`, EGT Digital) abrió completo y cambió la apuesta de $20 a $40 desde «Opciones de apuesta». El control de salida del juego no devolvió al lobby durante la observación. Al navegar a Inicio reapareció la burbuja, que estaba oculta durante el juego. Se comprobó que seguían disponibles la misma cuenta y el chat. El saldo final fue $1. En total se verificaron seis tableros y seis controles de apuesta en Chrome del Android conectado. El catálogo de slots mostró 29 grupos, con rutas y títulos por cubrir fuera de esta muestra.
+
 ## Cobertura de lanzamiento real y retorno al chat
 
 | Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
@@ -72,9 +78,11 @@ Las rutas públicas de prueba [Rey de Ases `/272`](https://www.reydeases.fun/272
 
 El 02/12/2026, `node scripts/check-gateway-agency-journeys.mjs --facebook` aprobó los nueve recorridos configurados. T9 en los cuatro casinos con Chromium y WebKit, y T7 de Ganamos NET con Chromium. La suite ejercita la misma cuenta y el mismo chat, CBU, adjuntos PNG y PDF, el lanzamiento y giro en un slot simulado, y el regreso al lobby. Los resultados de Chromium y WebKit corresponden a perfiles de navegador emulados con el flujo de Facebook simulado.
 
-Para aprobar el circuito completo de cada casino, comprobar en ambos teléfonos el alta o reingreso, el pase de Facebook, el mismo chat con CBU, un juego real visible sin burbuja y el regreso a Inicio con la burbuja. Registrar el caso dentro de Facebook y en el navegador externo. La prueba física de apertura termina en la pantalla del juego. La suite automatizada usa un giro simulado.
+Después de ampliar el criterio, los nueve recorridos volvieron a pasar. La suite exige el tablero simulado visible, cambiar la apuesta de 10 a 20 sin ejecutar un giro y comprobar que el giro simulado posterior recibe el nuevo importe una sola vez.
 
-Para cerrar la cobertura de juegos, inventariar los proveedores y rutas de lanzamiento del catálogo activo de cada casino. Probar al menos un juego por proveedor y ruta distinta en los dos dispositivos. Registrar por separado slots, casino en vivo y deportes cuando el catálogo los ofrezca. Una prueba representativa comprueba la ruta del proveedor. Los errores específicos de un título requieren su propio caso.
+Para aprobar el circuito completo de cada casino, comprobar en ambos teléfonos el alta o reingreso, el pase de Facebook, el mismo chat con CBU, el tablero del juego completamente visible sin burbuja y el regreso a Inicio con la burbuja. Registrar el caso dentro de Facebook y en el navegador externo. Comprobar que un control del juego responda, como cambiar el importe de la apuesta. El giro se prueba en modo demo o con saldo sin valor real.
+
+Para cerrar la cobertura de juegos, inventariar los proveedores y rutas de lanzamiento del catálogo activo de cada casino. Probar dos o tres títulos por proveedor en Android e iPhone físicos e incluir las rutas distintas. Si hay menos de dos títulos para un proveedor, probar los que estén disponibles y anotar la cantidad. Registrar juego, proveedor, navegador, saldo previo, si llegó al lanzador, si apareció el juego, si la burbuja quedó oculta y qué ocurrió al volver a Inicio. Registrar por separado slots, casino en vivo y deportes cuando el catálogo los ofrezca. Revisar con saldo positivo los casos en que el proveedor rechaza la apertura con saldo cero.
 
 ## Diagnóstico de rechazos de los cuatro gateways
 
