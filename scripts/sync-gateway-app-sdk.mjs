@@ -21,7 +21,7 @@ for (const repo of ['ases-gateway', 'ganamos-gateway', 'multi-skin-gateway']) {
   if (process.argv.includes('--check')) {
     if (!(await readFile(destination)).equals(source)) throw new Error(`SDK desactualizado: ${repo}`);
   } else await writeFile(destination, source);
-  for (const asset of ['gateway-early-wallet.js', 'gateway-share-client.js', 'gateway-share-worker.js']) {
+  for (const asset of ['gateway-early-wallet.js', 'gateway-share-client.js', 'gateway-share-worker.js', 'gateway-pwa-guide.js']) {
     const expected = await readFile(productPath('landing-autologuin', 'public', asset));
     const target = productPath(repo, 'public', asset);
     if (process.argv.includes('--check')) {

@@ -12,12 +12,12 @@ export const ENTRY_FONT = 'system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI"
 export const ENTRY_TITLE_STYLE = `font:700 clamp(17px,4.8vw,24px)/1.2 ${ENTRY_FONT};letter-spacing:-.02em;color:#fff;text-transform:none`;
 export const ENTRY_DETAIL_STYLE = `font:400 clamp(12px,3.1vw,15px)/1.45 ${ENTRY_FONT};color:#ddd;letter-spacing:-.01em`;
 
-// Paint the glow separately from the transparent Ases wordmark so its
-// image surface never acquires a filtered rectangular compositing layer.
+// Keep the glow on the page. Filtering the image itself can composite a
+// visible rectangle around transparent logos in mobile WebKit.
 export const ENTRY_LOGO_HALO_CSS = `
-.entry-logo-halo:has(img[src$="${brands.ases_del_norte.logo}"]){position:relative;isolation:isolate}
-.entry-logo-halo:has(img[src$="${brands.ases_del_norte.logo}"])::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse closest-side,var(--entry-glow,${brands.ases_del_norte.glow}),transparent)}
-.entry-logo-halo img[src$="${brands.ases_del_norte.logo}"],#gateway-entry-transition .entry-logo-halo img[src$="${brands.ases_del_norte.logo}"]{filter:none;background:transparent;border:0;box-shadow:none}
+.entry-logo-halo{position:relative;isolation:isolate}
+.entry-logo-halo::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse 50% 50% at center,var(--entry-glow,transparent),transparent)}
+.entry-logo-halo img,#gateway-entry-transition .entry-logo-halo img{filter:none;background:transparent;border:0;box-shadow:none}
 `;
 
 type EntryBrandOverride = { name: string; logo: string; background?: string; glow?: string; primary?: string; accent?: string; accentText?: string };
@@ -39,7 +39,7 @@ export function gatewayPreparationTheme(provider: string, override?: EntryBrandO
     background: brand.background, accent: brand.accent, accentText: brand.accentText, buttonFill: brand.buttonFill,
     primary: brand.primary, text: "#fff", muted: brand.muted,
     panel: brand.background, panelBorder: brand.accent + "66",
-    spinnerTrack: brand.accent + "26", shadow: "0 8px 24px " + brand.glow,
+    spinnerTrack: brand.accent + "26", shadow: "0 8px 24px " + brand.glow, glow: brand.glow,
   };
 }
 

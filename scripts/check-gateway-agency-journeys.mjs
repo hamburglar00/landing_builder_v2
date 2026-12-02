@@ -493,6 +493,16 @@ async function run(browser, target, template) {
     await composer.press("Enter");
     await frame.locator('[data-chat-message-id="' + messageId + '"]').waitFor();
     if (sent.length === 1) {
+      const shell = page.locator("#gateway-chat-shell");
+      const size = await shell.boundingBox();
+      await frame.getByRole("button", { name: "Mi perfil", exact: true }).click();
+      const profile = frame.getByRole("dialog", { name: "Mi perfil", exact: true });
+      await profile.waitFor();
+      assert.deepEqual(await shell.boundingBox(), size, "Profile must not resize the chat iframe");
+      assert.equal(await frame.locator(".client-profile-layer").evaluate(el => getComputedStyle(el).backdropFilter), "blur(7px)");
+      assert.ok(await frame.locator('[data-chat-message-id="' + messageId + '"]').isVisible(), "Conversation stays behind the modal");
+      await profile.getByRole("button", { name: "Cerrar", exact: true }).click();
+      await profile.waitFor({ state: "detached" });
       // Headless shell cannot display a permission prompt. This grant does
       // not override the cross-origin iframe's Permissions Policy.
       await context.grantPermissions(["clipboard-write"]);

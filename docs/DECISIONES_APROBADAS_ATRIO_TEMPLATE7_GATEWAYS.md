@@ -1921,6 +1921,14 @@ La guía de Safari se muestra cerca del margen superior seguro, con una flecha a
 
 ### Preparación compartida del alta por gerencia (01/12/2026)
 
-El alta de los cuatro gateways comparte con Template 9 el aprovisionamiento bajo el asesor autorizado y el preparador privado de chat. Al enfocar el nombre se adelantan los recursos p?blicos del chat. Una vez vinculada la cuenta exacta, se prepara el chat mientras se muestran las credenciales. La sesión y el pase al navegador se preparan antes de «Continuar» y la apertura conserva el alcance de gerencia, proveedor y cuenta. Los datos de carga siguen saliendo del flujo visible y vigente de Atrio o NexoBet.
+El alta de los cuatro gateways comparte con Template 9 el aprovisionamiento bajo el asesor autorizado y el preparador privado de chat. Al enfocar el nombre se adelantan los recursos públicos del chat. Una vez vinculada la cuenta exacta, se prepara el chat mientras se muestran las credenciales. La sesión y el pase al navegador se preparan antes de «Continuar» y la apertura conserva el alcance de gerencia, proveedor y cuenta. Los datos de carga siguen saliendo del flujo visible y vigente de Atrio o NexoBet.
 
 Las mediciones del alta por gerencia son independientes del embudo de las landings y de Meta. Se registran en Atrio o NexoBet al quedar utilizable el chat y al habilitarse «Copiar CBU». [Consulta de mediciones y pruebas](validation/LOTE_T9_20261130.md#mediciones-de-altas-por-gerencia).
+
+### Presentación del pase a Safari y del perfil (01/12/2026)
+
+Si el toque del jugador puede abrir Safari, se intenta la apertura sin montar la guía web. Cuando la app devuelve el foco o el jugador vuelve a la página tras una apertura fallida, la guía ofrece el menú, el enlace temporal y «Continuar acá». Si el navegador interno no comunica el cierre del aviso nativo, queda la acción «Ver cómo abrir en Safari». Se mantiene una sola sesión para el pase y la alternativa interna.
+
+En los cuatro gateways la guía usa la tarjeta, insignia, pasos y botones de instalación. Ganamos NET y Ganamos+ comparten su paleta. Rey de Ases, Ases del Norte y las demás skins usan su marca. Los logos de transición conservan sus recursos transparentes y el brillo se pinta en el fondo.
+
+El perfil del jugador abre dentro del marco ya visible del chat. En Atrio, NexoBet y sus gateways, el chat permanece detrás con desenfoque y el formulario queda enfocado.
