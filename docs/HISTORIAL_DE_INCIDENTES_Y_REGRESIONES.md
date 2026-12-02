@@ -32,6 +32,17 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 **Retest en Chrome Android físico desde /denis.** El CTA vacío enfocó el nombre. En una ejecución se observaron aproximadamente 6,7 s desde el comienzo del envío de prueba hasta las credenciales, incluido el llenado automático del nombre. La entrada llegó a Ganamos NET con Atrio y la tarjeta bancaria. 5 Lions Megaways abrió el tablero completo en el lanzador nativo tras un HTTP 303 del gateway. El control `+` cambió la apuesta de $100 a $125 con crédito $0. Dentro del juego la burbuja se ocultó. Atrás volvió a `/entry` y el chat quedó disponible. Esta ejecución se hizo en Chrome y no mide el aviso nativo de Facebook ni el tiempo de carga del tablero.
 
+| Juego | Proveedor | Control probado en Chrome Android |
+| --- | --- | --- |
+| 5 Lions Megaways | Pragmatic Play | Tablero completo y apuesta de $100 a $125. |
+| Joker's Jewels | Pragmatic Play | Tablero completo y apuesta de $50 a $60. La ruta del gateway devolvió 303 en 608 ms en esa pasada, antes de cargar el tablero. |
+| Tango Joker | 123Slots | Tablero completo y apuesta de $20 a $50. |
+| GanaDog | 123Slots | Tablero completo y apuesta de $20 a $50. |
+| Gana Volcano | RubyPlay | Tablero completo y apuesta de $100 a $150. |
+| Clover Super Pot | Amusnet | Tablero completo y apuesta de $80 a $100. |
+
+Se usó una cuenta de Denis de saldo $0. Se cambió la selección de apuesta sin hacer giros. 5 Lions Megaways se abrió desde el lobby. Los otros juegos se verificaron al abrir la ruta del juego desde la misma sesión. Queda repetir el toque en el catálogo y el regreso para cada caso. En la pasada de Volcano Rising SE, la página de la ruta acumuló 48,8 s hasta `DOMContentLoaded`. El recurso principal `/assets/index-CbS1Zt70.js` duró 45,4 s y el tablero quedó pendiente en esa pasada.
+
 **Alcance por proveedor.** `50f6fbc` modifica `/pragmatic/game/link` y el lanzamiento móvil de `/slots/pragmatic/…`. `/gr8/game_link` respondió 403 dos veces en la prueba de iPhone y sigue abierto. Tango Joker llegó a su lanzador en WebKit con perfil de iPhone. En Chrome Android físico, al abrir su ruta desde una sesión de Denis, 123Slots mostró el tablero completo y `+` cambió la apuesta de $20 a $50 con saldo $0. El control de inicio del juego no volvió al dominio del gateway en aproximadamente 4 s. Se volvió a Inicio mediante la URL del gateway. La validación completa exige dos o tres títulos por proveedor y plataforma, con tablero, control y regreso al chat. Esa matriz sigue abierta.
 
 ## Ganamos+ — pantalla gris al abrir un juego en /318
