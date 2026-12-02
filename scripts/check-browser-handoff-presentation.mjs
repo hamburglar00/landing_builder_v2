@@ -59,6 +59,7 @@ for (const engine of [chromium, webkit]) {
               value: { isActive: false }, configurable: true,
             }));
             for (const path of ["/318", "/prepare"]) {
+              await page.setViewportSize({ width: 320, height: 720 });
               await page.goto(origin + path);
               await page.waitForFunction(() => window.gatewayBrowserTransfer?.kind === "android");
               await page.evaluate(async () => {
@@ -78,9 +79,14 @@ for (const engine of [chromium, webkit]) {
               assert.equal(appearance.background, path === "/prepare" ? preparationBackground || background : background);
               assert.equal(appearance.accent, accent);
               assert.notEqual(appearance.backdrop, "rgba(0, 0, 0, 0)");
-              assert.ok(appearance.top > 330 && appearance.bottom <= 692);
+              const center = (appearance.top + appearance.bottom) / 2;
+              assert.ok(Math.abs(center - 720 * .75) <= 2, "Android dialog centers at three quarters");
+              assert.ok(appearance.bottom <= 692);
               await dialog.getByRole("button", { name: "Abrir en el navegador", exact: true }).and(dialog.locator(".ig-btn1")).waitFor();
               const stay = dialog.getByRole("button", {name: "Continuar acá", exact: true}).and(dialog.locator(".ig-btn2"));
+              await page.setViewportSize({ width: 320, height: 520 });
+              const shortScreen = await dialog.locator(".ig-sheet").boundingBox();
+              assert.ok(shortScreen && shortScreen.y > 34 && shortScreen.y + shortScreen.height <= 493);
               await stay.click();
               await dialog.waitFor({ state: "detached" });
               assert.equal(await page.locator("body").getAttribute("data-stayed"), "true");
