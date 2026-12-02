@@ -1927,7 +1927,7 @@ Las mediciones del alta por gerencia son independientes del embudo de las landin
 
 ### Presentación del pase a Safari y del perfil (01/12/2026)
 
-Si el toque del jugador puede abrir Safari, se intenta la apertura sin montar la guía web. Cuando la app devuelve el foco o el jugador vuelve a la página tras una apertura fallida, la guía ofrece el menú, el enlace temporal y «Continuar acá». Si el navegador interno no comunica el cierre del aviso nativo, queda la acción «Ver cómo abrir en Safari». Se mantiene una sola sesión para el pase y la alternativa interna.
+Si el toque del jugador puede abrir Safari, se intenta la apertura sin montar la guía web. Cuando la app devuelve el foco o el jugador vuelve a la página tras una apertura fallida, la guía ofrece el menú, el enlace temporal y «Continuar acá». Si el navegador interno no comunica el cierre del aviso nativo, la acción «Ver cómo abrir en Safari» aparece cuando el jugador vuelve a tocar la página y la guía todavía está cerrada. La misma regla se aplica al ingreso por gerencia y desde landings. Se mantiene una sola sesión para el pase y la alternativa interna.
 
 En los cuatro gateways la guía usa la tarjeta, insignia, pasos y botones de instalación. Ganamos NET y Ganamos+ comparten su paleta. Rey de Ases, Ases del Norte y las demás skins usan su marca. Los logos de transición conservan sus recursos transparentes y el brillo se pinta en el fondo.
 
