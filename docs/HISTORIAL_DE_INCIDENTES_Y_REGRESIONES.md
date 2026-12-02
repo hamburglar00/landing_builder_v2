@@ -57,6 +57,8 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 **Retest publicado.** Con la misma cuenta en Chrome Android, `1590` mostró «Saldo insuficiente» y el CTA abrió la tarjeta bancaria de Atrio. `2391` mostró el aviso y «Volver al inicio» regresó al lobby. `26` llegó al lanzador de Pragmatic como control. `/318` y `/api/health` respondieron 200. La prueba con una cuenta de QA habilitada para `1590` y `2391` sigue pendiente.
 
+**Comparación directa con el casino original, 02/12/2026.** En `ganamosbet.plus`, el inicio de sesión nativo de la misma cuenta respondió 200 y `/api/profile/wallet` confirmó saldo 0. Al tocar `1590` y `2391` en el lobby original, `/api/games/single/:id` respondió HTTP 200 con `status: false` y «Necesitas recargar saldo para jugar». En ambos casos volvió a Inicio sin obtener pase. Con `26`, la API sí entregó un pase y el lanzador de Pragmatic respondió 200. El rechazo de estos dos títulos se reprodujo fuera del gateway. No se hicieron giros ni movimientos de saldo.
+
 ## Cobertura de lanzamiento real y retorno al chat
 
 | Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
