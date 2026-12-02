@@ -1,0 +1,52 @@
+# Historial de incidentes y regresiones
+
+Este registro se consulta al recibir un reporte y se actualiza con cada hallazgo, cambio o verificación del mismo incidente. Las decisiones de producto vigentes están en [Decisiones aprobadas](DECISIONES_APROBADAS_ATRIO_TEMPLATE7_GATEWAYS.md). Los criterios de aprobación y publicación están en [Cierre de etapas](CIERRE_DE_ETAPAS.md).
+
+## Procedimiento ante un reporte nuevo
+
+1. Buscar por producto, recorrido, error, endpoint o síntoma. Si hay una ficha previa, sumar el nuevo hallazgo ahí con su fecha. Conservar las pruebas y versiones anteriores.
+2. Identificar la versión que está sirviendo el dominio y comprobar si la solución registrada está presente. Comparar el código, los recursos desplegados y la configuración que interviene. Registrar por separado un cambio local, uno en remoto y uno publicado.
+3. Si falta la solución, buscar el primer commit, despliegue o cambio de configuración que la quitó. Si la solución sigue aplicada, reproducir el problema y comparar navegador, versión, cuenta, juego y respuestas del proveedor. Si falta evidencia para fechar la regresión, registrar el último éxito y el primer fallo conocidos.
+4. Agregar o actualizar la prueba que cubre el fallo. Registrar corrección, commit, entorno, publicación y resultado del retest. Mantener abierta cualquier combinación que aún no se haya probado físicamente.
+
+Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, causa comprobada o hipótesis, corrección y pruebas pendientes. Usar hora argentina. El éxito de un slot o un navegador aplica al caso probado.
+
+## Ganamos NET — Pragmatic y regreso al chat en /denis
+
+**Estado al 02/12/2026:** corrección local en `50f6fbc`. Producción sigue en `f7818ff`, despliegue `dpl_JCorh4NTsaHYzdH5wLktK97jEUgi`.
+
+| Fecha | Hallazgo |
+| --- | --- |
+| 22/11/2026 11:27:12 | Primer 403 encontrado en el historial consultado de Vercel para `/pragmatic/game/link`, en `dpl_Ex8xwLxYfmvKRQCn84HTJbXwvJxh`. |
+| 25/11/2026 13:37–13:39 | Tres 403 del mismo endpoint en ese despliegue. |
+| 02/12/2026 01:45–01:59 | Más 403 del mismo endpoint, en `dpl_DZGxpToim3afD4ET7w13QK9hi1sJ`, antes de publicar la navegación principal de los slots. |
+| 02/12/2026 02:16 | El commit `f7818ff` publicó la navegación principal de juegos de Ganamos NET. El recorrido de Android con 5 Lions Megaways llegó al lanzador. |
+| 02/12/2026 14:19–14:20 | Video de iPhone desde Facebook. Safari pasó al chat con CBU. El juego quedó cargando y volvió al catálogo. Los logs de esa franja registran 403 en Pragmatic y en `/gr8/game_link`. |
+| 02/12/2026, diagnóstico | En WebKit, el pedido a Pragmatic sin la autenticación que usa el cliente recibió 403, estado `1001` y «Authentication data not provided». Con la misma cuenta y el token de su sesión en el encabezado esperado, el pedido recibió 200 y 5 Lions Megaways llegó al lanzador. Otros intentos volvieron al catálogo incluso con HTTP 200. |
+
+**Qué cambió y qué pudimos fechar.** La evidencia sitúa los 403 al menos desde el 22/11, antes de la publicación de la regla de chat y de la navegación principal del 02/12. La fecha de inicio y un posible cambio del proveedor quedan por determinar. Los logs históricos solo guardan el estado HTTP. El diagnóstico del 02/12 confirma la causa del 403 reproducido con cuerpo de respuesta.
+
+**Corrección.** Desde la sesión autenticada del gateway, completar la autenticación de Pragmatic y abrir directamente el enlace oficial en móvil. Si falla, ofrecer «Volver al inicio» y «Abrir el chat». La compilación y las 640 pruebas pasaron. Falta publicar `50f6fbc` y repetir el fallo en iPhone físico con el mismo recorrido. La alerta de deportes y la lentitud del lobby se siguen por separado. [Evidencia del lote](validation/LOTE_T9_20261130.md#ganamos-net-lanzamiento-de-pragmatic-en-móvil-02122026).
+
+## Ganamos+ — pantalla gris al abrir un juego en /318
+
+**Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.
+
+- Dentro de Facebook y en Chrome, Gates of Olympus reproducía el bloqueo del lanzador incrustado. En Facebook se vio `net::ERR_BLOCKED_BY_RESPONSE`. El lanzador de `ganamosbet.plus` restringe qué dominios pueden incrustarlo. Con la política actual, una reproducción controlada también falló usando el marco que existía el 03/11. La fecha exacta de inicio en producción sigue abierta.
+- El commit `56320a7` obtiene el pase oficial usando la sesión autenticada y abre el lanzador como página principal. Worker publicado `ab665b61-cbba-4be1-9359-2ffdd047a947`.
+- Android físico con la publicación nueva. Gates of Olympus abrió dentro de Facebook. En Chrome abrieron Gates of Olympus y Cosmic Cash. Los juegos quedaron sin burbuja. Al volver a Inicio reapareció y el chat conservó la tarjeta del CBU. [Evidencia de publicación](validation/LOTE_T9_20261130.md#ganamos-publicado-y-retest-de-denis-en-iphone-02122026).
+
+## Cobertura de lanzamiento real y retorno al chat
+
+| Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
+| --- | --- | --- | --- |
+| Ganamos NET | 5 Lions Megaways abrió en una prueba anterior. Pendiente repetir con `50f6fbc` publicado. | El usuario reprodujo el fallo de Denis en Safari. | Abierto. |
+| Ganamos+ | Gates of Olympus y Cosmic Cash probados en la versión publicada de `/318`. | Pendiente con el Worker publicado. | Aprobado en los casos Android registrados. |
+| Rey de Ases | Pendiente de comprobar el lanzamiento real y el regreso al chat con la versión publicada. | Pendiente. | Validación actual con juego simulado. En octubre se validó técnicamente una URL real de Pragmatic. [Registro histórico](../../landing-autologuin/ESTADO_E2E_REY_DE_ASES.md). |
+| Ases del Norte | Pendiente de comprobar el lanzamiento real y el regreso al chat con la versión publicada. | Pendiente. | Validación automatizada con juego simulado. |
+
+Las rutas públicas de prueba [Rey de Ases `/272`](https://www.reydeases.fun/272) y [Ases del Norte `/l/asesdelnorte`](https://mkt.panelbotadmin.com/l/asesdelnorte) devolvieron el formulario esperado. El Android conectado carecía de sesiones para estos dos casinos y el control por USB rechazó la orden para abrir el enlace. Queda pendiente la prueba autenticada en dispositivo.
+
+El 02/12/2026, `node scripts/check-gateway-agency-journeys.mjs --facebook` aprobó los nueve recorridos configurados. T9 en los cuatro casinos con Chromium y WebKit, y T7 de Ganamos NET con Chromium. La suite ejercita la misma cuenta y el mismo chat, CBU, adjuntos PNG y PDF, el lanzamiento y giro en un slot simulado, y el regreso al lobby. Los resultados de Chromium y WebKit corresponden a perfiles de navegador emulados con el flujo de Facebook simulado.
+
+Para aprobar el circuito completo de cada casino, comprobar en ambos teléfonos el alta o reingreso, el pase de Facebook, el mismo chat con CBU, un juego real visible sin burbuja y el regreso a Inicio con la burbuja. Registrar el caso dentro de Facebook y en el navegador externo. La prueba física de apertura termina en la pantalla del juego. La suite automatizada usa un giro simulado.

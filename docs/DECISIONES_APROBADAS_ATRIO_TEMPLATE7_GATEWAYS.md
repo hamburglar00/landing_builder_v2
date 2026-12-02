@@ -2,6 +2,8 @@
 
 Para registrar la aprobación, las pruebas, las capturas y la versión de cada etapa, seguir el [procedimiento de cierre](CIERRE_DE_ETAPAS.md).
 
+En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
+
 ## 20/11 — Ingreso al gateway, tracking de asesores y saldo en supervisión
 
 Builder muestra «Ingresó al gateway» en ámbar cuando Atrio conserva el saludo automático del jugador asociado al CTA de esa landing. El primer mensaje humano y la carga mantienen sus propias etapas. La métrica usa los clics del período y admite ingresos posteriores. El ingreso es una medición interna.
