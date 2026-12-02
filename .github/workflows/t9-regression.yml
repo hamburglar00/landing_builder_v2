@@ -10,8 +10,6 @@ jobs:
   builder:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      TEMPLATE9_ARTIFACT_DIR: ${{ runner.temp }}/t9-browser
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,4 +31,6 @@ jobs:
         run: npx --no-install playwright install --with-deps chromium webkit
       - name: Probar el alta y reingreso con perfiles de Android e iPhone
         working-directory: frontend
+        env:
+          TEMPLATE9_ARTIFACT_DIR: ${{ runner.temp }}/t9-browser
         run: npx --no-install tsx scripts/template9-browser-check.ts reentry experiment-simple experiment-control
