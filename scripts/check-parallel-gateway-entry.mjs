@@ -26,15 +26,31 @@ let scenarios=0;
 for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser=>{
  for(const fixture of fixtures){
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
-  let release,blocked=new Promise(resolve=>release=resolve),casinoRequested=false,casinoDelivered=false;const errors=[],external=[],batches=[];
+  let release,blocked=new Promise(resolve=>release=resolve),casinoRequested=false,casinoDelivered=false;const errors=[],external=[],batches=[],agencyTimings=[];
   try{
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+   await page.exposeFunction('recordFixtureAgencyTiming', event=>agencyTimings.push(event));
+   await page.addInitScript(()=>{
+    // Intercepted browser navigations can report zero timing fields depending on
+    // the engine. Exercise the reporting path with a stable child timing entry.
+    if(window.top!==window&&/^\/(?:home|casino\/list\/home|jugadores\/home\.php)$/.test(location.pathname)){
+     const original=performance.getEntriesByType.bind(performance);
+     performance.getEntriesByType=(kind)=>kind==='navigation'?[{requestStart:10,responseStart:30,responseEnd:40}]:original(kind);
+    }
+    if(window.top===window&&location.pathname==='/entry'){
+     const now=Date.now();
+     sessionStorage.setItem("gateway:agency-entry-timing",JSON.stringify({
+      path:"/entry",until:now+120000,continueAt:now-490,arrivedAt:now-260,external:true,
+      timing:{form_ms:124,submit_to_credentials_ms:1425,session_prepare_ms:220,transfer_redeem_ms:125}
+     }));
+    }
+   });
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.origin==='https://chat.test')return route.fulfill({contentType:'text/html',body:`<!doctype html><input placeholder="Escribi un mensaje..."><script>parent.postMessage({source:'atrio-widget',type:'atrio.widget.ready',visibleEntry:true,presentation:{template:'atrio',primary:'#fff',primaryHover:'#eee',accent:'#ddd',background:'#111',surface:'#222',text:'#fff',buttonText:'#000',border:'#555'}},'https://gateway.test')</script>`});
+    if(url.origin==='https://chat.test')return route.fulfill({contentType:'text/html',body:`<!doctype html><input placeholder="Escribi un mensaje..."><script>window.addEventListener("message",e=>{if(e.origin==="https://gateway.test"&&e.data?.type==="gateway.agency.timing")window.recordFixtureAgencyTiming(e.data)});parent.postMessage({source:'atrio-widget',type:'atrio.widget.ready',visibleEntry:true,presentation:{template:'atrio',primary:'#fff',primaryHover:'#eee',accent:'#ddd',background:'#111',surface:'#222',text:'#fff',buttonText:'#000',border:'#555'}},'https://gateway.test')</script>`});
     if(url.origin!=='https://gateway.test'){external.push(url.href);return route.abort();}
     if(url.pathname==='/api/entry-funnel'){
-     if(route.request().method()==='POST'){batches.push(route.request().postDataJSON());return route.fulfill({status:204});}
+     if(route.request().method()==='POST'){const batch=route.request().postDataJSON();if(!batch?.events)return route.fulfill({status:204});batches.push(batch);return route.fulfill({json:{accepted:true,event_ids:batch.events.map(event=>event.id)}});}
      return route.fulfill({json:{landing_id:'11111111-1111-4111-8111-111111111111',flow_id:'22222222-2222-4222-8222-222222222222',template:7,telemetry_origin:'https://landing.panelbotadmin.com',started_at:Date.now()}});
     }
     if(url.pathname==='/entry')return route.fulfill({contentType:'text/html',body:fixture.html});
@@ -52,14 +68,36 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
    const chat=page.frameLocator('#gateway-chat-shell iframe');
    await chat.locator('input').fill('Chat usable antes del casino');
    await page.locator('#gateway-entry-transition[hidden]').waitFor({state:'attached'});
-   assert.equal(casinoRequested,true);assert.equal(casinoDelivered,false,'casino response is still held while chat can be used');
+   assert.equal(casinoRequested,false,'the usable composer alone does not start the casino while the wallet is pending');
+   await chat.locator('input').evaluate(()=>parent.postMessage({
+    source:'atrio-widget',type:'atrio.widget.usable',visibleEntry:true,
+   },'https://gateway.test'));
+   await page.waitForFunction(()=>!sessionStorage.getItem('gateway:agency-entry-timing'));
+   const lobbyRequest=page.waitForRequest(request=>/^\/(?:home|casino\/list\/home|jugadores\/home.php)$/.test(new URL(request.url()).pathname));
+   await chat.locator('input').evaluate(()=>parent.postMessage({
+    source:'atrio-widget',type:'atrio.widget.entry-ready',walletReady:true,walletRequestCompleted:true,walletAvailable:true,
+   },'https://gateway.test'));
+   await chat.locator('input').evaluate(()=>parent.postMessage({
+    source:'atrio-widget',type:'atrio.widget.entry-diagnostic',name:'wallet_copy_ready',duration_ms:90,
+   },'https://gateway.test'));
+   await lobbyRequest;
+   for(let attempts=0;attempts<40&&agencyTimings.length<2;attempts++)await page.waitForTimeout(50);
+   assert.deepEqual(agencyTimings.map(event=>event.phase),['chat_usable','wallet_copy_ready']);
+   assert.equal(agencyTimings[0].journeyId,agencyTimings[1].journeyId);
+   assert.equal(agencyTimings[0].durations.continue_to_gateway_ms,230);
+   assert.equal(agencyTimings[1].durations.submit_to_credentials_ms,1425);
+   assert.ok(agencyTimings[0].durations.browser_to_chat_ms>=260);
+   assert.ok(agencyTimings[1].durations.chat_to_cbu_ms>=0);
+   assert.ok(agencyTimings[1].durations.browser_to_cbu_ms>=agencyTimings[0].durations.browser_to_chat_ms);
+   assert.equal(casinoDelivered,false,'casino response is still held while chat can be used');
    release();await page.frameLocator('#gateway-casino').locator('h1').waitFor();
-   for(let attempts=0;attempts<50;attempts++){
+   const casinoPhases=['casino_ttfb','casino_download','casino_navigation'];
+   for(let attempts=0;attempts<80;attempts++){
     await page.evaluate(()=>window.__entryFunnel?.flush());
-    if(batches.flatMap(batch=>batch.events).filter(e=>/^casino_/.test(e.phase||'')).length>=3)break;
+    if(casinoPhases.every(phase=>batches.flatMap(batch=>batch.events).some(event=>event.phase===phase)))break;
     await page.waitForTimeout(50);
    }
-   for(const phase of ['casino_ttfb','casino_download','casino_navigation'])assert.ok(batches.flatMap(batch=>batch.events).some(e=>e.phase===phase),'actual parent client emits '+phase);
+   for(const phase of casinoPhases)assert.ok(batches.flatMap(batch=>batch.events).some(e=>e.phase===phase),'actual parent client emits '+phase+' in '+engine.name()+' '+fixture.repo+' '+JSON.stringify({events:[...new Set(batches.flatMap(b=>b.events).map(e=>e.phase||e.name))],errors}));
    assert.equal(await page.frameLocator('#gateway-casino').locator('#gateway-chat-shell').count(),0,'no second chat mounts in casino document');
    await page.frameLocator('#gateway-casino').locator('h1').evaluate(()=>location.assign('/auth/signIn'));
    await page.waitForURL('https://gateway.test/auth/signIn');assert.equal(await page.locator('#gateway-chat-shell').count(),0);

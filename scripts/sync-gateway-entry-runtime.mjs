@@ -11,8 +11,18 @@ for(const name of ['gateway-entry-shell.ts','gateway-session-reuse.ts','parallel
 }
 const shell=await readFile(productPath('landing-autologuin','src/lib/gateway-entry-shell.ts'),'utf8');
 const guard=shell.split('export const GATEWAY_CASINO_FRAME_GUARD = `')[1].split('`;')[0].replaceAll('\r\n','\n');
+const canonicalClient=(await readFile(productPath(repos[0],'public/gateway-client.js'),'utf8')).replaceAll('\r\n','\n');
+const timingPattern=/    \/\/ Shared agency timing reader\.[\s\S]*?    \/\/ End shared agency timing reader\./;
+const timings=canonicalClient.match(timingPattern)?.[0];
+if(!timings)throw Error('Missing canonical agency timing reader');
 for(const repo of repos){
  const file=productPath(repo,'public/gateway-client.js');let source=(await readFile(file,'utf8')).replaceAll('\r\n','\n');
+ if(!timingPattern.test(source)||!source.includes('      onAgencyTiming(event.data);'))throw Error('Missing agency timing hooks: '+repo);
+ const synced=source.replace(timingPattern,()=>timings);
+ if(synced!==source){
+  if(process.argv.includes('--check'))throw Error('Agency timing reader drift: '+repo);
+  source=synced;await writeFile(file,source);
+ }
  if(!source.includes(guard)){
   if(process.argv.includes('--check'))throw Error('Missing casino frame guard: '+repo);
   if(source.includes('gateway-casino-frame'))throw Error('Conflicting casino frame guard: '+repo);

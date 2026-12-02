@@ -1916,3 +1916,11 @@ En iOS 17 o superior, Template 9 y los enlaces de gerencia usan el mismo pase a 
 El ingreso manual de Ganamos+ y las demás skins de Multi Skin recupera sólo una cuenta ya vinculada al chat y al asesor de la gerencia elegida. API2 confirma la pertenencia con la API del proveedor y devuelve la identidad existente por el circuito privado. El gateway valida la clave con el mismo login que usa «Continuar» y establece la sesión a partir de ese resultado. Atrio y NexoBet anuncian este recorrido al gateway cuando API2 confirma que lo admite. Así pueden publicar el pase al navegador y mantener el login anterior hasta que se despliegue API2. El cambio no requiere migraciones ni variables de entorno.
 
 Al continuar después de crear una cuenta desde un enlace de gerencia, los cuatro gateways abren el chat con la tarjeta bancaria igual que Template 9, tanto al pasar al navegador externo como al seguir en el actual. El chat determina si la cuenta tiene datos bancarios disponibles. Atrio y NexoBet muestran «Copiar CBU» y «Copiar alias» juntos, con cada etiqueta en una sola línea.
+
+La guía de Safari se muestra cerca del margen superior seguro, con una flecha animada hacia el menú en Facebook e Instagram. Al entrar para cargar, el casino espera la señal de la tarjeta bancaria, su indisponibilidad confirmada o que el jugador minimice el chat. Si la conexión no llega a ese punto, el casino arranca después de 12 segundos.
+
+### Preparación compartida del alta por gerencia (01/12/2026)
+
+El alta de los cuatro gateways comparte con Template 9 el aprovisionamiento bajo el asesor autorizado y el preparador privado de chat. Al enfocar el nombre se adelantan los recursos p?blicos del chat. Una vez vinculada la cuenta exacta, se prepara el chat mientras se muestran las credenciales. La sesión y el pase al navegador se preparan antes de «Continuar» y la apertura conserva el alcance de gerencia, proveedor y cuenta. Los datos de carga siguen saliendo del flujo visible y vigente de Atrio o NexoBet.
+
+Las mediciones del alta por gerencia son independientes del embudo de las landings y de Meta. Se registran en Atrio o NexoBet al quedar utilizable el chat y al habilitarse «Copiar CBU». [Consulta de mediciones y pruebas](validation/LOTE_T9_20261130.md#mediciones-de-altas-por-gerencia).
