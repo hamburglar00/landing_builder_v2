@@ -11,6 +11,8 @@ Este registro se consulta al recibir un reporte y se actualiza con cada hallazgo
 
 Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, causa comprobada o hipótesis, corrección y pruebas pendientes. Usar hora argentina. El éxito de un slot o un navegador aplica al caso probado.
 
+Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
+
 ## Ganamos NET — Pragmatic y regreso al chat en /denis
 
 **Estado al 02/12/2026:** corrección local en `50f6fbc`. Producción sigue en `f7818ff`, despliegue `dpl_JCorh4NTsaHYzdH5wLktK97jEUgi`.
@@ -28,6 +30,8 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 **Corrección.** Desde la sesión autenticada del gateway, completar la autenticación de Pragmatic y abrir directamente el enlace oficial en móvil. Si falla, ofrecer «Volver al inicio» y «Abrir el chat». La compilación y las 640 pruebas pasaron. Falta publicar `50f6fbc` y repetir el fallo en iPhone físico con el mismo recorrido. La alerta de deportes y la lentitud del lobby se siguen por separado. [Evidencia del lote](validation/LOTE_T9_20261130.md#ganamos-net-lanzamiento-de-pragmatic-en-móvil-02122026).
 
+**Alcance por proveedor.** `50f6fbc` solo modifica `/pragmatic/game/link` y el lanzamiento móvil de `/slots/pragmatic/…`. `/gr8/game_link` respondió 403 dos veces en la prueba de iPhone y sigue abierto. Tango Joker llegó a su lanzador en WebKit con perfil de iPhone. La prueba de código identifica su ruta `/slots/123slots/s1_tango_joker` y comprueba que sigue usando el flujo original. Falta repetir ese caso en teléfonos físicos y cubrir las demás rutas del catálogo.
+
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
 **Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.
@@ -35,6 +39,7 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 - Dentro de Facebook y en Chrome, Gates of Olympus reproducía el bloqueo del lanzador incrustado. En Facebook se vio `net::ERR_BLOCKED_BY_RESPONSE`. El lanzador de `ganamosbet.plus` restringe qué dominios pueden incrustarlo. Con la política actual, una reproducción controlada también falló usando el marco que existía el 03/11. La fecha exacta de inicio en producción sigue abierta.
 - El commit `56320a7` obtiene el pase oficial usando la sesión autenticada y abre el lanzador como página principal. Worker publicado `ab665b61-cbba-4be1-9359-2ffdd047a947`.
 - Android físico con la publicación nueva. Gates of Olympus abrió dentro de Facebook. En Chrome abrieron Gates of Olympus y Cosmic Cash. Los juegos quedaron sin burbuja. Al volver a Inicio reapareció y el chat conservó la tarjeta del CBU. [Evidencia de publicación](validation/LOTE_T9_20261130.md#ganamos-publicado-y-retest-de-denis-en-iphone-02122026).
+- El cambio de Ganamos+ usa la ruta genérica `/api/games/single/:id` y el pase oficial `/fallback/rgs/entry`. Su alcance incluye los juegos que devuelven ese pase. Si devuelven otro tipo de lanzador, el gateway sigue el flujo del casino. Los dos títulos comprobados, Gates of Olympus y Cosmic Cash, figuran en el catálogo oficial de Pragmatic Play. La prueba de ambos títulos no acredita otro proveedor. [Gates of Olympus](https://www.pragmaticplay.com/en/games/gates-of-olympus/) · [Cosmic Cash](https://www.pragmaticplay.com/es/games/cosmic-cash/).
 
 ## Cobertura de lanzamiento real y retorno al chat
 
@@ -50,3 +55,11 @@ Las rutas públicas de prueba [Rey de Ases `/272`](https://www.reydeases.fun/272
 El 02/12/2026, `node scripts/check-gateway-agency-journeys.mjs --facebook` aprobó los nueve recorridos configurados. T9 en los cuatro casinos con Chromium y WebKit, y T7 de Ganamos NET con Chromium. La suite ejercita la misma cuenta y el mismo chat, CBU, adjuntos PNG y PDF, el lanzamiento y giro en un slot simulado, y el regreso al lobby. Los resultados de Chromium y WebKit corresponden a perfiles de navegador emulados con el flujo de Facebook simulado.
 
 Para aprobar el circuito completo de cada casino, comprobar en ambos teléfonos el alta o reingreso, el pase de Facebook, el mismo chat con CBU, un juego real visible sin burbuja y el regreso a Inicio con la burbuja. Registrar el caso dentro de Facebook y en el navegador externo. La prueba física de apertura termina en la pantalla del juego. La suite automatizada usa un giro simulado.
+
+Para cerrar la cobertura de juegos, inventariar los proveedores y rutas de lanzamiento del catálogo activo de cada casino. Probar al menos un juego por proveedor y ruta distinta en los dos dispositivos. Registrar por separado slots, casino en vivo y deportes cuando el catálogo los ofrezca. Una prueba representativa comprueba la ruta del proveedor. Los errores específicos de un título requieren su propio caso.
+
+## Diagnóstico de rechazos de los cuatro gateways
+
+En local, los cuatro proxies usan `casino-upstream-logging.ts`. Ante un HTTP 4xx/5xx se registra casino, ruta, método, estado, duración y los campos de diagnóstico del cuerpo. Para HTML se registra el título o encabezado. El log indica cuando el cuerpo está vacío, supera 8 KiB o no pudo leerse a tiempo. Ganamos NET y Ganamos+ también registran los casos en que una respuesta del lanzador no trae un pase válido pese al éxito HTTP. El módulo se compara con `node scripts/sync-casino-upstream-logging.mjs --check`. Falta publicar y verificar la visibilidad de los logs en los entornos activos. El resto de las aplicaciones y los errores que ocurran directamente en la página del proveedor requieren sus propias comprobaciones.
+
+Commits locales de diagnóstico. Rey de Ases `fa66bf9`, Ases del Norte `a104820`, Ganamos NET `87c9203` y Ganamos+ `d13071a`. Pasaron 2.694 pruebas unitarias, la verificación de tipos y los nueve recorridos emulados de Facebook. Se comprobaron el diagnóstico del 403 de Pragmatic, la preservación de la respuesta original y el filtrado de tokens y credenciales en el módulo compartido.

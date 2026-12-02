@@ -4,6 +4,12 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## 02/12 — Verificación de juegos y diagnóstico de errores
+
+La apertura de juegos es parte del recorrido de los cuatro gateways. Antes de darla por aprobada, verificar un juego real por proveedor y ruta de lanzamiento en Android e iPhone, con regreso al lobby y al mismo chat. Registrar por separado el alcance de cada prueba y los casos que aún faltan.
+
+Los errores entre servicios deben incluir el detalle diagnóstico del cuerpo además del estado HTTP. Registrar la operación y su referencia sin incluir credenciales, datos privados ni pases de acceso. Si el cuerpo está vacío, su formato impide leerlo o se alcanza un límite de diagnóstico, indicar el motivo en el mismo log.
+
 ## 20/11 — Ingreso al gateway, tracking de asesores y saldo en supervisión
 
 Builder muestra «Ingresó al gateway» en ámbar cuando Atrio conserva el saludo automático del jugador asociado al CTA de esa landing. El primer mensaje humano y la carga mantienen sus propias etapas. La métrica usa los clics del período y admite ingresos posteriores. El ingreso es una medición interna.
