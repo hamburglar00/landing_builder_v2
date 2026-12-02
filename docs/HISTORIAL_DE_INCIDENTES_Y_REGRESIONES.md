@@ -53,6 +53,10 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 **Causa comprobada para esta cuenta.** Para esos dos títulos la API del casino devolvió un rechazo de saldo y no emitió un pase de juego. Con el mismo saldo, Pragmatic sí emitió un pase. No se hicieron giros ni movimientos de saldo. Para verificar que los otros lanzadores cargan de punta a punta, queda repetir con una cuenta de QA ya habilitada para esos juegos o en el entorno de demostración del proveedor. Una regresión nueva cubre que el rechazo con HTTP 200 quede registrado y que el manejo habitual del casino se conserve.
 
+**Corrección publicada el 02/12/2026.** El commit `2523466` de `reference/ganamos-plus` reconoce el rechazo explícito de saldo, lo registra y devuelve una pantalla de recuperación en el primer intento. «Cargar saldo» abre el chip Cargar del mismo chat. «Volver al inicio» devuelve al lobby. Los rechazos de otro tipo conservan el camino nativo. Worker `50bc8362-32aa-4af0-8ef4-6bd21def12b2` al 100 %. Pasaron 679 pruebas unitarias, el chequeo de tipos y las seis pruebas del bundle.
+
+**Retest publicado.** Con la misma cuenta en Chrome Android, `1590` mostró «Saldo insuficiente» y el CTA abrió la tarjeta bancaria de Atrio. `2391` mostró el aviso y «Volver al inicio» regresó al lobby. `26` llegó al lanzador de Pragmatic como control. `/318` y `/api/health` respondieron 200. La prueba con una cuenta de QA habilitada para `1590` y `2391` sigue pendiente.
+
 ## Cobertura de lanzamiento real y retorno al chat
 
 | Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
