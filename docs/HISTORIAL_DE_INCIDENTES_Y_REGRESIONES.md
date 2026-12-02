@@ -41,6 +41,18 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 - Android físico con la publicación nueva. Gates of Olympus abrió dentro de Facebook. En Chrome abrieron Gates of Olympus y Cosmic Cash. Los juegos quedaron sin burbuja. Al volver a Inicio reapareció y el chat conservó la tarjeta del CBU. [Evidencia de publicación](validation/LOTE_T9_20261130.md#ganamos-publicado-y-retest-de-denis-en-iphone-02122026).
 - El cambio de Ganamos+ usa la ruta genérica `/api/games/single/:id` y el pase oficial `/fallback/rgs/entry`. Su alcance incluye los juegos que devuelven ese pase. Si devuelven otro tipo de lanzador, el gateway sigue el flujo del casino. Los dos títulos comprobados, Gates of Olympus y Cosmic Cash, figuran en el catálogo oficial de Pragmatic Play. La prueba de ambos títulos no acredita otro proveedor. [Gates of Olympus](https://www.pragmaticplay.com/en/games/gates-of-olympus/) · [Cosmic Cash](https://www.pragmaticplay.com/es/games/cosmic-cash/).
 
+## Ganamos+ — el juego vuelve al lobby y pide recargar saldo
+
+**02/12/2026.** Reproducido con la cuenta de prueba reportada, en Chrome del Android físico. El registro de alta la sitúa en Multi Skin, gerencia `318`, bot `1079`. La sesión del dispositivo correspondía a esa cuenta y la billetera mostraba saldo disponible `0`.
+
+| Juego | Respuesta observada |
+| --- | --- |
+| Gates of Olympus (`26`, Pragmatic) | El gateway redirigió con 303. La entrada oficial emitió otro 303 y el lanzador de Pragmatic respondió 200. |
+| Wanted Dead or a Wild (`1590`, Hacksaw) | `/api/games/single/1590` respondió HTTP 200, `status: false` y «Necesitas recargar saldo para jugar». El navegador volvió al lobby. |
+| 5 Joker Hit (`2391`) | Mismo resultado en `/api/games/single/2391`. |
+
+**Causa comprobada para esta cuenta.** Para esos dos títulos la API del casino devolvió un rechazo de saldo y no emitió un pase de juego. Con el mismo saldo, Pragmatic sí emitió un pase. No se hicieron giros ni movimientos de saldo. Para verificar que los otros lanzadores cargan de punta a punta, queda repetir con una cuenta de QA ya habilitada para esos juegos o en el entorno de demostración del proveedor. Una regresión nueva cubre que el rechazo con HTTP 200 quede registrado y que el manejo habitual del casino se conserve.
+
 ## Cobertura de lanzamiento real y retorno al chat
 
 | Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
@@ -63,3 +75,20 @@ Para cerrar la cobertura de juegos, inventariar los proveedores y rutas de lanza
 En local, los cuatro proxies usan `casino-upstream-logging.ts`. Ante un HTTP 4xx/5xx se registra casino, ruta, método, estado, duración y los campos de diagnóstico del cuerpo. Para HTML se registra el título o encabezado. El log indica cuando el cuerpo está vacío, supera 8 KiB o no pudo leerse a tiempo. Ganamos NET y Ganamos+ también registran los casos en que una respuesta del lanzador no trae un pase válido pese al éxito HTTP. El módulo se compara con `node scripts/sync-casino-upstream-logging.mjs --check`. Falta publicar y verificar la visibilidad de los logs en los entornos activos. El resto de las aplicaciones y los errores que ocurran directamente en la página del proveedor requieren sus propias comprobaciones.
 
 Commits locales de diagnóstico. Rey de Ases `fa66bf9`, Ases del Norte `a104820`, Ganamos NET `87c9203` y Ganamos+ `d13071a`. Pasaron 2.694 pruebas unitarias, la verificación de tipos y los nueve recorridos emulados de Facebook. Se comprobaron el diagnóstico del 403 de Pragmatic, la preservación de la respuesta original y el filtrado de tokens y credenciales en el módulo compartido.
+
+### 02/12/2026 — revisión del resto de las aplicaciones
+
+| Proyecto | Hallazgo y cobertura local añadida |
+| --- | --- |
+| Builder y Landing Clásica | El acceso registraba un error genérico al fallar el puente de gateway o el alta en API2. Ambos incorporan el código y mensaje diagnosticables. Se conserva la decisión original de reintento. |
+| Atrio y NexoBet | El enlace con PBAdmin presentaba el mensaje al usuario y perdía el diagnóstico en el log del servidor. Se registra el rechazo del puente sin registrar el cuerpo exitoso, el secreto ni los datos de identidad. |
+| Panel3 | El cliente registraba el cuerpo completo y la URL de un 500 en la consola. Conserva la operación, el estado y el extracto diagnóstico. Omite parámetros de la URL y el cuerpo crudo. |
+| API2 | Resend registraba el cuerpo crudo y objetos de error. El cliente conserva estado y diagnóstico filtrado, con el mismo resultado ante fallos. Los circuitos financieros conservan sus diagnósticos y requieren revisión con el responsable de API2. |
+
+El módulo `upstream-error-diagnostics.ts` se sincroniza con los diez proyectos. La revisión cubre los caminos indicados y mantiene abiertos otros clientes, tareas de fondo y fallos que ocurren directamente fuera de los gateways. Los cambios de este lote siguen locales.
+
+Se verificaron los cuatro casos de integración de Builder, los 53 casos de Landing Clásica, seis comprobaciones de Atrio sin base, 33 pruebas de NexoBet y los casos dirigidos de los cuatro gateways. Ganamos+ tiene un caso específico para el rechazo de saldo con HTTP 200. Pasó el chequeo de tipos de API2 desde su ruta canónica, y los chequeos de Atrio, NexoBet y Panel3. En Builder, el chequeo acotado resolvió las declaraciones de `next/server` desde la instalación de la misma versión de Next disponible en NexoBet. La prueba de base de Atrio requiere Docker, que no está instalado en este entorno.
+
+La suite de extensiones de Panel3 pasó 45 casos y se detuvo esperando el texto «14 gateways». El checkout aislado de la versión anterior reprodujo el mismo fallo después de los mismos 45 casos.
+
+Commits locales de este lote en los otros proyectos. Landing Clásica `88faf1f`, Atrio `14e9f9c`, NexoBet `3d6e3bb`, Panel3 `f74bdd0`, API2 `8ce7b84f`, Rey de Ases `61a9145`, Ases del Norte `837f44d`, Ganamos NET `17de91c` y Ganamos+ `2828b1b`.

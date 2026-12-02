@@ -1,4 +1,5 @@
 import type { GatewayEntryWait } from "../landing/gatewayEntry";
+import { logUpstreamDiagnostic, logUpstreamResponse } from "../upstream-error-diagnostics";
 import { provisionRequestDiagnostics, safeProvisionTiming } from "./performance.server";
 import { entryLogTrace } from "../landing/entryFunnel.server";
 import type { AssignedAdvisor, Api2ResolveAccountRequest, HandoffResult, LinkedProviderAccount, TargetAccount, ResolvedPlayer, PlayerResolveRequest } from "./contracts";
@@ -49,7 +50,11 @@ async function postJson(origin: URL, path: string, key: string | undefined, body
       cache: "no-store",
       redirect: "error",
     });
-    if (!response.ok) throw new TargetIntegrationError("upstream_unavailable");
+    if (!response.ok) {
+      await logUpstreamResponse("builder.gateway_entry", path, response);
+      void response.body?.cancel().catch(() => undefined);
+      throw new TargetIntegrationError("upstream_unavailable");
+    }
     const data: unknown = await response.json();
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new TargetIntegrationError("upstream_unavailable");
     return data as Record<string, unknown>;
@@ -242,6 +247,7 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
     }));
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
+      logUpstreamDiagnostic("builder.gateway_entry", "api2.player_provision", response.status, failure);
       const retryable = failure?.error?.retryable === true ||
         (failure?.error?.retryable !== false && [408, 429, 500, 502, 503, 504].includes(response.status));
       throw new TargetIntegrationError("upstream_unavailable", retryable, provisionTiming);
