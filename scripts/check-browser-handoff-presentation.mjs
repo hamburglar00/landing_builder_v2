@@ -72,21 +72,26 @@ for (const engine of [chromium, webkit]) {
               await badge.evaluate(img => img.decode());
               const appearance = await dialog.evaluate(el => {
                 const style = getComputedStyle(el);
-                const sheet = el.querySelector(".ig-sheet").getBoundingClientRect();
-                return { background: style.getPropertyValue("--ig-bg").trim(), accent: style.getPropertyValue("--ig-accent").trim(),
+                const panel = el.querySelector(".ig-sheet");
+                const sheet = panel.getBoundingClientRect();
+                const {paddingTop,paddingBottom} = getComputedStyle(panel);
+                return { paddingTop,paddingBottom, background: style.getPropertyValue("--ig-bg").trim(), accent: style.getPropertyValue("--ig-accent").trim(),
                   backdrop: getComputedStyle(el,"::backdrop").backgroundColor, top: sheet.top, bottom: sheet.bottom };
               });
               assert.equal(appearance.background, path === "/prepare" ? preparationBackground || background : background);
               assert.equal(appearance.accent, accent);
               assert.notEqual(appearance.backdrop, "rgba(0, 0, 0, 0)");
               const center = (appearance.top + appearance.bottom) / 2;
-              assert.ok(Math.abs(center - 720 * .75) <= 2, "Android dialog centers at three quarters");
+              assert.ok(Math.abs(center - 720 / 2) <= 2, "Android dialog centers in the viewport");
+              assert.equal(appearance.paddingTop, "58px");
+              assert.equal(appearance.paddingBottom, "24px");
               assert.ok(appearance.bottom <= 692);
               await dialog.getByRole("button", { name: "Abrir en el navegador", exact: true }).and(dialog.locator(".ig-btn1")).waitFor();
               const stay = dialog.getByRole("button", {name: "Continuar acá", exact: true}).and(dialog.locator(".ig-btn2"));
               await page.setViewportSize({ width: 320, height: 520 });
               const shortScreen = await dialog.locator(".ig-sheet").boundingBox();
-              assert.ok(shortScreen && shortScreen.y > 34 && shortScreen.y + shortScreen.height <= 493);
+              assert.ok(shortScreen && shortScreen.y > 34 && shortScreen.y + shortScreen.height <= 476);
+              assert.ok(Math.abs(shortScreen.y + shortScreen.height / 2 - 520 / 2) <= 2);
               await stay.click();
               await dialog.waitFor({ state: "detached" });
               assert.equal(await page.locator("body").getAttribute("data-stayed"), "true");
