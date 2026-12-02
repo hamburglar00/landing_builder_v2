@@ -516,16 +516,18 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
             assert.equal(body.fromReceiptButton, true);
             assert.ok(!confirmedReceipts.some(receipt => receipt.uploadId === body.uploadId));
             const id = messageIdForSend(100 + confirmedReceipts.length);
-            confirmedReceipts.push({ id, uploadId: body.uploadId });
-            return route.fulfill({ json: { message: {
+            const message = {
               id, sender: "cliente", type: body.attachmentType, content: body.url,
               created_at: cardCreatedAt, read_at: null,
               metadata: { file_name: body.name, mime_type: body.mime, size: body.size },
-            } } });
+            };
+            confirmedReceipts.push({ agency, message, uploadId: body.uploadId });
+            return route.fulfill({ json: { message } });
           }
           if (body.action === "sync_messages") {
             const latest = sentMessageByAgency.get(agency);
-            return route.fulfill({ json: fixtureChatPage(latest ? [card, latest] : [card], body.known) });
+            const attachments = confirmedReceipts.filter(receipt => receipt.agency === agency).map(receipt => receipt.message);
+            return route.fulfill({ json: fixtureChatPage([card, ...(latest ? [latest] : []), ...attachments], body.known) });
           }
           return route.fulfill({
             json: { messages: [], walletReady: false, walletRequestCompleted: false, entryDiagnostics: [] },
