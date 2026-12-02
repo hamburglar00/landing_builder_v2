@@ -239,7 +239,7 @@ export function buildTemplate7FastRuntime(
           return fetch((cfg.apiBase || '/api') + '/template7/warm', {
             method: 'POST', credentials: 'same-origin', cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ${classicDeviceIdScript ? "device_id: getOrCreateDeviceId(), " : ""}landing_id: cfg.landingId, landing_slug: cfg.slug,
+            body: JSON.stringify({ ${classicDeviceIdScript ? "device_id: getOrCreateDeviceId(), " : "experiment_cohort: window.__T9_ENTRY_COHORT__, "}landing_id: cfg.landingId, landing_slug: cfg.slug,
               atrio_client_id: advisor.atrioClientId || advisor.atrio_client_id,
               advisor_id: advisor.atrioId || advisor.atrio_id,
               advisor_slug: advisor.atrioSlug || advisor.atrio_slug })

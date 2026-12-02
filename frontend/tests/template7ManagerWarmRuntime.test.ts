@@ -113,7 +113,7 @@ test("T7/T9 preparations carry only the authorized flow’s visual hint", () => 
 });
 
 const advisor = { atrioClientId: "client", atrioId: "advisor", atrioSlug: "gera" };
-async function runWarm(value: object, classic = false, warmResult: object = {ready: true}, supersede = false) {
+async function runWarm(value: object, classic = false, warmResult: object = {ready: true}, supersede = false, cohort?: string) {
   const source = buildTemplate7FastRuntime("test", { id: "landing", name: "test", layout: { template: 7 } } as never,
     classic ? "function getOrCreateDeviceId(){return 'device';}" : "");
   const start = source.indexOf("      function template7RecoveryAttribution()");
@@ -130,7 +130,7 @@ async function runWarm(value: object, classic = false, warmResult: object = {rea
   };
   new Script(buildTemplate7HandoffRuntimeScript() + source.slice(transitionStart, transitionEnd) + source.slice(start, end) + "\nwarmTemplate7Entry();").runInNewContext({
     Promise, URL, cfg: { landingId: "landing", slug: "test", targetProvider: "ganamos_net" },
-    window: { location: { assign: (url: string) => redirects.push(url) } },
+    window: { __T9_ENTRY_COHORT__: cohort, location: { assign: (url: string) => redirects.push(url) } },
     ensureAtrioPromise: async () => ({...value}), getOrCreateDeviceId: () => "device",
     template7DestinationKey: () => 'test',
     fetch, fetchWithEntryRecovery: fetch, template7Transition: null, clickLocked: false,
@@ -214,4 +214,17 @@ test("a landing without a pool retains its original prewarm path", async () => {
   const { requests, redirects } = await runWarm(advisor);
   assert.equal(requests.length, 1); assert.equal(requests[0].url, "/api/template7/warm");
   assert.deepEqual(redirects, []);
+});
+
+test('automatic recovery carries the assigned Safari cohort through the destination and warm paths', async () => {
+  const cohort = 'v1-4-4';
+  const viaWarm = await runWarm(advisor, false, {ready:true, handoff_url:'https://casino.test/prepare?t=p1.returning'}, false, cohort);
+  assert.equal(viaWarm.requests.length, 1);
+  assert.equal(Reflect.get(viaWarm.requests[0].payload, 'experiment_cohort'), cohort);
+  assert.deepEqual(viaWarm.redirects, ['https://casino.test/prepare?t=p1.returning']);
+  for (const classic of [false, true]) {
+    const assigned = {...advisor, preparationReady:true, existingName:'Diana', promoCode:'PROMO'};
+    const viaDestination = await runWarm(assigned, classic, undefined, false, cohort);
+    assert.equal(Reflect.get(viaDestination.requests[0].payload, 'experiment_cohort'), cohort);
+  }
 });

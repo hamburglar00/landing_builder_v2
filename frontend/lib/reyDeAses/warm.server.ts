@@ -24,7 +24,7 @@ export function createTemplate7WarmHandler(deps: {
       const text = await request.text();
       if (new TextEncoder().encode(text).length > 2048) return json({ error: 'invalid_request' }, 413);
       const value = JSON.parse(text);
-      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['landing_id', 'landing_slug', 'atrio_client_id', 'advisor_id', 'advisor_slug'].includes(key))) return json({ error: 'invalid_request' }, 400);
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['landing_id', 'landing_slug', 'atrio_client_id', 'advisor_id', 'advisor_slug', 'experiment_cohort'].includes(key))) return json({ error: 'invalid_request' }, 400);
       const payload = parseTemplate7StartPayload({ ...value, name: 'preparation', promo_code: 'preparation' });
       if (!payload) return json({ error: 'invalid_request' }, 400);
       if (!await deps.allow(request, identity.deviceId)) return json({ error: 'rate_limited' }, 429);
@@ -46,7 +46,12 @@ export function createTemplate7WarmHandler(deps: {
         : undefined;
       const prepared = await deps.prepare({ advisor_id: advisor.atrio_id, advisor_slug: advisor.slug, device_id: identity.deviceId, landing_id: landing.id, target_provider: provider });
       if (prepared?.existing_name && prepared.promo_code && deps.recover) {
-        const response = await deps.recover(request, {...value,name:prepared.existing_name,promo_code:prepared.promo_code,attribution:{target_provider:provider,...(skinCode?{skin_code:skinCode}:{})}});
+        const response = await deps.recover(request, {
+          ...payload,
+          name: prepared.existing_name,
+          promo_code: prepared.promo_code,
+          attribution: { target_provider: provider, ...(skinCode ? { skin_code: skinCode } : {}) },
+        });
         if (!response.ok) return response;
         return json({ready:true,...await response.json()},200);
       }

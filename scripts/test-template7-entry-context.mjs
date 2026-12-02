@@ -22,6 +22,7 @@ try {
         $3,$4,$5 from public.saved_landing l;
     end $$;`);
   await db.exec(await readFile(new URL('../supabase/migrations/20261129233818_compact_template7_entry_context.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261202060000_preserve_template9_entry_experiment.sql', import.meta.url), 'utf8'));
   const call = "select * from resolve_template7_entry_context(null,'denis',null,'advisor','slug','a','b',null)";
   for (const role of ['anon', 'authenticated']) {
     await db.exec('set role ' + role);
@@ -33,9 +34,9 @@ try {
   const shared = {ctaDestination:'atrio', targetProvider:'multi_skin', gatewayEntry:policy};
   const variant = {multiSkinCode:null, template7WhatsappEnabled:true, gatewayEntry:{mode:'direct',seconds:1}};
   let calls = 0;
-  async function resolve(status, raw) {
+  async function resolve(status, raw, savedConfig = published) {
     await db.exec('truncate saved_landing');
-    await db.query('insert into saved_landing values ($1,$2,$3)', [status, raw, published]);
+    await db.query('insert into saved_landing values ($1,$2,$3)', [status, raw, savedConfig]);
     await db.exec('set role service_role');
     try {
       const {rows} = await db.query(call);
@@ -58,6 +59,10 @@ try {
   }
   const minimal = await resolve('ok',{template:'template7'});
   assert.deepEqual(minimal.landing_config_raw,{template:'template7'});
+  const experiment = await resolve('ok', {...shared, template:'template9'}, {...published, entryExperimentMask:4});
+  assert.deepEqual(experiment.landing_config_published, {
+    layout: published.layout, tracking: published.tracking, gatewayEntry: policy, entryExperimentMask: 4,
+  });
   const historical = await resolve('ok',{ctaDestination:'atrio',legacy:'value'});
   assert.deepEqual(historical.landing_config_raw,{ctaDestination:'atrio',legacy:'value'});
   assert.deepEqual(historical.landing_config_published,published);

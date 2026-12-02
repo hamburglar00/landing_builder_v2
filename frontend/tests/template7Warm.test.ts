@@ -35,6 +35,15 @@ test('an existing linked account is recovered without asking for another name or
   assert.equal((calls[1] as {name:string}).name,'Existing player');
   assert.equal((calls[1] as {promo_code:string}).promo_code,'TEST-123456');
 });
+
+test('warm recovery carries only a valid browser cohort and never forwards it to the chat lookup', async () => {
+  for (const [candidate, expected] of [['v1-4-4', 'v1-4-4'], ['v1-4-0', 'v1-4-0'], ['v1-4-7', undefined]]) {
+    const {handler, calls} = setup('owner', false, true, true, 'template9');
+    assert.equal((await handler(request({...body, experiment_cohort:candidate}))).status, 200);
+    assert.equal(Reflect.get(calls[0] as object, 'experiment_cohort'), undefined);
+    assert.equal(Reflect.get(calls[1] as object, 'experiment_cohort'), expected);
+  }
+});
 test('prewarm rejects a different tenant, blocked owner, bad scope, missing identity, CSRF and excessive requests',async()=>{
   for(const [owner,blocked,allowed,status] of [['other',false,true,403],['owner',true,true,403],['owner',false,false,429]] as const){
     const {handler,calls}=setup(owner,blocked,allowed);assert.equal((await handler(request())).status,status);assert.equal(calls.length,0);
