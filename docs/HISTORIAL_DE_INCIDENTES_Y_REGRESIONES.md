@@ -15,7 +15,7 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 ## Ganamos NET — Pragmatic y regreso al chat en /denis
 
-**Estado al 02/12/2026:** corrección local en `50f6fbc`. Producción sigue en `f7818ff`, despliegue `dpl_JCorh4NTsaHYzdH5wLktK97jEUgi`.
+**Estado al 02/12/2026:** corrección `50f6fbc` incluida en `17de91c`, publicada en `dpl_52eeVYPnKaqYpcCDtibTyyCGftJu`. Retest de Pragmatic en iPhone físico pendiente.
 
 | Fecha | Hallazgo |
 | --- | --- |
@@ -28,9 +28,11 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 **Qué cambió y qué pudimos fechar.** La evidencia sitúa los 403 al menos desde el 22/11, antes de la publicación de la regla de chat y de la navegación principal del 02/12. La fecha de inicio y un posible cambio del proveedor quedan por determinar. Los logs históricos solo guardan el estado HTTP. El diagnóstico del 02/12 confirma la causa del 403 reproducido con cuerpo de respuesta.
 
-**Corrección.** Desde la sesión autenticada del gateway, completar la autenticación de Pragmatic y abrir directamente el enlace oficial en móvil. Si falla, ofrecer «Volver al inicio» y «Abrir el chat». La compilación y las 640 pruebas pasaron. Falta publicar `50f6fbc` y repetir el fallo en iPhone físico con el mismo recorrido. La alerta de deportes y la lentitud del lobby se siguen por separado. [Evidencia del lote](validation/LOTE_T9_20261130.md#ganamos-net-lanzamiento-de-pragmatic-en-móvil-02122026).
+**Corrección.** Desde la sesión autenticada del gateway, completar la autenticación de Pragmatic y abrir directamente el enlace oficial en móvil. Si falla, ofrecer «Volver al inicio» y «Abrir el chat». La compilación y las 640 pruebas pasaron. Queda repetir el fallo en iPhone físico con el mismo recorrido. La alerta de deportes y la lentitud del lobby se siguen por separado. [Evidencia del lote](validation/LOTE_T9_20261130.md#ganamos-net-lanzamiento-de-pragmatic-en-móvil-02122026).
 
-**Alcance por proveedor.** `50f6fbc` solo modifica `/pragmatic/game/link` y el lanzamiento móvil de `/slots/pragmatic/…`. `/gr8/game_link` respondió 403 dos veces en la prueba de iPhone y sigue abierto. Tango Joker llegó a su lanzador en WebKit con perfil de iPhone. La prueba de código identifica su ruta `/slots/123slots/s1_tango_joker` y comprueba que sigue usando el flujo original. Falta repetir ese caso en teléfonos físicos y cubrir las demás rutas del catálogo.
+**Retest en Chrome Android físico desde /denis.** El CTA vacío enfocó el nombre. En una ejecución se observaron aproximadamente 6,7 s desde el comienzo del envío de prueba hasta las credenciales, incluido el llenado automático del nombre. La entrada llegó a Ganamos NET con Atrio y la tarjeta bancaria. 5 Lions Megaways abrió el tablero completo en el lanzador nativo tras un HTTP 303 del gateway. El control `+` cambió la apuesta de $100 a $125 con crédito $0. Dentro del juego la burbuja se ocultó. Atrás volvió a `/entry` y el chat quedó disponible. Esta ejecución se hizo en Chrome y no mide el aviso nativo de Facebook ni el tiempo de carga del tablero.
+
+**Alcance por proveedor.** `50f6fbc` modifica `/pragmatic/game/link` y el lanzamiento móvil de `/slots/pragmatic/…`. `/gr8/game_link` respondió 403 dos veces en la prueba de iPhone y sigue abierto. Tango Joker llegó a su lanzador en WebKit con perfil de iPhone. En Chrome Android físico, al abrir su ruta desde una sesión de Denis, 123Slots mostró el tablero completo y `+` cambió la apuesta de $20 a $50 con saldo $0. El control de inicio del juego no volvió al dominio del gateway en aproximadamente 4 s. Se volvió a Inicio mediante la URL del gateway. La validación completa exige dos o tres títulos por proveedor y plataforma, con tablero, control y regreso al chat. Esa matriz sigue abierta.
 
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
@@ -65,11 +67,13 @@ También se comprobaron tablero completo y controles en Gates of Olympus (`26`, 
 
 40 Joker Hit (`2382`, EGT Digital) abrió completo y cambió la apuesta de $20 a $40 desde «Opciones de apuesta». El control de salida del juego no devolvió al lobby durante la observación. Al navegar a Inicio reapareció la burbuja, que estaba oculta durante el juego. Se comprobó que seguían disponibles la misma cuenta y el chat. El saldo final fue $1. En total se verificaron seis tableros y seis controles de apuesta en Chrome del Android conectado. El catálogo de slots mostró 29 grupos, con rutas y títulos por cubrir fuera de esta muestra.
 
+**Decisión para las altas nuevas.** Ganamos+ debe acreditar $1 como saldo inicial una vez por jugador recién creado. Pendiente de implementación en API2, donde se confirman el alta y los movimientos de fichas. El contrato actual de alta en Multi Skin no recibe un monto inicial. La prueba de aceptación debe cubrir un alta nueva, un reingreso, un reintento del alta y una confirmación perdida del crédito. La operación debe quedar identificada como saldo de bienvenida y excluirse de las compras y de los eventos de depósito. Verificar el alcance por skin antes de habilitarla, porque la integración Multi Skin atiende a más de una marca.
+
 ## Cobertura de lanzamiento real y retorno al chat
 
 | Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
 | --- | --- | --- | --- |
-| Ganamos NET | 5 Lions Megaways abrió en una prueba anterior. Pendiente repetir con `50f6fbc` publicado. | El usuario reprodujo el fallo de Denis en Safari. | Abierto. |
+| Ganamos NET | 5 Lions Megaways abrió y respondió al control de apuesta con `50f6fbc` publicado. | Pendiente retest de Denis en Safari con `50f6fbc`. | Parcial. |
 | Ganamos+ | Gates of Olympus y Cosmic Cash probados en la versión publicada de `/318`. | Pendiente con el Worker publicado. | Aprobado en los casos Android registrados. |
 | Rey de Ases | Pendiente de comprobar el lanzamiento real y el regreso al chat con la versión publicada. | Pendiente. | Validación actual con juego simulado. En octubre se validó técnicamente una URL real de Pragmatic. [Registro histórico](../../landing-autologuin/ESTADO_E2E_REY_DE_ASES.md). |
 | Ases del Norte | Pendiente de comprobar el lanzamiento real y el regreso al chat con la versión publicada. | Pendiente. | Validación automatizada con juego simulado. |
