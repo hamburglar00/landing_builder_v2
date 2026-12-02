@@ -46,6 +46,26 @@ Se usó una cuenta de Denis de saldo $0. Se cambió la selección de apuesta sin
 
 **Alcance por proveedor.** `50f6fbc` modifica `/pragmatic/game/link` y el lanzamiento móvil de `/slots/pragmatic/…`. `/gr8/game_link` respondió 403 dos veces en la prueba de iPhone y sigue abierto. Tango Joker llegó a su lanzador en WebKit con perfil de iPhone. En Chrome Android físico, al abrir su ruta desde una sesión de Denis, 123Slots mostró el tablero completo y `+` cambió la apuesta de $20 a $50 con saldo $0. El control de inicio del juego no volvió al dominio del gateway en aproximadamente 4 s. Se volvió a Inicio mediante la URL del gateway. La validación completa exige dos o tres títulos por proveedor y plataforma, con tablero, control y regreso al chat. Esa matriz sigue abierta.
 
+### iPhone físico · Volcano Rising desde Facebook
+
+**Grabación `IMG_4805.MP4`, 02/12/2026.** Facebook mostró su aviso nativo en inglés al tocar «Acceder a mi cuenta». Safari abrió la cuenta existente y el chat mostró el CBU. La guía de instalación apareció después de minimizarlo. Los tiempos son aproximados y se leen desde el inicio del video.
+
+| Tramo | Evidencia en la grabación | Tiempo |
+| --- | --- | --- |
+| Facebook → Safari → CBU | Aviso nativo en 00:16 y tarjeta de Atrio visible en 00:22. | Unos 6 s desde el aviso, incluida la confirmación. |
+| Minimizar chat → lobby | Tras minimizar, la burbuja se ve en 00:24. El lobby aparece en 00:48. | Unos 24 s. |
+| Tocar Volcano Rising → tablero | La tarjeta se ve en 01:00, la pantalla de Ganamos en 01:02, el lanzador RubyPlay en 01:22 y el tablero en 01:30. | Cerca de 30 s. |
+| Volver del juego → lobby | En 01:36 vuelve el gateway. La burbuja ya se ve en 01:38 y el lobby reaparece en 02:06. | Cerca de 30 s para el lobby. |
+| Rush Fever 7s Deluxe | El toque ocurre entre 02:22 y 02:24. El lanzador aparece en 02:30 y «Empezar» en 02:34. Luego vuelve al gateway con la tarjeta bancaria. | Unos 10–12 s hasta «Empezar». Tablero pendiente. |
+
+**Producción.** En la franja del primer juego, `/rubiplay/open_session` respondió HTTP 200. El video confirma el tablero de Volcano Rising, con saldo 0, sin burbuja dentro del juego y con la burbuja de nuevo en Inicio. Al regresar de ambos juegos reapareció la pantalla de carga de Ganamos. El reporte de un intento anterior que volvió al lobby con la burbuja oculta queda abierto para correlacionación.
+
+**Comparación de recursos.** Los registros muestran `MISS` para `index-CbS1Zt70.js`, `mobile-BuguJo1m.js`, `SlotRedirect-RZWV8poR.js` y `mobile-khs1IIc-.css`. Al solicitar esos cuatro archivos sin sesión desde el origen de Ganamos NET, el origen devolvió HTML. En la segunda solicitud pública de los mismos nombres en Reganamos, Cloudflare devolvió `HIT` en los cuatro y las cabeceras llegaron en 29–78 ms. El archivo principal tiene 1.109.641 bytes sin comprimir en Reganamos. En una muestra de alta emulada en WebKit desde Windows, Denis dejó ver las credenciales a los 11,6 s y el CBU a los 11,3 s desde «Continuar». Chateamos registró 7,5 s y 19,6 s, respectivamente. Son altas nuevas individuales, separadas del reingreso filmado en iPhone, con la red sin limitar.
+
+**Ajustes locales.** En los cuatro gateways, un reproductor incrustado cuyo contenedor se volvió transparente deja de ocultar la burbuja en Inicio. La suite reproduce la ocultación con el reproductor visible y la recuperación al volver transparente el contenedor. En Ganamos NET, los archivos autenticados de `/assets/` empiezan a enviarse mientras llegan del proveedor y conservan `private, no-store`. Falta medir el resultado publicado en iPhone y volver a medir la proporción de archivos servidos desde caché en cada tramo.
+
+**Validación local.** La prueba nueva falló con el código anterior y pasó con la corrección. Pasaron nueve recorridos emulados de Facebook en los cuatro gateways, tres recorridos adicionales de Ganamos NET sin Facebook, 640 pruebas unitarias de Ganamos NET, el chequeo de tipos y la compilación de producción con dependencias instaladas en una copia limpia. En las pruebas de proxy se comprobó que la respuesta comienza antes de que el origen termine de enviar el archivo y que los encabezados privados se conservan. Commits de la burbuja: Ganamos NET `5d86df9`, Ganamos+ `222b083`, Ases del Norte `a892169` y Rey de Ases `cb50b91`. Envío progresivo de archivos de Ganamos NET: `d2248d1`.
+
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
 **Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.

@@ -397,7 +397,16 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
           });
           return route.fulfill(html(target.casinoHtml(embed)));
         }
-        if (p === provider.homePath) return route.fulfill(html('<!doctype html><title>Casino de prueba</title><a href="' + fixtureGame + '">Abrir slot de prueba</a>'));
+        if (p === provider.homePath) return route.fulfill(html(`<!doctype html><title>Casino de prueba</title>
+          <a href="${fixtureGame}">Abrir slot de prueba</a>
+          <button id="open-overlay">Abrir juego incrustado</button>
+          <div id="slot-overlay" style="display:none;position:fixed;inset:0;z-index:10">
+            <iframe title="Juego incrustado" allowfullscreen style="width:100%;height:100%;border:0"></iframe>
+          </div>
+          <script>
+            const slotOverlay = document.querySelector('#slot-overlay');
+            document.querySelector('#open-overlay').onclick = () => { slotOverlay.style.display = 'block'; };
+          </script>`));
         if (p === fixtureGame) {
           assert.equal(sessions.get(token)?.username, "cliente31");
           return route.fulfill(html(`<!doctype html><title>Slot de prueba</title>
@@ -712,6 +721,14 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
     const casino = page.frameLocator("#gateway-casino");
     await page.locator("#gateway-chat-backdrop").click({ position: { x: 5, y: 5 } });
     const bubble = page.locator("#gateway-chat-button");
+    await bubble.waitFor({ state: "visible" });
+    await casino.getByRole("button", { name: "Abrir juego incrustado" }).click();
+    await bubble.waitFor({ state: "hidden" });
+    // A failed launch may fade out its player without removing the iframe or changing the lobby URL.
+    await casino.locator("#slot-overlay").evaluate((overlay) => {
+      overlay.style.opacity = "0";
+      overlay.style.pointerEvents = "none";
+    });
     await bubble.waitFor({ state: "visible" });
     await casino.getByRole("link", { name: "Abrir slot de prueba" }).click();
     const game = promotesGame ? page : casino;
