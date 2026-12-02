@@ -40,6 +40,7 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 | GanaDog | 123Slots | Tablero completo y apuesta de $20 a $50. |
 | Gana Volcano | RubyPlay | Tablero completo y apuesta de $100 a $150. |
 | Clover Super Pot | Amusnet | Tablero completo y apuesta de $80 a $100. |
+| Gana 20 Golden Coins | Amusnet | Tablero completo y apuesta de $300 a $350. El icono de Inicio inició una navegación dentro del dominio del proveedor. Se volvió al lobby mediante la URL del gateway. |
 
 Se usó una cuenta de Denis de saldo $0. Se cambió la selección de apuesta sin hacer giros. 5 Lions Megaways se abrió desde el lobby. Los otros juegos se verificaron al abrir la ruta del juego desde la misma sesión. Queda repetir el toque en el catálogo y el regreso para cada caso. En la pasada de Volcano Rising SE, la página de la ruta acumuló 48,8 s hasta `DOMContentLoaded`. El recurso principal `/assets/index-CbS1Zt70.js` duró 45,4 s y el tablero quedó pendiente en esa pasada.
 
