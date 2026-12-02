@@ -16,6 +16,64 @@ const sdkPath = compatible ? "/gateway-compat/gateway-app-sdk.js" : "/gateway-ap
 const compiled = await build({ absWorkingDir: path.join(workspace, "landing-autologuin"), entryPoints: ["src/lib/gateway-entry-transition.ts"], bundle: true, write: false, platform: "node", format: "esm" });
 const { renderGatewayEntryTransition } = await import("data:text/javascript;base64," + Buffer.from(compiled.outputFiles[0].text).toString("base64"));
 const results = [];
+const homes = { rey_de_ases: "/casino/list/home", ases_del_norte: "/jugadores/home.php", ganamos_net: "/home", multi_skin: "/home" };
+const gamePaths = { rey_de_ases: "/casino/game/fixture", ases_del_norte: "/jugadores/jugar.php", ganamos_net: "/slots/mascot/fixture", multi_skin: "/games/play/100/fixture" };
+
+async function checkLobbyOnly(page, provider, waitVisibility) {
+  const home = homes[provider];
+  const game = gamePaths[provider];
+  const launcher = page.locator("#gateway-chat-button");
+  const shell = page.locator("#gateway-chat-shell");
+  await page.route("https://fixture.test/provider-fixture", route => route.fulfill({ contentType: "text/html", body: "<main>Fixture</main>" }));
+  await page.route("https://outside-game.test/**", route => route.fulfill({ contentType: "text/html", body: "<main>External game</main>" }));
+  await page.evaluate(path => history.pushState({}, "", path), game);
+  await waitVisibility(false);
+  assert.equal(await shell.isVisible(), false, "Direct casino games hide an open chat");
+  await page.keyboard.press("Escape");
+  assert.equal(await shell.getAttribute("data-open"), "true", "A game key must not minimize the lobby chat or schedule installation");
+  await page.evaluate(() => history.back());
+  await waitVisibility(true);
+  await page.evaluate(() => document.querySelector("#gateway-chat-backdrop").click());
+  await launcher.waitFor({ state: "visible" });
+
+  await page.evaluate(() => {
+    history.replaceState({}, "", "/entry");
+    const casino = document.createElement("iframe");
+    casino.id = "gateway-casino";
+    casino.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    document.body.prepend(casino);
+    casino.src = "/provider-fixture";
+  });
+  const casino = page.frameLocator("#gateway-casino");
+  await casino.locator("main").waitFor();
+  await casino.locator("main").evaluate((_, path) => history.replaceState({}, "", path), home);
+  await launcher.waitFor({ state: "visible" });
+  await casino.locator("main").evaluate((_, path) => history.pushState({}, "", path), game);
+  await launcher.waitFor({ state: "hidden" });
+  assert.equal(new URL(page.url()).pathname, "/entry", "Only the embedded provider changed route");
+  await casino.locator("main").evaluate(() => history.back());
+  await launcher.waitFor({ state: "visible" });
+  await casino.locator("main").evaluate(() => history.forward());
+  await launcher.waitFor({ state: "hidden" });
+  await casino.locator("main").evaluate((_, path) => history.replaceState({}, "", path), home);
+  await launcher.waitFor({ state: "visible" });
+  await casino.locator("main").evaluate(() => {
+    const player = document.createElement("iframe");
+    player.setAttribute("allowfullscreen", "");
+    player.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+    document.body.append(player);
+  });
+  await launcher.waitFor({ state: "hidden" });
+  await casino.locator("main").evaluate(() => document.querySelector("iframe").remove());
+  await launcher.waitFor({ state: "visible" });
+  await page.locator("#gateway-casino").evaluate(node => { node.src = "https://outside-game.test/fixture"; });
+  await casino.locator("main").waitFor();
+  await launcher.waitFor({ state: "hidden" });
+  await page.locator("#gateway-casino").evaluate(node => { node.src = "/provider-fixture"; });
+  await casino.getByText("Fixture", { exact: true }).waitFor();
+  await casino.locator("main").evaluate((_, path) => history.replaceState({}, "", path), home);
+  await launcher.waitFor({ state: "visible" });
+}
 
 for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]) {
   const browser = await browserType.launch({ headless: true });
@@ -117,6 +175,7 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
         await waitVisibility(false);
         await page.evaluate(() => { document.querySelector("#gateway-entry-transition").hidden = true; });
         await waitVisibility(true);
+        if (mode === "preload") await checkLobbyOnly(page, provider, waitVisibility);
         assert.deepEqual(errors, []);
         results.push({ engine, repo, mode, trustedReady: true, visibleBeforeWallet: true, lifecycleHidden: true, noBusinessRequests: true });
         await page.close();

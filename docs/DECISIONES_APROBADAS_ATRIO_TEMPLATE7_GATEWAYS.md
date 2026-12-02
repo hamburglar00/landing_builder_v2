@@ -1933,8 +1933,18 @@ En los cuatro gateways la guía usa la tarjeta, insignia, pasos y botones de ins
 
 El perfil del jugador abre dentro del marco ya visible del chat. En Atrio, NexoBet y sus gateways, el chat permanece detrás con desenfoque y el formulario queda enfocado.
 
-### Instalaci?n al minimizar y tarjeta de carga anticipada (02/12/2026)
+### Instalación al minimizar y tarjeta de carga anticipada (02/12/2026)
 
-Los cuatro gateways aplican la misma regla para entradas por landing y por gerencia. En m?vil, al minimizar el chat, la invitaci?n para instalar espera cuatro segundos con el lobby libre de avisos, incluida la confirmaci?n de mayor?a de edad. Si hay un aviso nativo abierto, el plazo se cuenta desde que cierra. Se conserva el intervalo de treinta minutos entre avisos autom?ticos. En escritorio y en la app instalada se omite esta invitaci?n.
+Los cuatro gateways aplican la misma regla para entradas por landing y por gerencia. En móvil, al minimizar el chat, la invitación para instalar espera cuatro segundos con el lobby libre de avisos, incluida la confirmación de mayoría de edad. Si hay un aviso abierto, el plazo se cuenta desde que cierra. Se conserva el intervalo de treinta minutos entre avisos automáticos. La invitación corresponde a la web móvil cuando la app aún puede instalarse.
 
-Atrio y NexoBet anticipan la validaci?n de la tarjeta reciente de PBAdmin Wallet de Full Carga para la conversaci?n abierta. Si coincide la cuenta y la revisi?n de la tarjeta, al tocar ?Cargar? se muestra de inmediato y el registro del toque contin?a en segundo plano. Si la tarjeta cambi?, la cach? venci? o no hay datos verificables, se resuelve por el flujo habitual. ?Copiar CBU? y ?Copiar alias? siguen verificando los datos vigentes al tocar. La v?a anticipada usa la revisi?n que devuelve API2 con la sincronizaci?n de PBAdmin Wallet.
+Atrio y NexoBet anticipan la validación de la tarjeta reciente de PBAdmin Wallet de Full Carga para la conversación abierta. Si coincide la cuenta y la revisión de la tarjeta, al tocar «Cargar» se muestra de inmediato y el registro del toque continúa en segundo plano. Si la tarjeta cambió, la caché venció o faltan datos verificables, se resuelve por el flujo habitual. «Copiar CBU» y «Copiar alias» verifican los datos vigentes al tocar. La vía anticipada usa la revisión que devuelve API2 con la sincronización de PBAdmin Wallet.
+
+### Chat en el lobby e instalación en Android (02/12/2026)
+
+En el acceso por landing y por gerencia, el chat y su burbuja se muestran en el inicio del casino. Al abrir un juego se ocultan y se cancela cualquier invitación automática pendiente. Al volver al inicio se recupera la misma conversación. La decisión usa la página visible del casino, incluso cuando la dirección exterior conserva `/entry`.
+
+La invitación propia para instalar en Android va centrada. Mientras Chrome muestra su confirmación nativa se oculta la guía del gateway. Si el jugador necesita los pasos manuales, la guía de Android indica el menú ⋮ y la opción de instalación o de agregar a la pantalla principal.
+
+En el pase a Safari, «Continuar» puede aprovechar un toque real todavía activo aunque el pase haya terminado de prepararse justo después. Si el navegador ya consumió ese gesto, la guía ofrece «Abrir en Safari» para que el jugador pueda autorizar la apertura con un nuevo toque.
+
+En Template 9, si la visita tiene asignada la apertura de Safari con un toque, el alta y el reingreso a la misma cuenta usan esa asignación. La guía manual sigue disponible cuando la apertura falla o el jugador cancela. La opción de mostrar datos bancarios junto a las credenciales se evalúa por separado y solo al crear la cuenta.

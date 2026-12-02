@@ -680,6 +680,7 @@ test("adaptadores usan contrato servidor-servidor y no exponen credenciales", as
     globalThis.fetch = async (input, init) => {
       assert.equal(String(input), "https://gateway.example.com/api/handoffs");
       assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-gateway-key");
+      assert.equal(new Headers(init?.headers).get("X-Gateway-Presentation-Safari"), "1");
       const body = JSON.parse(String(init?.body));
       assert.equal(body.username, "demo-user");
       assert.equal(body.password, "demo-pass");
@@ -688,7 +689,7 @@ test("adaptadores usan contrato servidor-servidor y no exponen credenciales", as
     const demoHandoff = await createProviderHandoff("rey_de_ases", advisor, demoDeviceId,
       resolvedPlayer("rey_de_ases", demoDeviceId),
       { username: "demo-user", password: "demo-pass", platform: "rey_de_ases", created: false },
-      null,
+      null, undefined, undefined, undefined, false, true, true,
     );
     assert.equal(demoHandoff.handoff_url, "https://gateway.example.com/start?t=demo");
     await assert.rejects(createProviderHandoff("rey_de_ases", advisor, deviceId,

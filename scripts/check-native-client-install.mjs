@@ -59,12 +59,9 @@ async function source(repo, file, origin) {
   );
   return published;
 }
-for (const [engine, launcher] of process.argv.includes("--quick")
-  ? [["chromium", chromium]]
-  : [
-      ["chromium", chromium],
-      ["webkit", webkit],
-    ]) {
+const engines = [["chromium", chromium], ["webkit", webkit]];
+const selectedEngine = process.argv.includes("--quick") ? "chromium" : process.argv.includes("--webkit") ? "webkit" : null;
+for (const [engine, launcher] of engines.filter(([name]) => !selectedEngine || name === selectedEngine)) {
   const browser = await launcher.launch();
   try {
     for (const { repo, origin } of targets) {
@@ -75,260 +72,123 @@ for (const [engine, launcher] of process.argv.includes("--quick")
         await source(repo, "public/atrio-push-delivery.js", origin);
         await source(repo, "public/gateway-sw.js", origin);
       }
-      const names = [
-        "closeNotice",
-        "createNotice",
-        "registerServiceWorker",
-        "showInstallNotice",
-        "refreshInstallNotice",
-        "initializeInstallAndPush",
-      ];
-      const functions = names
-        .map((name) => {
-          const match = client.match(
-            name === "registerServiceWorker"
-              ? /  function registerServiceWorker[^\r\n]+/
-              : new RegExp(
-                  `  (?:async )?function ${name}\\([^]*?\\n  }\\r?(?=\\n|$)`,
-                ),
-          );
-          if (!match && !(baseline && name === "refreshInstallNotice"))
-            throw Error(`Missing ${name}: ${repo}`);
-          return match?.[0] || "";
-        })
-        .join("\n");
-      await writeFile(path.join(output, "fixture-functions.js"), functions);
-      for (const mode of baseline
-        ? ["dismissed"]
-        : ["accepted", "dismissed", "error", "late", "ios", "replaced"]) {
+      const guide = await source(repo, "public/gateway-pwa-guide.js", origin);
+      const currentOrigin = "https://install.fixture.test";
+      const chatOrigin = "https://chat.fixture.test";
+      for (const mode of ["accepted", "dismissed", "error", "late", "ios", "replaced", "installed-first"]) {
+        const ios = mode === "ios";
         const context = await browser.newContext({
-          viewport: { width: 360, height: 740 },
-          userAgent:
-            mode === "ios"
-              ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1"
-              : "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36",
+          viewport: { width: 360, height: 740 }, reducedMotion: "reduce", serviceWorkers: "block",
+          userAgent: ios
+            ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/605.1"
+            : "Mozilla/5.0 (Linux; Android 13) Chrome/130.0 Mobile Safari/537.36",
         });
-        const page = await context.newPage(),
-          errors = [],
-          external = [];
-        page.on("pageerror", (error) => errors.push(error.message));
-        await context.route("**/*", (route) => {
-          const url = new URL(route.request().url());
-          if (url.origin !== "https://install.fixture.test") {
-            external.push(url.origin);
-            return route.abort();
-          }
-          return route.fulfill({
-            contentType: "text/html",
-            body: "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'></head><body></body></html>",
-          });
-        });
+        const page = await context.newPage();
+        const errors = [], unexpectedOrigins = [];
         try {
-          await page.goto("https://install.fixture.test");
-          await page.addStyleTag({ content: css });
-          await page.evaluate(
-            ({ mode }) => {
-              window.installMode = mode;
-              window.nativeCalls = 0;
-              window.gestureAtPrompt = false;
-              Object.defineProperty(navigator, "serviceWorker", {
-                configurable: true,
-                value: {
-                  register: () => Promise.resolve(null),
-                  ready: Promise.resolve(null),
-                },
-              });
-              window.emitInstall = () => {
-                const event = new Event("beforeinstallprompt", {
-                  cancelable: true,
-                });
-                event.prompt = () => {
-                  window.nativeCalls++;
-                  window.gestureAtPrompt =
-                    navigator.userActivation?.isActive === true;
-                  if (mode === "error") throw Error("synthetic prompt error");
-                  return Promise.resolve();
-                };
-                event.userChoice = new Promise((resolve) => {
-                  window.finishInstall = (outcome) => resolve({ outcome });
-                });
-                window.dispatchEvent(event);
-              };
-            },
-            { mode },
-          );
-          await page.addScriptTag({ content: sdk });
-          await page.addScriptTag({
-            content: `let notice = null, noticePriority = -1;
-            const app = window.GatewayApp, standalone = false, appFeaturesInitialized = true, appNoticeDeferredForChat = true;
-            const config = {displayName:'Fixture casino',appIcon:'/icon.svg'};
-            const storageGet=(storage,key)=>storage.getItem(key),storageSet=(storage,key,value)=>storage.setItem(key,value);
-            const invitationStorageKey=invitation=>'fixture:invite:'+invitation.id;
-            const platform=()=>window.installMode==='ios'?'ios':'android';
-            const reportReminderResult=()=>{},publishInstallOfferState=()=>{};
-            ${functions}
-            initializeInstallAndPush();
-            window.openInvitation=(id='install-one',body=app.installationInstructions(platform()))=>showInstallNotice(true,{id,action:'install_app',title:'INSTALAR',body});`,
+          page.setDefaultTimeout(8000);
+          page.on("pageerror", error => errors.push(error.message));
+          await context.route("**/*", route => {
+            const { origin: requestOrigin, pathname } = new URL(route.request().url());
+            if (requestOrigin !== currentOrigin && requestOrigin !== chatOrigin) {
+              unexpectedOrigins.push(requestOrigin);
+              return route.abort();
+            }
+            if (pathname === "/") return route.fulfill({ contentType: "text/html; charset=utf-8", body:
+              '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/gateway-client.css"><body><script src="/gateway-app-sdk.js"></script><script src="/gateway-client.js" data-chat-url="' + chatOrigin + '/embed" data-initial-chat-open="true"></script>' });
+            if (pathname === "/embed") return route.fulfill({ contentType: "text/html", body: '<body>Fixture</body>' });
+            if (pathname === "/gateway-app-sdk.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: sdk });
+            if (pathname === "/gateway-client.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: client });
+            if (pathname === "/gateway-pwa-guide.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: guide });
+            if (pathname === "/gateway-client.css") return route.fulfill({ contentType: "text/css", body: css });
+            return route.fulfill({ json: { ok: true, showHow: true } });
           });
-          assert.deepEqual(
-            errors,
-            [],
-            "fixture must initialize before testing installation",
-          );
-          if (mode !== "late") await page.evaluate(() => window.emitInstall());
-          await page.evaluate(() => window.openInvitation());
-          const dialog = page.getByRole("dialog"),
-            primary = dialog.locator(".gateway-primary");
-          await dialog.waitFor();
-          assert.equal(
-            await page.evaluate(() => window.nativeCalls),
-            0,
-            "arrival must never open a native prompt",
-          );
-          if (mode === "ios") {
-            assert.equal(await primary.innerText(), "Entendido");
-            assert.match(await dialog.innerText(), /Desde Safari/);
-            assert.equal(
-              await page.evaluate(() => window.GatewayApp.canInstall()),
-              false,
-            );
-            await primary.click();
-            assert.equal(await page.evaluate(() => window.nativeCalls), 0);
+          await context.addInitScript(() => {
+            window.promptCount = 0;
+            window.offerNative = fail => {
+              const event = new Event("beforeinstallprompt", { cancelable: true });
+              event.prompt = () => {
+                window.promptCount++;
+                window.hadGesture = navigator.userActivation?.isActive;
+                if (fail) throw Error("fixture: browser did not open");
+              };
+              event.userChoice = new Promise(resolve => { window.choose = outcome => resolve({ outcome }); });
+              window.dispatchEvent(event);
+            };
+            Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {
+              register: async () => null, ready: Promise.resolve(null), getRegistration: async () => null,
+            } });
+          });
+          await page.goto(currentOrigin);
+          await page.waitForFunction(() => Boolean(window.GatewayApp));
+          if (mode !== "late") await page.evaluate(fail => window.offerNative(fail), mode === "error");
+          await page.frameLocator("#gateway-chat-shell iframe").getByText("Fixture").waitFor({ state: "attached" });
+          const chat = page.frame({ url: chatOrigin + "/embed" });
+          assert.ok(chat);
+          const requestGuide = () => chat.evaluate(target => parent.postMessage({
+            source: "atrio-widget", type: "atrio.widget.request-install", fromMessage: true,
+          }, target), currentOrigin);
+          await requestGuide();
+          const dialog = page.locator("[data-pwa-guide=install]");
+          const sheet = dialog.locator(".ig-sheet");
+          await sheet.waitFor();
+          const box = await sheet.boundingBox();
+          assert.equal(await page.evaluate(() => window.promptCount), 0);
+          if (ios) {
+            assert.ok(box.y + box.height / 2 > 410, "Safari guide keeps its bottom position");
+            assert.match(await sheet.innerText(), /Compartir/);
+            await sheet.getByRole("button", { name: "Ver cómo" }).waitFor();
+            await sheet.getByRole("button", { name: "Ahora no" }).click();
           } else {
+            assert.ok(Math.abs(box.y + box.height / 2 - 370) <= 15, "Android guide is centered");
             if (mode === "late") {
-              assert.equal(await primary.innerText(), "Entendido");
-              assert.match(
-                await dialog.innerText(),
-                /Abrí la página en Chrome/,
-              );
-              await page.evaluate(() => window.emitInstall());
+              assert.match(await sheet.innerText(), /tres puntos.*barra de direcciones/s);
+              assert.match(await sheet.innerText(), /Agregar a la pantalla principal/);
+              assert.doesNotMatch(await sheet.innerText(), /Compartir/);
+              await page.evaluate(() => window.offerNative(false));
             }
-            if (!baseline) {
-              assert.equal(await primary.innerText(), "Instalar app");
-              const guide = dialog.locator("details");
-              assert.equal(await guide.getAttribute("open"), null);
-              await guide.locator("summary").click();
-              assert.match(
-                await guide.innerText(),
-                /Elegí Instalar App o Agregar a pantalla principal/,
-              );
-              assert.ok(
-                Number(
-                  await guide
-                    .locator("summary")
-                    .evaluate((n) => getComputedStyle(n).fontWeight),
-                ) >= 700,
-              );
-              if (mode === "accepted" && engine === "chromium")
-                await page.screenshot({
-                  path: path.join(
-                    output,
-                    `${publicCheck ? "public-" : ""}${repo}-ready.png`,
-                  ),
-                });
-            }
-            await primary.click();
-            assert.equal(await page.evaluate(() => window.nativeCalls), 1);
-            if (engine === "chromium")
-              assert.equal(
-                await page.evaluate(() => window.gestureAtPrompt),
-                true,
-              );
-            if (mode !== "error") {
-              if (!baseline) {
-                assert.equal(await primary.isDisabled(), true);
-                assert.match(
-                  await primary.innerText(),
-                  /Confirmá en tu navegador/,
-                );
-                await primary.evaluate((button) => button.click());
-                assert.equal(await page.evaluate(() => window.nativeCalls), 1);
-              }
-              if (mode === "replaced")
-                await page.evaluate(() =>
-                  window.openInvitation(
-                    "install-two",
-                    "Instructivo de la invitación nueva",
-                  ),
-                );
-              await page.evaluate(
-                (outcome) => window.finishInstall(outcome),
-                mode === "dismissed" ? "dismissed" : "accepted",
-              );
-            }
-            if (mode === "dismissed" || mode === "error") {
-              await page.waitForFunction(
-                () =>
-                  document.querySelector(".gateway-primary")?.textContent ===
-                  "Entendido",
-              );
-              assert.equal(
-                await dialog.locator("details").getAttribute("open"),
-                "",
-              );
-              assert.match(
-                await dialog.innerText(),
-                /Abrí la página en Chrome/,
-              );
-              assert.equal(
-                await page.evaluate(() =>
-                  localStorage.getItem("fixture:invite:install-one"),
-                ),
-                null,
-              );
-              await page.screenshot({
-                path: path.join(output, `${repo}-${engine}-${mode}.png`),
-              });
-            } else if (mode === "replaced") {
-              await page.waitForFunction(
-                () =>
-                  document.querySelector(".gateway-primary")?.disabled ===
-                  false,
-              );
-              assert.match(
-                await dialog.innerText(),
-                /Instructivo de la invitación nueva/,
-              );
-              assert.equal(
-                await page.evaluate(() =>
-                  localStorage.getItem("fixture:invite:install-two"),
-                ),
-                null,
-              );
+            await sheet.getByRole("button", { name: "Instalar", exact: true }).click();
+            assert.equal(await page.evaluate(() => window.promptCount), 1);
+            if (engine === "chromium") assert.equal(await page.evaluate(() => window.hadGesture), true);
+            if (mode === "error") {
+              await sheet.getByText("La instalación directa no está disponible.", { exact: false }).waitFor();
+              assert.match(await sheet.innerText(), /Agregar a la pantalla principal/);
             } else {
-              await dialog.waitFor({ state: "detached" });
-              assert.equal(
-                await page.evaluate(() =>
-                  localStorage.getItem("gateway:installed"),
-                ),
-                null,
-                "accepting is not installation confirmation",
-              );
-              await page.evaluate(() => {
-                window.dispatchEvent(new Event("appinstalled"));
-                window.emitInstall();
-              });
-              assert.equal(
-                await page.evaluate(() => window.GatewayApp.canInstall()),
-                false,
-              );
+              assert.equal(await sheet.isVisible(), false, "browser confirmation is the only visible dialog");
+              assert.equal(await dialog.locator(".ig-steps").count(), 0, "consuming the event cannot redraw the manual guide");
+              if (mode === "replaced") {
+                await requestGuide();
+                await page.waitForTimeout(30);
+                assert.equal(await sheet.isVisible(), false, "a second invitation cannot cover the native prompt");
+                assert.equal(await page.evaluate(() => window.promptCount), 1);
+              }
+              if (mode === "installed-first") await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+              const outcome = mode === "dismissed" ? "dismissed" : "accepted";
+              await page.evaluate(choice => window.choose(choice), outcome);
+              if (mode === "dismissed") {
+                await sheet.getByText("Podés instalarla más tarde", { exact: false }).waitFor();
+                assert.match(await sheet.innerText(), /Agregar a la pantalla principal/);
+              } else if (mode !== "installed-first") {
+                await sheet.getByText("Instalación solicitada").waitFor();
+                assert.equal(await dialog.locator(".ig-steps").count(), 0);
+                assert.equal(await page.evaluate(() => localStorage.getItem("gateway:installed")), null);
+                await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+              }
+              if (outcome === "accepted") {
+                await sheet.waitFor({ state: "detached" });
+                assert.equal(await page.evaluate(() => localStorage.getItem("gateway:installed")), "1");
+                assert.equal(await page.evaluate(() => window.GatewayApp.canInstall()), false);
+              }
             }
           }
-          assert.equal(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth > innerWidth,
-            ),
-            false,
-          );
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
           assert.deepEqual(errors, []);
-          assert.deepEqual(external, []);
-          results.push({
-            repo,
-            engine,
-            mode,
-            ...(publicCheck ? { origin } : {}),
-          });
-          console.log(`PASS native install ${repo} ${engine} ${mode}`);
+          assert.deepEqual(unexpectedOrigins, []);
+          results.push({ repo, engine, mode, ...(publicCheck ? { origin } : {}) });
+          console.log("PASS native install", repo, engine, mode);
+        } catch (cause) {
+          const sheet = await page.locator("[data-pwa-guide=install] .ig-sheet").allTextContents();
+          throw new Error(`${repo} ${engine} ${mode}: ${JSON.stringify({ sheet, errors, unexpectedOrigins })}`, { cause });
         } finally {
           await context.close();
         }

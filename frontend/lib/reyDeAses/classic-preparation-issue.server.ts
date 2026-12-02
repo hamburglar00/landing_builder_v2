@@ -1,6 +1,8 @@
 import { CLIENT_ID_COOKIE_NAME, isDeviceId } from "./clientIdentity.server";
 import { handleTemplate7Prepare, json, readJson, validJsonRequest, type PreparationEnvironment } from "./preparation-issue.server";
 
+export { assignedExperiment } from "../landing/entryExperiments";
+
 /** Preserve the classic browser identity when issuing the same opaque preparation
  * used by Builder. This endpoint creates no player, provider account or session.
  * The account endpoint still checks the saved landing/advisor/provider scope. */

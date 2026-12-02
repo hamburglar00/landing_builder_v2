@@ -487,12 +487,21 @@ test("early wallet requires a confirmed new T9 account, enabled branch and authe
     d.resolveAccount = async input => ({...await resolve(input),created});
     const resolvePlayer = d.resolvePlayer;
     d.resolvePlayer = async input => ({...await resolvePlayer(input), manager_connection_id: ownerId});
+    let safariHandoff = false;
+    const createHandoff = d.createHandoff;
+    d.createHandoff = async (...args) => {
+      safariHandoff = args[11] === true;
+      return createHandoff(...args);
+    };
     const issued = await handleTemplate7Prepare(makeRequest({...payload,experiment_cohort:cohort}), env, at);
     const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
     const result = await handleTemplate7PreparationAccount(makeRequest({token}),env,d,at+1);
     assert.equal(result.status,200);
     const body = await result.json();
     assert.equal(body.entry_experiment?.early_bank === true,eligible);
+    const expectsSafari = mask === 7 && cohort === "v1-7-6";
+    assert.equal(body.entry_experiment?.safari_tap === true, expectsSafari);
+    assert.equal(safariHandoff, expectsSafari);
     let reads = 0;
     const lookup = async (id: string) => {assert.equal(id,landingId);reads++;return wallet;};
     const claims = {continuation_token:body.continuation_token};

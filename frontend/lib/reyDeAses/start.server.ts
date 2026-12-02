@@ -48,7 +48,7 @@ export type StartDependencies = {
   resolvePlayer(input: PlayerResolveRequest): Promise<ResolvedPlayer>;
   resolveAccount(request: Api2ResolveAccountRequest): Promise<TargetAccount>;
   linkProviderAccount(advisor: AssignedAdvisor, player: ResolvedPlayer, account: TargetAccount): Promise<LinkedProviderAccount>;
-  createHandoff(provider: TargetProvider, advisor: AssignedAdvisor, deviceId: string, player: ResolvedPlayer, account: TargetAccount, skinCode: MultiSkinCode | null, promoCode?: string, entryFunnel?: EntryFunnelContext, entryWait?: GatewayEntryWait, newAccountCredentials?: boolean, returningAccount?: true | "direct"): Promise<HandoffResult>;
+  createHandoff(provider: TargetProvider, advisor: AssignedAdvisor, deviceId: string, player: ResolvedPlayer, account: TargetAccount, skinCode: MultiSkinCode | null, promoCode?: string, entryFunnel?: EntryFunnelContext, entryWait?: GatewayEntryWait, newAccountCredentials?: boolean, returningAccount?: true | "direct", safariTap?: boolean): Promise<HandoffResult>;
 };
 
 export type Template7PreparedStart = {
@@ -146,6 +146,7 @@ export async function finalizeTemplate7PreparedStart(
         prepared.entryWait,
         prepared.newAccountCredentials,
         prepared.returningAccount,
+        prepared.experiment?.safari_tap,
       ),
       ms => { timings.handoff = ms; }, prepared.diagnosticTrace,
     ),
@@ -293,7 +294,7 @@ async function handleTemplate7StartInner(
     const newAccountCredentials = creationScreen && account.created;
     const returningAccount = !account.created && (effectiveConfig.template === "template7" || effectiveConfig.template === "template9")
       ? creationScreen ? true : "direct" : undefined;
-    const experiment = account.created ? configuredExperiment : undefined;
+    const experiment = configuredExperiment && { ...configuredExperiment, early_bank: account.created && configuredExperiment.early_bank };
     const prepared: Template7PreparedStart = {
       ...(experiment ? { experiment, experimentLandingId: landing.id } : {}),
       ...(entryWait ? { entryWait } : {}),

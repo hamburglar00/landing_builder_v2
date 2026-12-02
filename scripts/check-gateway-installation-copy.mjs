@@ -13,14 +13,27 @@ for(const repo of ['landing-autologuin','ases-gateway','ganamos-gateway','multi-
  const source=await readFile(new URL(`../../${repo}/public/gateway-client.js`,import.meta.url),'utf8'),ast=ts.createSourceFile('client.js',source,ts.ScriptTarget.Latest,true);let fn;
  function visit(node){if(ts.isFunctionDeclaration(node)&&node.name?.text==='showInstallNotice')fn=node;ts.forEachChild(node,visit)}visit(ast);assert.ok(fn);
  for(const platform of ['ios','android','desktop']){
-  const body=window.GatewayApp.installationInstructions(platform);assert.equal(body,sqlCopy(platform));
-  // Copy contract only; native-client-install covers the actual DOM and actions.
-  const notices=[];const bindings={appFeaturesInitialized:true,standalone:false,app:{...window.GatewayApp,canInstall:()=>false},invitationStorageKey:invitation=>invitation.id,storageGet:()=>null,localStorage:{},platform:()=>platform,createNotice:value=>{notices.push(value);return false},notice:{dataset:{}}};
+  const body=window.GatewayApp.installationInstructions(platform);
+  if(platform==='desktop') {
+    assert.match(body,/Chrome o Edge/);
+    assert.match(body,/Instalar esta página como app/);
+  } else {
+    assert.equal(body,sqlCopy(platform));
+  }
+  // Explicit and automatic reminders use the same presentation; the browser suite tests that UI.
+  const calls=[];
+  const bindings={
+    appFeaturesInitialized:true,
+    installationConfirmed:()=>false,
+    showPwaGuide:(...args)=>calls.push(args),
+  };
   const code=ts.transpileModule(fn.getText(ast)+';return showInstallNotice',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
   const show=new Function(...Object.keys(bindings),code)(...Object.values(bindings));
-  await show(false);await show(true,{id:'invitation-fixture',title:'INSTALAR',body});
-  assert.equal(notices.length,2);for(const field of ['title','body','hint','primaryLabel'])assert.equal(notices[0][field],notices[1][field]);
-  assert.ok(!notices[0].body.includes('de forma rapida y segura'));count++;
+  const invitation={id:'invitation-fixture',title:'INSTALAR',body};
+  await show(false);
+  await show(true,invitation);
+  assert.deepEqual(calls,[['install',false,null],['install',true,invitation]]);
+  assert.ok(!body.includes('de forma rapida y segura'));count++;
  }
 }
-console.log(JSON.stringify({passed:count,providers:4,platforms:3,sameAsInvitation:true}));
+console.log(JSON.stringify({passed:count,providers:4,platforms:3,sameAsMobileInvitation:true}));

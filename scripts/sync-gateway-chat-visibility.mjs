@@ -14,15 +14,10 @@ for (const repo of ["landing-autologuin", "ases-gateway", "ganamos-gateway", "mu
     : /    let frameLoaded = false;[\s\S]*?(?=\n\n    \/\/ BEGIN shared chat motion)/;
   if (!previous.test(source)) throw new Error(`Missing chat visibility bridge: ${repo}`);
   let expected = source.replace(previous, () => block);
-  const ready = '      if (event.data.type === "atrio.widget.ready") {';
-  if (!expected.includes(ready + "\n        widgetReady = true;")) {
-    if (!expected.includes(ready)) throw new Error(`Missing widget ready handler: ${repo}`);
-    expected = expected.replace(ready, ready + "\n        widgetReady = true;");
-  }
-  const prepared = ready + "\n        widgetReady = true;";
-  if (!expected.includes(prepared + "\n        if (event.data.visibleEntry === true) pendingAction = null;")) {
-    expected = expected.replace(prepared, prepared + "\n        if (event.data.visibleEntry === true) pendingAction = null;");
-  }
+  const ready = /      if \(event\.data\.type === "atrio\.widget\.ready"\) \{\n(?:        (?:publishInstallOfferState\(\);|widgetReady = true;|if \(event\.data\.visibleEntry === true(?: && pendingAction === "wallet")?\) pendingAction = null;)\n)+/;
+  const handshake = canonical.match(ready)?.[0];
+  if (!handshake || !ready.test(expected)) throw new Error(`Missing widget ready handler: ${repo}`);
+  expected = expected.replace(ready, () => handshake);
   if (check) {
     if (source !== expected) throw new Error(`Chat visibility differs: ${repo}`);
   } else await writeFile(target, expected);
