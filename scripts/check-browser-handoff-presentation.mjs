@@ -58,16 +58,84 @@ async function checkContinue(page, path, android, control = false) {
   await page.waitForURL(url => url.pathname === "/entry");
   assert.match(page.url(), /\/entry\?gateway_chat=open/);
 }
+
+async function checkExternalContinuation(browser, page, browserTransferPage, android) {
+  await page.goto(origin + "/prepare?t=p1.fixture");
+  const next = page.locator("#continue");
+  await next.waitFor();
+  await page.waitForFunction(() => window.gatewayBrowserTransfer?.prepare());
+  await next.tap();
+  await page.waitForFunction(() => window.fixtureExternalRequests.length === 1);
+  const [request] = await page.evaluate(() => window.fixtureExternalRequests);
+  const url = android
+    ? decodeURIComponent(request.split("S.browser_fallback_url=")[1].split(";")[0])
+    : request.replace(/^x-safari-https:/, "https:");
+  assert.equal(url, browserPass);
+  if (!android) {
+    await page.evaluate(() => {
+      dispatchEvent(new Event("blur"));
+      dispatchEvent(new Event("focus"));
+      dispatchEvent(new Event("pagehide"));
+    });
+    assert.equal(await page.locator("dialog.gateway-browser-guide").count(), 0);
+  }
+  const external = await browser.newContext({
+    userAgent: android ? "Mozilla/5.0 (Linux; Android 14) Chrome/131 Mobile Safari/537.36"
+      : "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Version/18.1 Mobile Safari/605.1.15",
+  });
+  try {
+    assert.deepEqual(await external.cookies(), []);
+    let redeemed = false;
+    await external.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === "/browser-transfer") {
+        const response = browserTransferPage();
+        return route.fulfill({ headers: Object.fromEntries(response.headers), body: await response.text() });
+      }
+      if (url.pathname === "/api/session/browser-transfer") {
+        assert.equal(route.request().postDataJSON().ticket, browserPass.split("#")[1]);
+        assert.equal(redeemed, false);
+        redeemed = true;
+        await external.addCookies([{ name: "fixture-session", value: account.username, url: origin }]);
+        return route.fulfill({ json: { redirect: account.redirect_url } });
+      }
+      if (url.pathname === "/entry") {
+        assert.equal(redeemed, true);
+        assert.equal((await external.cookies(origin)).find(cookie => cookie.name === "fixture-session")?.value, account.username);
+        return route.fulfill({ contentType: "text/html", body: '<p id="account-confirmed">jugador318</p>' });
+      }
+      return route.fulfill({ status: 404 });
+    });
+    const outside = await external.newPage();
+    const errors = [];
+    outside.on("pageerror", error => errors.push(error.message));
+    outside.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+    await outside.goto(url);
+    try {
+      await outside.locator("#account-confirmed").waitFor({ timeout: 12000 });
+    } catch (error) {
+      throw new Error(JSON.stringify({ path: new URL(outside.url()).pathname, text: await outside.locator("body").innerText(), redeemed, errors }), { cause: error });
+    }
+    assert.equal(await outside.locator("#account-confirmed").innerText(), account.username);
+    assert.equal(new URL(outside.url()).searchParams.get("gateway_action"), "wallet");
+  } finally {
+    await external.close();
+  }
+}
 let checks = 0;
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
-    for (const [repo, code, background, accent, skin, preparationBackground] of brands) {
+    const selected = brands.filter(([, code]) => !process.argv[2] || code === process.argv[2]);
+    assert.ok(selected.length, "Unknown gateway provider");
+    for (const [repo, code, background, accent, skin, preparationBackground] of selected) {
       const root = product(repo);
-      const { gatewayAgencyPage, gatewayPreparationTheme, renderPreparationPage, skinPreparationTheme, skinPresentation } = await loadSource(root, [
+      const { gatewayAgencyPage, gatewayPreparationTheme, renderPreparationPage, skinPreparationTheme, skinPresentation, browserTransferPage } = await loadSource(root, [
         'export { gatewayAgencyPage } from "./src/lib/gateway-agency-page";',
         'export { gatewayPreparationTheme } from "./src/lib/gateway-entry-transition";',
         'export { renderPreparationPage } from "./src/lib/preparation-page";',
+        'export { browserTransferPage } from "./src/lib/browser-transfer-page";',
         ...(skin ? ['export { skinPreparationTheme, skinPresentation } from "./src/lib/skin-presentation";'] : []),
       ].join("\n"));
       const authPage = await gatewayAgencyPage(code, 318, undefined, skin, skin ? skinPresentation(skin) : undefined, true).text();
@@ -130,6 +198,7 @@ for (const engine of [chromium, webkit]) {
             await checkContinue(page, "/prepare?t=p1.fixture", android);
             await checkContinue(page, "/prepare?t=p1.fixture&returning", android);
             if (!android) await checkContinue(page, "/prepare?t=p1.fixture&control", false, true);
+            if (code === "ganamos_net") await checkExternalContinuation(browser, page, browserTransferPage, android);
             console.log(engine.name(), skin || code, "mobile Continue from agency, signup and reentry PASS");
           }
           if (android) {
@@ -216,4 +285,4 @@ for (const engine of [chromium, webkit]) {
     await browser.close();
   }
 }
-assert.equal(checks, 30);
+assert.equal(checks, brands.filter(([, code]) => !process.argv[2] || code === process.argv[2]).length * 6);

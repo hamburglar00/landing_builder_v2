@@ -67,7 +67,12 @@ export async function compileWidget(chat) {
     jsx: "automatic",
     write: false,
     outdir: "memory",
-    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
+    define: {
+      "process.env": "{}",
+      "process.env.NODE_ENV": '"production"',
+      "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://chat.fixture.invalid"',
+      "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": '"fixture-storage-key"',
+    },
   });
   const embedCssPath = path.join(chat, "src/app/embed/embed.css");
   const embedCss = (

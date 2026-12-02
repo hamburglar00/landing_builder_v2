@@ -2,7 +2,7 @@
 // confirmation, casino shell and chat widget. A real Builder template also
 // enters through the same signed account and cookie helpers used by /start.
 // Private services, landing handoff issuance and casino login use fixtures.
-// Run with node scripts/check-gateway-agency-journeys.mjs [provider_code].
+// Run with node scripts/check-gateway-agency-journeys.mjs [provider_code] [--facebook].
 // PRODUCT_WORKTREES_FILE can select the Ganamos+ Worker source.
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
@@ -14,7 +14,7 @@ import { compileWidget, fixtureChatPage, loadGateway, loadSource, targets } from
 
 const product = loadProductPaths();
 const require = createRequire(product("landing-builder", "frontend/package.json"));
-const { chromium } = require("playwright");
+const { chromium, webkit, devices } = require("playwright");
 const origin = "https://gateway.fixture.invalid",
   chat = "https://chat.fixture.invalid";
 const secret = "scope-fixture-".repeat(5);
@@ -91,15 +91,22 @@ async function serveNext(route, response, context, body) {
   return route.fulfill({ status: response.status, headers, body: body ?? await response.text() });
 }
 
-async function run(browser, target, template) {
+async function run(browser, target, template, mobile = devices["Pixel 7"]) {
   const { host, root, provider } = target;
   const { NextRequest, NextResponse } = createRequire(path.join(root, "package.json"))("next/server");
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const facebook = process.argv.includes("--facebook");
+  const iphone = browser.browserType().name() === "webkit";
+  const userAgent = mobile.userAgent + (facebook ? iphone ? " [FBAN/FBIOS;FBAV/550.0]" : " [FBAN/FB4A;FBAV/500.0]" : "");
+  const context = await browser.newContext({ ...mobile, userAgent, serviceWorkers: "block" });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const accountNumber = String(123450000 + target.platform).padStart(22, "0");
+  const promotesGame = target.code === "ganamos_net";
+  const fixtureGame = promotesGame ? "/slots/demo/fixture" : "/games/play/fixture";
+  let spins = 0;
   const cardCreatedAt = new Date().toISOString();
   const sentMessageByAgency = new Map();
+  const uploadedReceipts = new Map(), confirmedReceipts = [];
   function walletMessage(agency) {
     const wallet = {
       id: "pbadmin:" + agency, source: "pbadmin_global", revision: 1,
@@ -277,9 +284,15 @@ async function run(browser, target, template) {
         if (p.startsWith("/api/")) return route.fulfill({ json: { ok: true } });
       }
       if (url.origin === origin) {
+        const headers = new Headers(await request.allHeaders());
+        // WebKit does not expose the injected cookie header on every fulfilled request.
+        if (!headers.has("cookie")) {
+          const cookies = await context.cookies(url.href);
+          if (cookies.length) headers.set("cookie", cookies.map(cookie => cookie.name + "=" + cookie.value).join("; "));
+        }
         const req = new NextRequest(url, {
           method: request.method(),
-          headers: await request.allHeaders(),
+          headers,
           ...(request.method() === "POST" ? { body: request.postData() } : {}),
         });
         if (p === "/resume") {
@@ -290,7 +303,7 @@ async function run(browser, target, template) {
           return route.fulfill(html("<script>location.replace(" + JSON.stringify(back.href) + ")</script>"));
         }
         if (p === "/prepare")
-          return route.fulfill(html(host.renderPreparationPage("p1.cross", host.gatewayPreparationTheme(target.code))));
+          return route.fulfill(html(host.renderPreparationPage("p1.cross", host.gatewayPreparationTheme(target.code), "", { browserTransfer: facebook })));
         if (p === "/api/preparations/complete") {
           landingReturning = landingIssued;
           if (landingReturning) await returningPreparation.promise;
@@ -333,7 +346,12 @@ async function run(browser, target, template) {
             context,
           );
         }
-        if (/^\/(17|23|31|313)$/.test(p)) return await serveNext(route, await handlers.GET(req), context);
+        if (/^\/(17|23|31|313)$/.test(p)) {
+          // This part exercises saved agency accounts. The native 318 CTA is
+          // separately exercised with the Facebook UA in the handoff suite.
+          headers.set("user-agent", mobile.userAgent);
+          return await serveNext(route, await handlers.GET(new NextRequest(url, { headers })), context);
+        }
         if (/^\/api\/agency-entry\/(17|23|31)$/.test(p)) {
           const response = await handlers.POST(req);
           const body = await response.text();
@@ -347,6 +365,11 @@ async function run(browser, target, template) {
           return await serveNext(route, response, context, body);
         }
         const token = req.cookies.get(sessionCookie)?.value;
+        if (p === "/api/session/browser-transfer") {
+          const proof = host.confirmEntrySession(request.postDataJSON().entry_confirmation, token || "", [secret], origin);
+          assert.equal(proof?.username, "cliente31");
+          return route.fulfill({ json: { url: origin + "/browser-transfer#a." + "T".repeat(43), expiresAt: Date.now() + 30000 } });
+        }
         if (p === "/api/session/recover") {
           const body = request.postDataJSON();
           if (!body?.entry_confirmation) return route.fulfill({ json: { active: !!token } });
@@ -374,15 +397,37 @@ async function run(browser, target, template) {
           });
           return route.fulfill(html(target.casinoHtml(embed)));
         }
-        if (p === provider.homePath) return route.fulfill(html("<!doctype html><title>Casino de prueba</title>"));
-        if (["/gateway-client.js", "/gateway-client.css", "/gateway-app-sdk.js"].includes(p))
+        if (p === provider.homePath) return route.fulfill(html('<!doctype html><title>Casino de prueba</title><a href="' + fixtureGame + '">Abrir slot de prueba</a>'));
+        if (p === fixtureGame) {
+          assert.equal(sessions.get(token)?.username, "cliente31");
+          return route.fulfill(html('<!doctype html><title>Slot de prueba</title><button id="spin">Girar</button><output></output><a href="' + provider.homePath + '">Volver al inicio</a><script>document.querySelector("#spin").onclick=async function(){const response=await fetch("/fixture/spin",{method:"POST"});if(response.ok)document.querySelector("output").textContent="Giro confirmado"}</script>'));
+        }
+        if (p === "/fixture/spin") {
+          assert.equal(request.method(), "POST");
+          assert.equal(sessions.get(token)?.username, "cliente31");
+          spins++;
+          return route.fulfill({ json: { ok: true } });
+        }
+        if (/^\/(?:gateway-compat\/)?gateway-(?:client\.js|app-sdk\.js|client\.css|browser-transfer\.js|pwa-guide\.js)$/.test(p)) {
+          const asset = await readFile(path.join(root, "public", p), "utf8");
           return route.fulfill({
             contentType: p.endsWith(".css") ? "text/css" : "text/javascript",
-            body: await readFile(path.join(root, "public", p)),
+            body: p.endsWith("/gateway-browser-transfer.js") ? asset.replaceAll("location.assign(", "void(") : asset,
           });
+        }
         if (p.startsWith("/api/")) return route.fulfill({ json: { active: false, messages: [] } });
       }
       if (url.origin === chat) {
+        if (p.startsWith("/storage/v1/object/chat-attachments/")) {
+          assert.equal(request.method(), "POST");
+          const bytes = request.postDataBuffer();
+          assert.ok(bytes?.length);
+          const mime = request.headers()["content-type"];
+          assert.ok(["image/png", "application/pdf"].includes(mime));
+          uploadedReceipts.set(p.split("/").at(-1), { mime, size: bytes.length });
+          return route.fulfill({ json: { Key: p } });
+        }
+        if (p.startsWith("/storage/v1/object/public/chat-attachments/")) return route.fulfill({ status: 204 });
         if (p.startsWith("/embed/")) {
           const [version, data, signature] = url.searchParams.get("token").split(".");
           assert.equal(
@@ -464,6 +509,20 @@ async function run(browser, target, template) {
             sentMessageByAgency.set(agency, message);
             return route.fulfill({ json: { message } });
           }
+          if (body.action === "attachment") {
+            assert.equal(agency, 31);
+            const stored = uploadedReceipts.get(new URL(body.url).pathname.split("/").at(-1));
+            assert.deepEqual(stored, { mime: body.mime, size: body.size });
+            assert.equal(body.fromReceiptButton, true);
+            assert.ok(!confirmedReceipts.some(receipt => receipt.uploadId === body.uploadId));
+            const id = messageIdForSend(100 + confirmedReceipts.length);
+            confirmedReceipts.push({ id, uploadId: body.uploadId });
+            return route.fulfill({ json: { message: {
+              id, sender: "cliente", type: body.attachmentType, content: body.url,
+              created_at: cardCreatedAt, read_at: null,
+              metadata: { file_name: body.name, mime_type: body.mime, size: body.size },
+            } } });
+          }
           if (body.action === "sync_messages") {
             const latest = sentMessageByAgency.get(agency);
             return route.fulfill({ json: fixtureChatPage(latest ? [card, latest] : [card], body.known) });
@@ -484,10 +543,12 @@ async function run(browser, target, template) {
     const frame = page.frameLocator("#gateway-chat-shell iframe"),
       composer = frame.getByPlaceholder("Escribi un mensaje...");
     const clipboard = await composer.evaluate(() => ({
-      write: document.featurePolicy.allowsFeature("clipboard-write"),
-      read: document.featurePolicy.allowsFeature("clipboard-read"),
+      write: document.featurePolicy?.allowsFeature("clipboard-write"),
+      read: document.featurePolicy?.allowsFeature("clipboard-read"),
     }));
-    assert.deepEqual(clipboard, { write: true, read: false }, "Atrio can copy the CBU in the embedded chat");
+    if (clipboard.write !== undefined) {
+      assert.deepEqual(clipboard, { write: true, read: false }, "Atrio can copy the CBU in the embedded chat");
+    }
     const messageId = messageIdForSend(sent.length + 1);
     await composer.fill("Hola cliente" + agency);
     await composer.press("Enter");
@@ -505,21 +566,27 @@ async function run(browser, target, template) {
       await profile.waitFor({ state: "detached" });
       // Headless shell cannot display a permission prompt. This grant does
       // not override the cross-origin iframe's Permissions Policy.
-      await context.grantPermissions(["clipboard-write"]);
+      if (browser.browserType().name() === "chromium") await context.grantPermissions(["clipboard-write"]);
       await frame.getByRole("button", { name: "Copiar CBU", exact: true }).click();
       await frame.getByRole("button", { name: "CBU copiado", exact: true }).waitFor();
       // Headless shell uses its own in-memory clipboard. Paste into a separate
       // document using a user gesture; the chat never needs clipboard-read.
-      const transfer = await context.newPage();
-      try {
-        await transfer.setContent('<label>CBU para la transferencia<input></label>');
-        const destination = transfer.getByLabel("CBU para la transferencia");
-        await destination.press("ControlOrMeta+v");
-        assert.equal(await destination.inputValue(), accountNumber);
-      } finally {
-        await transfer.close();
+      if (browser.browserType().name() === "chromium") {
+        const transfer = await context.newPage();
+        try {
+          await transfer.setContent('<label>CBU para la transferencia<input></label>');
+          const destination = transfer.getByLabel("CBU para la transferencia");
+          await destination.press("ControlOrMeta+v");
+          assert.equal(await destination.inputValue(), accountNumber);
+        } finally {
+          await transfer.close();
+        }
       }
     }
+  }
+  async function continueLanding() {
+    await page.locator("#continue").click();
+    if (facebook) await page.locator("dialog.gateway-browser-guide").getByRole("button", { name: "Continuar acá", exact: true }).click();
   }
   try {
     for (const agency of [17, 23]) {
@@ -606,8 +673,48 @@ async function run(browser, target, template) {
     await page.locator("#continue").waitFor();
     assert.equal(await page.locator("#username").innerText(), "cliente31");
     assert.equal(await page.locator("#password").innerText(), "clave31");
-    await page.locator("#continue").click();
+    await continueLanding();
     await send(31);
+    const receiptFrame = page.frameLocator("#gateway-chat-shell iframe");
+    const receiptInput = receiptFrame.getByLabel("Elegir comprobante de transferencia");
+    const receipts = [
+      { name: "comprobante.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKXcAAAAASUVORK5CYII=", "base64") },
+      { name: "comprobante.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n") },
+    ];
+    for (const receipt of receipts) {
+      const confirmed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/gateway/chat" &&
+        response.request().method() === "POST" && response.request().postDataJSON()?.action === "attachment");
+      await receiptInput.setInputFiles(receipt);
+      const response = await confirmed;
+      assert.equal(response.status(), 200);
+      const { message } = await response.json();
+      await receiptFrame.locator('[data-chat-message-id="' + message.id + '"]').waitFor();
+    }
+    assert.equal(uploadedReceipts.size, 2);
+    assert.equal(confirmedReceipts.length, 2);
+    const casino = page.frameLocator("#gateway-casino");
+    await page.locator("#gateway-chat-backdrop").click({ position: { x: 5, y: 5 } });
+    const bubble = page.locator("#gateway-chat-button");
+    await bubble.waitFor({ state: "visible" });
+    await casino.getByRole("link", { name: "Abrir slot de prueba" }).click();
+    const game = promotesGame ? page : casino;
+    await game.getByRole("button", { name: "Girar" }).waitFor();
+    if (promotesGame) assert.equal(new URL(page.url()).pathname, fixtureGame);
+    await bubble.waitFor({ state: "hidden" });
+    assert.equal(await page.locator("#gateway-chat-shell").isVisible(), false);
+    await game.getByRole("button", { name: "Girar" }).click();
+    await game.getByText("Giro confirmado").waitFor();
+    assert.equal(spins, 1);
+    if (promotesGame) {
+      const beforeBack = chats.length;
+      await page.goBack();
+      await page.frameLocator("#gateway-chat-shell iframe").getByPlaceholder("Escribi un mensaje...").waitFor();
+      const restored = chats.splice(beforeBack);
+      assert.ok(restored.every(username => username === "cliente31"));
+    } else {
+      await casino.getByRole("link", { name: "Volver al inicio" }).click();
+      await bubble.waitFor({ state: "visible" });
+    }
     for (const agency of [31, 17]) {
       await page.goto(origin + "/" + agency);
       await page.locator("#agency-continue").waitFor();
@@ -648,7 +755,7 @@ async function run(browser, target, template) {
     returningPreparation.resolve();
     await page.locator("#continue").waitFor();
     assert.equal(await page.locator("#account-title").innerText(), "¡Hola de nuevo, cliente31!");
-    await page.locator("#continue").click();
+    await continueLanding();
     await send(31);
     assert.deepEqual(chats.slice(-4), ["cliente31", "cliente31", "cliente17", "cliente31"]);
     assert.deepEqual(sent, chats);
@@ -676,8 +783,8 @@ async function run(browser, target, template) {
     assert.equal(calls.filter((x) => x.action === "register").length, 2);
     assert.deepEqual(errors, []);
     console.log(
-      target.code + " " + template +
-        " PASS: three creations, eight exact chats and messages, CBU copied and pasted, early/late CTA, retry, agency and template both ways",
+      browser.browserType().name() + " " + target.code + " " + template +
+        " PASS: same account and chat, CBU, PNG and PDF, playable fixture slot, early/late CTA, retry",
     );
   } catch (error) {
     console.error(error.message, JSON.stringify({ url: page.url(), traces: traces.slice(-50), errors }));
@@ -696,15 +803,18 @@ async function run(browser, target, template) {
   }
 }
 
-const browser = await chromium.launch({ headless: true });
-try {
-  const selected = targets.filter((target) => !process.argv[2] || target.code === process.argv[2]);
-  assert.ok(selected.length, "Unknown gateway provider");
-  for (const spec of selected) {
-    const gateway = await loadGateway(spec);
-    await run(browser, gateway, "template9");
-    if (spec.code === "ganamos_net") await run(browser, gateway, "template7");
+for (const [engine, mobile] of [[chromium, devices["Pixel 7"]], [webkit, devices["iPhone 13"]]]) {
+  const browser = await engine.launch({ headless: true });
+  try {
+    const selection = process.argv.slice(2).find(arg => !arg.startsWith("-"));
+    const selected = targets.filter(target => !selection || target.code === selection);
+    assert.ok(selected.length, "Unknown gateway provider");
+    for (const spec of selected) {
+      const gateway = await loadGateway(spec);
+      await run(browser, gateway, "template9", mobile);
+      if (spec.code === "ganamos_net" && engine === chromium) await run(browser, gateway, "template7", mobile);
+    }
+  } finally {
+    await browser.close();
   }
-} finally {
-  await browser.close();
 }
