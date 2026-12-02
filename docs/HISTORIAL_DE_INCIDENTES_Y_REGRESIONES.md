@@ -85,12 +85,12 @@ También se comprobaron tablero completo y controles en Gates of Olympus (`26`, 
 
 | Casino | Android físico | iPhone físico | Estado del juego de extremo a extremo |
 | --- | --- | --- | --- |
-| Ganamos NET | 5 Lions Megaways abrió y respondió al control de apuesta con `50f6fbc` publicado. | Pendiente retest de Denis en Safari con `50f6fbc`. | Parcial. |
+| Ganamos NET | Ocho tableros comprobados en cuatro proveedores. Retest completo de Volcano Rising SE desde el catálogo. | Pendiente retest de Denis en Safari con `50f6fbc`. | Validación parcial. |
 | Ganamos+ | Gates of Olympus y Cosmic Cash probados en la versión publicada de `/318`. | Pendiente con el Worker publicado. | Aprobado en los casos Android registrados. |
-| Rey de Ases | Pendiente de comprobar el lanzamiento real y el regreso al chat con la versión publicada. | Pendiente. | Validación actual con juego simulado. En octubre se validó técnicamente una URL real de Pragmatic. [Registro histórico](../../landing-autologuin/ESTADO_E2E_REY_DE_ASES.md). |
-| Ases del Norte | Pendiente de comprobar el lanzamiento real y el regreso al chat con la versión publicada. | Pendiente. | Validación automatizada con juego simulado. |
+| Rey de Ases | Alta, chat, copia del CBU, dos tableros de Pragmatic y regreso a Inicio comprobados en Chrome. | Pendiente. | Validación parcial. [Registro histórico](../../landing-autologuin/ESTADO_E2E_REY_DE_ASES.md). |
+| Ases del Norte | Alta, chat, copia del CBU, tableros de Amigo Gaming y Pragmatic, y regreso a Inicio comprobados en Chrome. | Pendiente. | Validación parcial. |
 
-Las rutas públicas de prueba [Rey de Ases `/272`](https://www.reydeases.fun/272) y [Ases del Norte `/l/asesdelnorte`](https://mkt.panelbotadmin.com/l/asesdelnorte) devolvieron el formulario esperado. El Android conectado carecía de sesiones para estos dos casinos y el control por USB rechazó la orden para abrir el enlace. Queda pendiente la prueba autenticada en dispositivo.
+La primera revisión de [Rey de Ases `/272`](https://www.reydeases.fun/272) y [Ases del Norte `/l/asesdelnorte`](https://mkt.panelbotadmin.com/l/asesdelnorte) había comprobado solo los formularios públicos. La pasada autenticada del Android se registra más abajo.
 
 El 02/12/2026, `node scripts/check-gateway-agency-journeys.mjs --facebook` aprobó los nueve recorridos configurados. T9 en los cuatro casinos con Chromium y WebKit, y T7 de Ganamos NET con Chromium. La suite ejercita la misma cuenta y el mismo chat, CBU, adjuntos PNG y PDF, el lanzamiento y giro en un slot simulado, y el regreso al lobby. Los resultados de Chromium y WebKit corresponden a perfiles de navegador emulados con el flujo de Facebook simulado.
 
@@ -99,6 +99,45 @@ Después de ampliar el criterio, los nueve recorridos volvieron a pasar. La suit
 Para aprobar el circuito completo de cada casino, comprobar en ambos teléfonos el alta o reingreso, el pase de Facebook, el mismo chat con CBU, el tablero del juego completamente visible sin burbuja y el regreso a Inicio con la burbuja. Registrar el caso dentro de Facebook y en el navegador externo. Comprobar que un control del juego responda, como cambiar el importe de la apuesta. El giro se prueba en modo demo o con saldo sin valor real.
 
 Para cerrar la cobertura de juegos, inventariar los proveedores y rutas de lanzamiento del catálogo activo de cada casino. Probar dos o tres títulos por proveedor en Android e iPhone físicos e incluir las rutas distintas. Si hay menos de dos títulos para un proveedor, probar los que estén disponibles y anotar la cantidad. Registrar juego, proveedor, navegador, saldo previo, si llegó al lanzador, si apareció el juego, si la burbuja quedó oculta y qué ocurrió al volver a Inicio. Registrar por separado slots, casino en vivo y deportes cuando el catálogo los ofrezca. Revisar con saldo positivo los casos en que el proveedor rechaza la apertura con saldo cero.
+
+### Ampliación en Android físico, 02/12/2026
+
+Entorno de la pasada: Android 13, Chrome 158.0.8127.107 y gateways publicados. Se usaron cuentas de prueba. Se registran por separado las pasadas de Chrome y las pruebas nativas dentro de Facebook.
+
+| Entrada | Resultado de alta, chat y transferencia |
+| --- | --- |
+| Rey de Ases `/272` | Envío del nombre con Enter. Credenciales visibles en 6,46 s. Desde «Acceder a mi cuenta» hasta `/entry` en 6,97 s. Chat y tarjeta visibles. «Copiar CBU» mostró «CBU copiado». |
+| Ases del Norte `/l/asesdelnorte` | El CTA vacío enfocó el nombre. Enter envió el formulario y la landing llegó a `/entry`. El chat quedó utilizable y «Copiar CBU» mostró «CBU copiado». Esta pasada no produjo tiempos de credenciales ni de navegación fiables. |
+
+El inicio de Ases del Norte expuso 45 accesos de catálogo que incluyen proveedores, categorías y deportes. El inicio de Ganamos NET expuso 21 grupos de rutas de slots, incluido un grupo sin nombre de proveedor. Estos conteos describen las pantallas investigadas. La unidad de aprobación sigue siendo cada título con tablero, respuesta a un control y regreso al chat.
+
+| Casino | Juego y proveedor | Observación de tablero y controles |
+| --- | --- | --- |
+| Ases del Norte | Lucky Mariachi · Amigo Gaming | El proveedor abrió una pestaña. Desde el tablero, la configuración de la apuesta respondió al pasar de $40 a $60. |
+| Ases del Norte | 3 Muertos · Amigo Gaming | El proveedor abrió una pestaña. Desde el tablero, el control cambió el importe de $30 a $45. |
+| Ases del Norte | 5 Lions Megaways · Pragmatic Play | El lanzador apareció a los 2,89 s del toque en el título. En el tablero, el control cambió el importe de $200 a $210. |
+| Ases del Norte | Joker's Jewels · Pragmatic Play | Tras cerrar el aviso de la promoción del juego, el tablero respondió al cambiar el importe de $120 a $150. |
+| Rey de Ases | 5 Lions Megaways · Pragmatic Play | Desde el catálogo se observó el lanzador dentro de 7,0 s. Se abrió el tablero y se vio la apuesta seleccionada en $300 después de tocar `+`. Atrás volvió al catálogo. |
+| Rey de Ases | Gold Party · Pragmatic Play | Tablero completo. El control `+` cambió el importe de $250 a $375. Atrás devolvió al catálogo. |
+| Rey de Ases | Brilliant Gems · RubyPlay | El juego llegó a su introducción. En la pasada, «Start» no avanzó al tablero mediante los toques de Playwright. Queda repetir este caso con el toque físico y sin cambiar de sesión. |
+| Ganamos NET | Volcano Rising SE · RubyPlay | El retest abrió desde el catálogo. El lanzador se observó a los 16,62 s. El tablero respondió al cambiar el importe de $100 a $150. Atrás volvió al Inicio, donde reapareció el chat. |
+
+Se usó saldo $0 en estos títulos. La burbuja quedó fuera de la pantalla de juego. En Rey de Ases, Atrás devuelve al catálogo y el enlace Inicio recupera el chat. En Ases del Norte, cerrar la pestaña del juego devuelve al catálogo del proveedor. El enlace Inicio devuelve al lobby principal, donde se reabrió el chat original.
+
+**Adjuntos de prueba.** En los chats de prueba de Ases del Norte y Rey de Ases, el Android recibió un PNG y un PDF sin datos bancarios. Se observó HTTP 200 del envío y cada adjunto apareció en la conversación. La selección se inyectó mediante Playwright en Chrome del dispositivo. Queda comprobar el selector nativo de la galería en ambos casinos, junto con las pruebas dentro de Facebook, instalación y recepción de notificaciones.
+
+**Comprobación de entrada en Ganamos NET.** Se abrió un título de cada uno de los 18 grupos restantes, incluido el caso pendiente de RubyPlay. Ocho llegaron al lanzador y diez volvieron al catálogo al abrir su ruta desde la sesión iniciada. Se repitieron los casos en que la primera pasada confundió un marco de telemetría con el lanzador. Queda repetir los retornos desde la tarjeta visible del catálogo y verificar los tableros y los controles en los casos que llegaron al lanzador.
+
+| Resultado de navegación | Títulos |
+| --- | --- |
+| Lanzador observado | Volcano Rising SE, MummyLand Treasures, Ganamos Thunder King, Ganamos Swipes: Match3, Ganamos Burning Coins 100, Ganamos Olympian Legends, Balloon, Ganamos Pink Joker: Hold And Win. |
+| Volvió al catálogo | 3 Muertos, Lucky Penny 3 Pots: Super Wheel, Ganamos BonBon, Ganamos Joker Millonario, Ganamos Buffalo Song, Vamos, Ganamos!, Kong Crush X2500, Pickaxe Drop, 40 Charming Joker High RTP, Aztec Magic Megaways. |
+
+**Comprobación de entrada en Ases del Norte.** Las 45 rutas de catálogo respondieron HTTP 200 en la primera pasada. Entre ambas pasadas se observaron 38 llegadas a un proveedor. En MaxWiin venció la espera del retest. En Ainsworth, Playtech, OneTouch, BetSoft Gaming, FastGames y OrtizGaming no se observó el destino del proveedor durante la ventana de prueba. Estas incidencias corresponden a la ruta abierta desde una sesión autenticada. Falta reproducirlas tocando la tarjeta en el casino y comprobar dos juegos con controles por cada proveedor restante.
+
+**Comprobación de entrada en Ganamos+.** Con la cuenta de prueba de saldo $1, se abrieron dos títulos por cada uno de los 29 grupos del catálogo de slots. De 58 entradas, 54 llegaron a un lanzador o marco del proveedor. En Phoenix Star Super Pot, Jump!, Hot Spin y Fortune Clover 40 no se vio el destino dentro de la ventana de observación. Al abrir Phoenix Star Super Pot desde su tarjeta, el gateway mostró «No pudimos abrir el juego». «Reintentar» reprodujo HTTP 400 con `status: false` en `/api/games/single/2017`. «Volver al Inicio» devolvió al lobby y recuperó la burbuja de Atrio. El tablero y los controles solo se consideran aprobados para los títulos verificados en la ficha de Ganamos+.
+
+**Comprobación de entrada en Rey de Ases.** Se observaron destinos de Pragmatic Play, RubyPlay, KA Gaming, Boongo y Popok Gaming en la pasada del catálogo. En 3Oaks y AI Generated solo se detectó telemetría externa durante la comprobación programada. El filtro de NetEnt no se pudo volver a localizar al regresar al catálogo. Queda completar la comprobación de los demás filtros y probar los tableros y controles fuera de los casos de Pragmatic registrados.
 
 ## Diagnóstico de rechazos de los cuatro gateways
 
