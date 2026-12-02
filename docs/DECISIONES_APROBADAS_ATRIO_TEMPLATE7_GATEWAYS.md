@@ -1,5 +1,7 @@
 # Decisiones aprobadas de Atrio Template 7 y gateways
 
+Para registrar la aprobación, las pruebas, las capturas y la versión de cada etapa, seguir el [procedimiento de cierre](CIERRE_DE_ETAPAS.md).
+
 ## 20/11 — Ingreso al gateway, tracking de asesores y saldo en supervisión
 
 Builder muestra «Ingresó al gateway» en ámbar cuando Atrio conserva el saludo automático del jugador asociado al CTA de esa landing. El primer mensaje humano y la carga mantienen sus propias etapas. La métrica usa los clics del período y admite ingresos posteriores. El ingreso es una medición interna.
