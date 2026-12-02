@@ -10,6 +10,10 @@
   --color-bg-3: #151d28;
   --color-bg-raised: #19222e;
   --color-bg-hover: #1d2734;
+  --color-field: #080d15;
+  --color-field-hover: #111b28;
+  --color-button-surface: #1b2634;
+  --color-button-surface-hover: #253345;
 
   --color-border-subtle: rgba(255, 255, 255, 0.055);
   --color-border: rgba(148, 163, 184, 0.14);
@@ -270,29 +274,53 @@ a {
   line-height: 1.6;
 }
 
-.panel-shell :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
-  border-color: var(--color-border);
-  background-color: rgba(16, 22, 31, 0.88);
+:where(.panel-shell, .app-modal-portal) :is(
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"]),
+  select, textarea, button[aria-haspopup="listbox"]
+) {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-field);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.018);
   transition:
     border-color 150ms ease,
     background-color 150ms ease,
     box-shadow 150ms ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--color-ring-neutral);
+    background-color: var(--color-field-hover);
+  }
+
+  &:is(:focus, [aria-expanded="true"]) {
+    border-color: rgba(142, 224, 78, 0.55);
+    box-shadow: 0 0 0 3px rgba(142, 224, 78, 0.09);
+    outline: none;
+  }
+
+  &:disabled {
+    color: var(--color-text-disabled);
+  }
 }
 
-.panel-shell :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):hover:not(:disabled) {
+.panel-shell label:has(> input[name="landing-template"]),
+.ui-choice-surface {
   border-color: var(--color-border-strong);
-  background-color: rgba(21, 29, 40, 0.92);
+  background-color: var(--color-field);
 }
 
-.panel-shell :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):focus {
-  border-color: rgba(142, 224, 78, 0.55);
-  box-shadow: 0 0 0 3px rgba(142, 224, 78, 0.09);
-  outline: none;
+.panel-shell label:has(> input[name="landing-template"]):hover,
+.ui-choice-surface:has(> button:not(:disabled)):hover {
+  background-color: var(--color-field-hover);
 }
 
-.panel-shell :is(input, select, textarea):disabled {
-  opacity: 0.62;
+.panel-shell label:has(> input[name="landing-template"]:checked),
+.ui-choice-surface[data-selected="true"] {
+  border-color: var(--color-primary-soft-border);
+  background-color: color-mix(in srgb, var(--color-primary) 11%, var(--color-field));
+}
+
+.panel-shell input[name="landing-template"] {
+  accent-color: var(--color-primary);
 }
 
 .panel-shell button {
@@ -470,15 +498,17 @@ a {
     0 10px 30px rgba(142, 224, 78, 0.16);
 }
 
-.ui-button-secondary {
-  border-color: var(--color-border);
-  background: rgba(255, 255, 255, 0.025);
+.ui-button-secondary,
+.ui-control-action {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-button-surface);
   color: var(--color-text);
 }
 
-.ui-button-secondary:hover:not(:disabled) {
-  border-color: var(--color-border-strong);
-  background: rgba(255, 255, 255, 0.055);
+.ui-button-secondary:hover:not(:disabled),
+.ui-control-action:hover:not(:disabled) {
+  border-color: var(--color-ring-neutral);
+  background-color: var(--color-button-surface-hover);
   color: var(--color-text-strong);
 }
 

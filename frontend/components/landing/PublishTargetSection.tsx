@@ -200,11 +200,8 @@ export function PublishTargetSection({
           return (
             <div
               key={target.value}
-              className={`relative min-w-0 rounded-xl border transition ${
-                active
-                  ? "border-emerald-500/70 bg-emerald-500/10"
-                  : "border-zinc-800 bg-zinc-950/30"
-              }`}
+              data-selected={active}
+              className="ui-choice-surface relative min-w-0 rounded-xl border transition"
             >
               <button
                 type="button"
@@ -215,9 +212,7 @@ export function PublishTargetSection({
                 disabled={unavailable}
                 aria-pressed={active}
                 aria-label={`Usar motor ${target.title}`}
-                className={`absolute inset-0 rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
-                  active ? "" : "hover:bg-zinc-900/70"
-                }`}
+                className="absolute inset-0 rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
               />
 
               <div className="pointer-events-none relative px-3 py-3">
@@ -268,7 +263,7 @@ export function PublishTargetSection({
         <button
           type="button"
           onClick={handleCopyCurrentUrl}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+          className="ui-control-action inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition"
           title="Copiar URL actual"
           aria-label="Copiar URL actual"
         >

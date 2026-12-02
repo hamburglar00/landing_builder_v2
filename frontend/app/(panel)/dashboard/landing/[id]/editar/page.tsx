@@ -566,7 +566,7 @@ export default function DashboardLandingEditarPage() {
             <button
               type="button"
               onClick={handleDownloadExternalGuide}
-              className="mt-4 inline-flex items-center rounded-lg border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+              className="ui-button ui-button-secondary mt-4"
             >
               Descargar indicaciones
             </button>
@@ -729,7 +729,7 @@ export default function DashboardLandingEditarPage() {
                     setPostUrlCopied(true);
                     window.setTimeout(() => setPostUrlCopied(false), 1200);
                   }}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-300 transition hover:bg-zinc-800 hover:text-zinc-100"
+                  className="ui-control-action inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition"
                   title="Copiar URL Post"
                   aria-label="Copiar URL Post"
                 >
