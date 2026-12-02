@@ -27,10 +27,13 @@ let scenarios=0;
 for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser=>{
  for(const fixture of fixtures){
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
-  let release,blocked=new Promise(resolve=>release=resolve),casinoRequested=false,casinoDelivered=false;const errors=[],external=[],batches=[],agencyTimings=[];
+  let release,blocked=new Promise(resolve=>release=resolve),casinoRequested=false,casinoDelivered=false;const errors=[],external=[],batches=[],agencyTimings=[],browserArrivals=[];
   try{
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-   await page.exposeFunction('recordFixtureAgencyTiming', event=>agencyTimings.push(event));
+   await page.exposeFunction('recordFixtureChatEvent', event=>{
+    if(event.type==='gateway.agency.timing')agencyTimings.push(event);
+    if(event.type==='gateway.transfer.arrived')browserArrivals.push(event);
+   });
    await page.addInitScript(()=>{
     // Intercepted browser navigations can report zero timing fields depending on
     // the engine. Exercise the reporting path with a stable child timing entry.
@@ -40,6 +43,7 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
     }
     if(window.top===window&&location.pathname==='/entry'){
      const now=Date.now();
+     sessionStorage.setItem("gateway:external-chat-arrival",JSON.stringify({path:"/entry",id:crypto.randomUUID(),until:now+120000}));
      sessionStorage.setItem("gateway:agency-entry-timing",JSON.stringify({
       path:"/entry",until:now+120000,continueAt:now-490,arrivedAt:now-260,external:true,
       timing:{form_ms:124,submit_to_credentials_ms:1425,session_prepare_ms:220,transfer_redeem_ms:125}
@@ -48,7 +52,7 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
    });
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.origin==='https://chat.test')return route.fulfill({contentType:'text/html',body:`<!doctype html><input placeholder="Escribi un mensaje..."><script>window.addEventListener("message",e=>{if(e.origin==="https://gateway.test"&&e.source===parent&&e.data?.source===${JSON.stringify(fixture.source)}&&e.data?.type==="gateway.agency.timing")window.recordFixtureAgencyTiming(e.data)});parent.postMessage({source:'atrio-widget',type:'atrio.widget.ready',visibleEntry:true,presentation:{template:'atrio',primary:'#fff',primaryHover:'#eee',accent:'#ddd',background:'#111',surface:'#222',text:'#fff',buttonText:'#000',border:'#555'}},'https://gateway.test')</script>`});
+    if(url.origin==='https://chat.test')return route.fulfill({contentType:'text/html',body:`<!doctype html><input placeholder="Escribi un mensaje..."><script>window.addEventListener("message",e=>{if(e.origin==="https://gateway.test"&&e.source===parent&&e.data?.source===${JSON.stringify(fixture.source)})window.recordFixtureChatEvent(e.data)});parent.postMessage({source:'atrio-widget',type:'atrio.widget.ready',visibleEntry:true,presentation:{template:'atrio',primary:'#fff',primaryHover:'#eee',accent:'#ddd',background:'#111',surface:'#222',text:'#fff',buttonText:'#000',border:'#555'}},'https://gateway.test')</script>`});
     if(url.origin!=='https://gateway.test'){external.push(url.href);return route.abort();}
     if(url.pathname==='/api/entry-funnel'){
      if(route.request().method()==='POST'){const batch=route.request().postDataJSON();if(!batch?.events)return route.fulfill({status:204});batches.push(batch);return route.fulfill({json:{accepted:true,event_ids:batch.events.map(event=>event.id)}});}
@@ -85,6 +89,7 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
    for(let attempts=0;attempts<40&&agencyTimings.length<2;attempts++)await page.waitForTimeout(50);
    assert.deepEqual(agencyTimings.map(event=>event.phase),['chat_usable','wallet_copy_ready'],engine.name()+' '+fixture.repo+' reports timing under '+fixture.source);
    assert.equal(agencyTimings[0].journeyId,agencyTimings[1].journeyId);
+   assert.deepEqual(browserArrivals.map(event=>event.source),[fixture.source],'browser arrival must use the same brand as both timing phases');
    assert.equal(agencyTimings[0].durations.continue_to_gateway_ms,230);
    assert.equal(agencyTimings[1].durations.submit_to_credentials_ms,1425);
    assert.ok(agencyTimings[0].durations.browser_to_chat_ms>=260);
