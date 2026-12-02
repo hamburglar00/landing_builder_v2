@@ -10,17 +10,18 @@ const require=createRequire(new URL('../frontend/package.json',import.meta.url))
 const {build}=require('esbuild');
 const {chromium,webkit}=require(path.join(process.env.APPDATA,'npm/node_modules/playwright'));
 const variants=[['landing-autologuin','Rey'],['ases-gateway','Ases'],['ganamos-gateway','Ganamos'],['multi-skin-gateway','MultiSkin','ganamos_plus'],['multi-skin-gateway','MultiSkin','bet30'],['multi-skin-gateway','MultiSkin','jugamos']];
+const fixtureApps={Rey:'reydeases_gateway',Ases:'ases_del_norte_gateway',Ganamos:'ganamos_net_gateway',MultiSkin:'multi_skin_gateway'};
 const fixtures=[];
 for(const[repo,kind,skin]of variants){
  const root=path.join(workspace,repo);
  const options=kind==='Rey'?`{gatewayClient:{appId:'reydeases_gateway',displayName:'Rey de Ases',chatEmbedUrl,initialChatOpen:true,initialChatAction:'wallet',streamingEntry:true}}`:
-  `{appId:'fixture_gateway',displayName:provider.displayName,chatEmbedUrl,initialChatOpen:true,initialChatAction:'wallet',${kind==='Ases'?'':'streamingEntry:true,'}${kind==='MultiSkin'?"skin:provider,accessToken:'fixture-token',user:{username:'fixture'}":'provider'}}`;
+  `{appId:'${fixtureApps[kind]}',displayName:provider.displayName,chatEmbedUrl,initialChatOpen:true,initialChatAction:'wallet',${kind==='Ases'?'':'streamingEntry:true,'}${kind==='MultiSkin'?"skin:provider,accessToken:'fixture-token',user:{username:'fixture'}":'provider'}}`;
  const contents=`import{renderGatewayEntryShell}from'./src/lib/gateway-entry-shell';import{rewrite${kind}Html}from'./src/lib/html-rewriter';${kind==='Rey'?'':`import{${kind==='MultiSkin'?'getSkinConfig':'getProviderConfig'}}from'./src/lib/skin-registry';`}
  export function html(){const chatEmbedUrl='https://chat.test/embed?token=fixture';${kind==='Rey'?"const provider={homePath:'/casino/list/home',backgroundColor:'#141414',displayName:'Rey de Ases'};":`const provider=${kind==='MultiSkin'?`getSkinConfig('${skin}')`:'getProviderConfig()'};`}
  const result=rewrite${kind}Html(renderGatewayEntryShell(provider.homePath,provider.backgroundColor,provider.displayName),${options});return typeof result==='string'?result:result.html;}`;
  const output=await build({absWorkingDir:root,tsconfig:path.join(root,'tsconfig.json'),stdin:{contents,resolveDir:root,loader:'ts'},bundle:true,write:false,format:'esm',platform:'node'});
  const {html}=await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'));
- fixtures.push({repo,skin,html:html(),js:await readFile(path.join(root,'public/gateway-client.js'),'utf8'),css:await readFile(path.join(root,'public/gateway-client.css'),'utf8')});
+ fixtures.push({repo,skin,source:fixtureApps[kind].replaceAll('_','-'),html:html(),js:await readFile(path.join(root,'public/gateway-client.js'),'utf8'),css:await readFile(path.join(root,'public/gateway-client.css'),'utf8')});
 }
 let scenarios=0;
 for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser=>{
@@ -47,7 +48,7 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
    });
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url());
-    if(url.origin==='https://chat.test')return route.fulfill({contentType:'text/html',body:`<!doctype html><input placeholder="Escribi un mensaje..."><script>window.addEventListener("message",e=>{if(e.origin==="https://gateway.test"&&e.data?.type==="gateway.agency.timing")window.recordFixtureAgencyTiming(e.data)});parent.postMessage({source:'atrio-widget',type:'atrio.widget.ready',visibleEntry:true,presentation:{template:'atrio',primary:'#fff',primaryHover:'#eee',accent:'#ddd',background:'#111',surface:'#222',text:'#fff',buttonText:'#000',border:'#555'}},'https://gateway.test')</script>`});
+    if(url.origin==='https://chat.test')return route.fulfill({contentType:'text/html',body:`<!doctype html><input placeholder="Escribi un mensaje..."><script>window.addEventListener("message",e=>{if(e.origin==="https://gateway.test"&&e.source===parent&&e.data?.source===${JSON.stringify(fixture.source)}&&e.data?.type==="gateway.agency.timing")window.recordFixtureAgencyTiming(e.data)});parent.postMessage({source:'atrio-widget',type:'atrio.widget.ready',visibleEntry:true,presentation:{template:'atrio',primary:'#fff',primaryHover:'#eee',accent:'#ddd',background:'#111',surface:'#222',text:'#fff',buttonText:'#000',border:'#555'}},'https://gateway.test')</script>`});
     if(url.origin!=='https://gateway.test'){external.push(url.href);return route.abort();}
     if(url.pathname==='/api/entry-funnel'){
      if(route.request().method()==='POST'){const batch=route.request().postDataJSON();if(!batch?.events)return route.fulfill({status:204});batches.push(batch);return route.fulfill({json:{accepted:true,event_ids:batch.events.map(event=>event.id)}});}
@@ -82,7 +83,7 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
    },'https://gateway.test'));
    await lobbyRequest;
    for(let attempts=0;attempts<40&&agencyTimings.length<2;attempts++)await page.waitForTimeout(50);
-   assert.deepEqual(agencyTimings.map(event=>event.phase),['chat_usable','wallet_copy_ready']);
+   assert.deepEqual(agencyTimings.map(event=>event.phase),['chat_usable','wallet_copy_ready'],engine.name()+' '+fixture.repo+' reports timing under '+fixture.source);
    assert.equal(agencyTimings[0].journeyId,agencyTimings[1].journeyId);
    assert.equal(agencyTimings[0].durations.continue_to_gateway_ms,230);
    assert.equal(agencyTimings[1].durations.submit_to_credentials_ms,1425);

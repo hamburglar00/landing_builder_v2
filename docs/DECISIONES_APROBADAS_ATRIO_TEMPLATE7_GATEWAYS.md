@@ -1923,7 +1923,7 @@ La guía de Safari se muestra cerca del margen superior seguro, con una flecha a
 
 El alta de los cuatro gateways comparte con Template 9 el aprovisionamiento bajo el asesor autorizado y el preparador privado de chat. Al enfocar el nombre se adelantan los recursos públicos del chat. Una vez vinculada la cuenta exacta, se prepara el chat mientras se muestran las credenciales. La sesión y el pase al navegador se preparan antes de «Continuar» y la apertura conserva el alcance de gerencia, proveedor y cuenta. Los datos de carga siguen saliendo del flujo visible y vigente de Atrio o NexoBet.
 
-Las mediciones del alta por gerencia son independientes del embudo de las landings y de Meta. Se registran en Atrio o NexoBet al quedar utilizable el chat y al habilitarse «Copiar CBU». [Consulta de mediciones y pruebas](validation/LOTE_T9_20261130.md#mediciones-de-altas-por-gerencia).
+Las mediciones del alta por gerencia son independientes del embudo de las landings y de Meta. Se registran en Atrio o NexoBet al quedar utilizable el chat y al habilitarse «Copiar CBU». El mensaje de medición usa el identificador del gateway activo, igual que el aviso de llegada al navegador externo. La prueba de cada marca exige que el chat acepte ese identificador y reciba ambas marcas del mismo recorrido. [Consulta de mediciones y pruebas](validation/LOTE_T9_20261130.md#mediciones-de-altas-por-gerencia).
 
 ### Presentación del pase a Safari y del perfil (01/12/2026)
 
