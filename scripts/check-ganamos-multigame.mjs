@@ -43,7 +43,8 @@ const server = async (handler,hostname='127.0.0.1') => {
 
 async function journey(browser, engine, scenario) {
   const boards=[], launches=[], logins=[], checks=[], forbidden=[];
-  const nativeReturn=scenario==='native home return';
+  const earlyTap=scenario==='early lobby tap';
+  const nativeReturn=scenario==='native home return' || earlyTap;
   const slotDocuments=[];
   const entryRequests=[];
   const player = await server((req,res) => {
@@ -113,7 +114,8 @@ async function journey(browser, engine, scenario) {
       // The live mobile cards use router links. SlotRedirect replaces the local
       // view, then the browser navigates to the URL returned by the provider.
       const router=nativeReturn?'<script>document.addEventListener("click",async e=>{const a=e.target.closest("a");if(!a)return;e.preventDefault();const provider=a.pathname.includes("rubyplay")?"/rubiplay/open_session":"/mascot/session";history.pushState({usr:{prevPath:"/home"}},"",a.pathname);const answer=await fetch(provider).then(r=>r.json());history.replaceState({},"","/home");location.replace(answer.launch)})</script>':'';
-      return new Response(html(links+router),{headers:{'content-type':'text/html'}});
+      const poster=earlyTap?'<img src="/fixture-lobby-poster" alt="">':'';
+      return new Response(html(links+router+poster),{headers:{'content-type':'text/html'}});
     }
     if(path===second && (!renewed || !headers.get('cookie')?.includes('session=fixture-renewed'))) return Response.json({error:'expired'},{status:401});
     if(path===first || path===second) {
@@ -151,7 +153,15 @@ async function journey(browser, engine, scenario) {
     await page.getByRole('button',{name:'Reglas'}).tap();
     assert.equal(await page.locator('output').innerText(),'Reglas abiertas');
   }
+  let finishPoster;
   try {
+    if(earlyTap) {
+      const posterReady=new Promise(resolve=>{finishPoster=resolve;});
+      await context.route('**/fixture-lobby-poster',async route=>{
+        await posterReady;
+        await route.abort().catch(()=>{});
+      });
+    }
     if(nativeReturn) {
       await context.route('https://chat.test/**',route=>route.fulfill({contentType:'text/html',body:html(
         '<p>CBU de prueba</p><input placeholder="Escribí un mensaje"><script>parent.postMessage({source:"atrio-widget",type:"atrio.widget.ready",visibleEntry:true,presentation:{template:"atrio",shortcuts:[]}},"*")</script>'
@@ -166,9 +176,17 @@ async function journey(browser, engine, scenario) {
       await chat.getByText('CBU de prueba').waitFor();
       await page.locator('#gateway-chat-backdrop').tap({position:{x:4,y:4}});
       assert.equal(await page.evaluate(()=>history.state.gatewayChatMinimized),true);
-      await page.frameLocator('#gateway-casino').getByRole('link',{name:'Volcano Rising'}).tap();
-      await page.waitForURL(player.origin+'/volcano');
+      const lobby=page.frameLocator('#gateway-casino');
+      const firstLink=lobby.getByRole('link',{name:'Volcano Rising'});
+      if(earlyTap) {
+        await firstLink.waitFor();
+        assert.notEqual(await lobby.locator('body').evaluate(body=>body.ownerDocument.readyState),'complete');
+      }
+      await firstLink.tap();
+      await page.waitForURL(player.origin+'/volcano',{waitUntil:'commit'});
       await page.getByRole('button',{name:'Reglas'}).tap();
+      assert.equal(await page.locator('output').innerText(),'Reglas abiertas');
+      if(finishPoster) finishPoster();
       await page.goBack();
       await page.waitForURL(gateway.origin+'/**');
       const marked=entryRequests.find(url=>new URL(url).searchParams.get('gateway_return')==='home') ||
@@ -269,7 +287,19 @@ async function journey(browser, engine, scenario) {
             assert.deepEqual(launches,[],'recovery must not launch a slot');
           }
         }
-        if(scenario==='lobby native recovery') {
+        if(scenario==='lobby hydrated') {
+          // A balance left in the DOM is insufficient until the provider confirms identity.
+          await page.evaluate(()=>{
+            const header=document.createElement('header');
+            header.className='header-mobile';
+            header.innerHTML='<div class="header-mobile__balance"><span class="header-mobile__currency">ARS</span></div>';
+            document.body.prepend(header);
+          });
+          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          assert.equal(await help.isVisible(),true);
+          await page.locator('header.header-mobile').evaluate(header=>{header.hidden=true;});
+        }
+        if(scenario==='lobby native recovery' || scenario==='lobby hydrated') {
           await page.evaluate(()=>window.check());
         } else {
           await help.tap();
@@ -278,6 +308,13 @@ async function journey(browser, engine, scenario) {
         if(scenario==='lobby native recovery') {
           await view.getByRole('button',{name:'Reabrir catálogo'}).waitFor();
           await view.getByRole('button',{name:'Cerrar'}).tap();
+        }
+        if(scenario==='lobby hydrated') {
+          const reopen=view.getByRole('button',{name:'Reabrir catálogo'});
+          await reopen.waitFor();
+          await page.locator('header.header-mobile').evaluate(header=>{header.hidden=false;});
+          await reopen.waitFor({state:'hidden',timeout:2500});
+          assert.equal(await page.locator('#gateway-lobby-session-help').isVisible(),false);
         }
         await help.waitFor({state:'hidden'});
         assert.equal(checks.length,3);
@@ -304,6 +341,7 @@ async function journey(browser, engine, scenario) {
     assert.deepEqual(forbidden,[]);
     console.log(engine, 'Volcano → Atrás → DeadLine → Atrás → Volcano',scenario,'PASS');
   } finally {
+    if(finishPoster) finishPoster();
     globalThis.fetch=oldFetch;
     await context.close();
     for(const {app} of [gateway,player]) { app.closeAllConnections(); await new Promise(resolve=>app.close(resolve)); }
@@ -318,7 +356,7 @@ process.env.INTERNAL_CHAT_GATEWAY_SECRET='fixture-secret-'.repeat(4);
 try {
   for(const engine of [chromium,webkit]) await withTestBrowser(engine,async browser=>{
     await journey(browser,engine.name(),'native home return');
-    for(const scenario of ['renewal','manual document retry','manual game retry','lobby embedded','lobby catalog','lobby overlays','lobby rejected','lobby unmarked','lobby native recovery']) await journey(browser,engine.name(),scenario);
+    for(const scenario of ['early lobby tap','renewal','manual document retry','manual game retry','lobby embedded','lobby catalog','lobby overlays','lobby rejected','lobby unmarked','lobby native recovery','lobby hydrated']) await journey(browser,engine.name(),scenario);
   });
 } finally {
   if(previousChat===undefined) delete process.env.INTERNAL_CHAT_EMBED_URL; else process.env.INTERNAL_CHAT_EMBED_URL=previousChat;
