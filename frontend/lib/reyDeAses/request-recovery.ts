@@ -1,8 +1,8 @@
 /** Only use with account-entry endpoints that resume a persisted identity/token. */
-export async function fetchWithEntryRecovery(url: string, init: RequestInit, onRetry?: () => void, options?: { combinedPreparation?: boolean }): Promise<Response> {
-  // The opt-in preparation experiment includes the existing account and login
-  // stages. All ordinary operations retain their original 45/42 second bounds.
+export async function fetchWithEntryRecovery(url: string, init: RequestInit, onRetry?: () => void, options?: { combinedPreparation?: boolean; loginPreactivation?: boolean }): Promise<Response> {
   const combined = options?.combinedPreparation === true && new URL(url, location.origin).pathname === "/api/preparations/complete";
+  const loginUrl = options?.loginPreactivation && init.method === "GET" ? new URL(url, location.origin) : null;
+  const loginPreactivation = loginUrl?.pathname === "/start" && loginUrl.origin === location.origin;
   type Diagnostic = { emit(name: string, details: Record<string, unknown>): void; context?(): Record<string, unknown> | null; peekContext?(): Record<string, unknown> };
   const browser = (typeof window === "undefined" ? {} : window) as typeof window & { __entryFunnel?: Diagnostic; __gatewayEntryFunnel?: Diagnostic };
   const diagnostic = browser.__gatewayEntryFunnel || browser.__entryFunnel;
@@ -15,7 +15,11 @@ export async function fetchWithEntryRecovery(url: string, init: RequestInit, onR
     const controller = new AbortController();
     // The private account endpoint may legitimately take 35–40 seconds. Do not
     // abandon its response at 15 seconds and start another overlapping request.
-    const timer = setTimeout(() => controller.abort(), Math.min(combined ? 87000 : 42000, remaining));
+    // A login admitted before the 45s deadline can still be checking its
+    // player with the casino. Allow the in-flight request to finish. Ganamos
+    // may spend 2.5s checking reuse plus 15s each on login, identity and activation.
+    const requestTimeout = loginPreactivation ? 55000 : Math.min(combined ? 87000 : 42000, remaining);
+    const timer = setTimeout(() => controller.abort(), requestTimeout);
     const cancel = () => controller.abort(init.signal?.reason);
     init.signal?.addEventListener('abort', cancel, { once: true });
     if (init.signal?.aborted) cancel();
