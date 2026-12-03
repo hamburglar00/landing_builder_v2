@@ -1,5 +1,6 @@
 // Production serialized installer in real browsers; HTTP is isolated before navigation.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -13,15 +14,49 @@ const helper = await import("data:text/javascript;base64,"+Buffer.from(compiled.
 const factory = helper.buildEntryFunnelFactoryScript();
 const landing = "f0000000-0000-4000-8000-000000000001";
 let scenarios = 0;
+
+async function verifyExitBeacon(browser) {
+  const server = createServer((request, response) => {
+    if (request.url === "/api/entry-funnel") {
+      response.writeHead(request.headers.origin === origin ? 204 : 400).end();
+    } else {
+      response.writeHead(200, { "Content-Type": "text/html", "Referrer-Policy": "no-referrer" }).end("<!doctype html><title>Fixture</title>");
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = "http://127.0.0.1:" + server.address().port;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(origin);
+    const sent = page.waitForResponse(origin + "/api/entry-funnel");
+    await page.evaluate(({ factory, landing }) => {
+      const collector = (0, eval)(factory)({ landingId: landing, template: 9 });
+      collector.emit("gateway_loaded");
+      window.dispatchEvent(new Event("pagehide"));
+    }, { factory, landing });
+    assert.equal((await sent).status(), 204, "the pagehide beacon must carry the real origin under no-referrer");
+  } finally {
+    await context.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
 for (const engine of [chromium,webkit]) await withTestBrowser(engine,async browser => {
+  await verifyExitBeacon(browser);
   for (const template of [7,8,9]) {
     const context = await browser.newContext();
     try {
       const page = await context.newPage(), batches = [], errors = [];
       page.on("pageerror",error=>errors.push(error.message));
-      await context.route("**/*",route=>new URL(route.request().url()).pathname === "/api/entry-funnel"
-        ? (batches.push(route.request().postDataJSON()),route.fulfill({status:204}))
-        : route.fulfill({contentType:"text/html",body:'<form data-template7-form><input data-template7-name required></form>'}));
+      await context.route("**/*", route => {
+        if (new URL(route.request().url()).pathname === "/api/entry-funnel") {
+          const batch = route.request().postDataJSON();
+          batches.push(batch);
+          return route.fulfill({ json: { accepted: true, event_ids: batch.events.map(event => event.id) } });
+        }
+        return route.fulfill({ contentType: "text/html", body: '<form data-template7-form><input data-template7-name required></form>' });
+      });
       await page.goto("https://landing.panelbotadmin.com/fixture");
       await page.evaluate(({factory,landing,template})=>{
         (0,eval)(factory)({landingId:landing,template,targetProvider:"ganamos_net"});

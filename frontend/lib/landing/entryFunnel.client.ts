@@ -183,8 +183,11 @@ export function installEntryFunnel(config: {
       try {
         // Retain until an acknowledged fetch. Replays carry the same IDs and SQL deduplicates.
         let accepted = true;
+        // WebKit can omit the origin of a text/plain beacon under no-referrer.
+        // Local collectors require the matching Origin; remote collectors keep their simple request.
+        const mime = new URL(endpoint, location.href).origin === location.origin ? "application/json" : "text/plain";
         for (const batch of batches) {
-          if (!navigator.sendBeacon(endpoint, new Blob([body(batch)], { type: "text/plain" }))) { accepted = false; break; }
+          if (!navigator.sendBeacon(endpoint, new Blob([body(batch)], { type: mime }))) { accepted = false; break; }
         }
         if (accepted) return;
       } catch { /* fallback to keepalive */ }
