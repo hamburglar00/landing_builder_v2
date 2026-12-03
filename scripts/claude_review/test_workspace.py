@@ -53,6 +53,7 @@ class WorkspaceTests(unittest.TestCase):
         return self.git(checkout, "diff", "-U0")
 
     def test_membership_and_nested_or_other_checkouts(self):
+        self.assertEqual(Workspace(self.public / ".." / self.manifest.name).manifest, self.manifest)
         for yes in (self.root, self.public, self.builder, self.atrio):
             self.assertTrue(self.workspace.accepts(yes))
         subdir = self.builder / "src"

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,7 +27,7 @@ def _git_location(directory):
 
 class Workspace:
     def __init__(self, manifest: Path):
-        manifest = Path(manifest).absolute()
+        manifest = Path(os.path.abspath(manifest))
         self.manifest = manifest
         self.root = manifest.parent
         self.projects = {}
