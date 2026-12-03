@@ -1,0 +1,33 @@
+{
+  "createdAt": "2026-12-03T01:23:33.982Z",
+  "browser": "Chrome Android físico USB",
+  "chrome": "158.0.8127.107",
+  "release": "97c7287",
+  "games": [
+    {
+      "title": "Deadline Survival",
+      "status": "control-comprobado",
+      "returnedWithAccount": true,
+      "cardReadyMs": 206,
+      "clickMs": 271,
+      "providerSurfaceMs": 9536,
+      "screenshot": "mascot-tiempo.png",
+      "controlMs": 12052,
+      "backToLobbyMs": 9321,
+      "observedLobbyMs": 60533
+    },
+    {
+      "title": "Volcano Rising",
+      "status": "control-confirmado-por-operador",
+      "returnedWithAccount": true,
+      "cardReadyMs": 1663,
+      "clickMs": 139,
+      "providerSurfaceMs": 2693,
+      "screenshot": "ruby-carretes.png",
+      "backToLobbyMs": 5799,
+      "observedLobbyMs": 60448
+    }
+  ],
+  "result": "completo",
+  "bubbleOpenedChatOnHome": true
+}
