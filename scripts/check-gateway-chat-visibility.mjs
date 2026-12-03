@@ -8,7 +8,7 @@ import path from "node:path";
 const workspace = fileURLToPath(new URL("../../", import.meta.url));
 const requireBuilder = createRequire(new URL("../frontend/package.json", import.meta.url));
 const { build } = requireBuilder("esbuild");
-const { chromium, webkit } = requireBuilder(process.env.PLAYWRIGHT_MODULE_PATH || path.join(process.env.APPDATA, "npm/node_modules/playwright"));
+const { chromium, webkit } = requireBuilder(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const providers = { "landing-autologuin": "rey_de_ases", "ases-gateway": "ases_del_norte", "ganamos-gateway": "ganamos_net", "multi-skin-gateway": "multi_skin" };
 const compatible = process.argv.includes("--compat");
 const gatewayScript = compatible ? "gateway-compat/gateway-client.js" : "gateway-client.js";
@@ -18,6 +18,30 @@ const { renderGatewayEntryTransition } = await import("data:text/javascript;base
 const results = [];
 const homes = { rey_de_ases: "/casino/list/home", ases_del_norte: "/jugadores/home.php", ganamos_net: "/home", multi_skin: "/home" };
 const gamePaths = { rey_de_ases: "/casino/game/fixture", ases_del_norte: "/jugadores/jugar.php", ganamos_net: "/slots/mascot/fixture", multi_skin: "/games/play/100/fixture" };
+
+async function checkDirectGameReturn(page, provider, signal, waitVisibility) {
+  // Start with a fresh document on the slot, as when NET promotes its launcher
+  // to the top window. The provider may render its catalog and home in this SPA.
+  await page.goto("https://fixture.test" + gamePaths[provider]);
+  const launcher = page.locator("#gateway-chat-button");
+  await launcher.waitFor({ state: "attached" });
+  const frame = page.frameLocator("#gateway-chat-shell iframe");
+  await frame.locator("main").waitFor({ state: "attached" });
+  await frame.locator("body").evaluate(() => { window.firstChatDocument = document; });
+  await signal({ type: "atrio.widget.ready" });
+  await waitVisibility(false);
+  assert.equal(await launcher.isVisible(), false, "No launcher on a direct game document");
+
+  await page.evaluate(() => history.replaceState({}, "", "/slots"));
+  assert.equal(await launcher.isVisible(), false, "The game catalog is outside Inicio");
+  await page.evaluate(home => history.pushState({}, "", home), homes[provider]);
+  await launcher.waitFor({ state: "visible" });
+  // Locator.click checks actual hit testing and stability, unlike isVisible.
+  await launcher.click();
+  await waitVisibility(true);
+  assert.equal(await frame.locator("body").evaluate(() => window.firstChatDocument === document), true,
+    "Returning to Inicio opens the chat that already belongs to this player");
+}
 
 async function checkLobbyOnly(page, provider, waitVisibility) {
   const home = homes[provider];
@@ -97,7 +121,7 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
           if (url.pathname === "/gateway-client.js") return route.fulfill({ contentType: "application/javascript", body: js });
           if (url.pathname === sdkPath) { sdkRequests++; return route.fulfill({ contentType: "application/javascript", body: "" }); }
           if (url.pathname.startsWith("/api/")) return route.fulfill({ json: { ok: true } });
-          if (url.pathname !== "/") return route.fulfill({ status: 204 });
+          if (url.pathname !== "/" && url.pathname !== gamePaths[provider]) return route.fulfill({ status: 204 });
           return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>
             ${renderGatewayEntryTransition(provider, { active: initialOpen })}
             <script src="/gateway-client.js" data-chat-url="https://chat.test/embed?token=fixture" ${initialOpen ? 'data-initial-chat-open="true" data-initial-chat-action="wallet"' : ""}></script>
@@ -175,7 +199,10 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
         await waitVisibility(false);
         await page.evaluate(() => { document.querySelector("#gateway-entry-transition").hidden = true; });
         await waitVisibility(true);
-        if (mode === "preload") await checkLobbyOnly(page, provider, waitVisibility);
+        if (mode === "preload") {
+          await checkLobbyOnly(page, provider, waitVisibility);
+          await checkDirectGameReturn(page, provider, signal, waitVisibility);
+        }
         assert.deepEqual(errors, []);
         results.push({ engine, repo, mode, trustedReady: true, visibleBeforeWallet: true, lifecycleHidden: true, noBusinessRequests: true });
         await page.close();

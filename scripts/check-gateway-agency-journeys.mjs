@@ -747,6 +747,7 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
     if (promotesGame) {
       const beforeBack = chats.length;
       await page.goBack();
+      await bubble.click();
       await page.frameLocator("#gateway-chat-shell iframe").getByPlaceholder("Escribi un mensaje...").waitFor();
       const restored = chats.splice(beforeBack);
       assert.ok(restored.every(username => username === "cliente31"));

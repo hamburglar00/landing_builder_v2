@@ -8,7 +8,7 @@ import {withTestBrowser} from '../../internal-chat/tests/helpers/browser-session
 const workspace=fileURLToPath(new URL('../../',import.meta.url));
 const require=createRequire(new URL('../frontend/package.json',import.meta.url));
 const {build}=require('esbuild');
-const {chromium,webkit}=require(path.join(process.env.APPDATA,'npm/node_modules/playwright'));
+const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const variants=[['landing-autologuin','Rey'],['ases-gateway','Ases'],['ganamos-gateway','Ganamos'],['multi-skin-gateway','MultiSkin','ganamos_plus'],['multi-skin-gateway','MultiSkin','bet30'],['multi-skin-gateway','MultiSkin','jugamos']];
 const fixtureApps={Rey:'reydeases_gateway',Ases:'ases_del_norte_gateway',Ganamos:'ganamos_net_gateway',MultiSkin:'multi_skin_gateway'};
 const fixtures=[];
@@ -107,12 +107,24 @@ for(const engine of [chromium,webkit])await withTestBrowser(engine,async browser
    for(const phase of casinoPhases)assert.ok(batches.flatMap(batch=>batch.events).some(e=>e.phase===phase),'actual parent client emits '+phase+' in '+engine.name()+' '+fixture.repo+' '+JSON.stringify({events:[...new Set(batches.flatMap(b=>b.events).map(e=>e.phase||e.name))],errors}));
    assert.equal(await page.frameLocator('#gateway-casino').locator('#gateway-chat-shell').count(),0,'no second chat mounts in casino document');
    assert.equal(lobbyRequests,1);
-   await page.frameLocator('#gateway-casino').getByRole('link',{name:'Juego'}).evaluate(link=>link.click());
+   await page.locator('#gateway-chat-backdrop').click({position:{x:5,y:5}});
+   const launcher=page.getByRole('button',{name:'Abrir chat de Atrio'});
+   await launcher.waitFor({state:'visible'});
+   await page.frameLocator('#gateway-casino').getByRole('link',{name:'Juego'}).click();
    await page.waitForURL('**/slots/test/history');
    await page.goBack({waitUntil:'load'});
-   await page.evaluate(()=>window.dispatchEvent(new Event('gateway:load-casino')));
-   await page.frameLocator('#gateway-casino').getByRole('heading',{name:'Casino fixture'}).waitFor();
+   // Back should restore the lobby before the shell's 12-second network fallback.
+   await page.frameLocator('#gateway-casino').getByRole('heading',{name:'Casino fixture'}).waitFor({timeout:6500});
+   await launcher.click({timeout:10000});
+   await chat.locator('input').fill('El mismo chat al volver al Inicio');
    assert.ok(lobbyRequests<=2,'Back may restore a cached lobby or request it once');
+   if(fixture.repo==='ganamos-gateway'){
+    await page.locator('#gateway-chat-backdrop').click({position:{x:5,y:5}});
+    assert.equal(await page.evaluate(()=>history.state?.gatewayChatMinimized),true);
+    await page.reload();
+    await chat.locator('input').fill('Una recarga explícita conserva el ingreso para cargar');
+    await page.locator('#gateway-chat-backdrop').click({position:{x:5,y:5}});
+   }
    await page.frameLocator('#gateway-casino').locator('h1').evaluate(()=>location.assign('/auth/signIn'));
    await page.getByRole('heading',{name:'Acceso'}).waitFor();
    assert.equal(new URL(page.url()).pathname,'/auth/signIn');assert.equal(await page.locator('#gateway-chat-shell').count(),0);

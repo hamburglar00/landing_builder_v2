@@ -118,6 +118,35 @@ En Denis, la navegación al documento del slot tardó 2,32 s y el JavaScript pri
 
 **Auditoría repetible del CDN en producción.** `node scripts/check-ganamos-mobile-public-build.mjs --device=android` y `--device=iphone` leen el listado público vigente y verifican cada archivo por MIME, SHA-256 y estado de caché. El 02/12 los 58 de 58 coincidieron con el original en los dos perfiles. Los 58 dieron `HIT` en la segunda lectura de cada perfil. Desde la PC se midieron 52 ms de mediana hasta el primer byte en ambos, con p90 de 70 ms para Android y de 86 ms para iPhone. El chequeo termina con error si hay una discrepancia. La variante autenticada `scripts/check-ganamos-lobby-cache.mjs` también admite los dos perfiles para cubrir recursos cargados al ejecutar el lobby.
 
+### 02/12/2026, 21:04 ART · Volcano Rising no abrió y el jugador perdió la burbuja
+
+El reporte corresponde a Facebook → Safari → Denis en Ganamos NET, versión `f7a92fb`. El juego era **Volcano Rising** (`rp_558`). Volcano Rising SE (`rp_763`) fue un intento posterior.
+
+| Hora argentina | Evidencia |
+| --- | --- |
+| 21:03:34–35 | El recorrido registró la llegada a Safari, el chat utilizable y el CBU listo para copiar. |
+| 21:03:50 | La página de `rp_558` respondió HTTP 200. Hasta las 21:04:58 no figura una solicitud a `/rubiplay/open_session`. Al arrancar el casino hubo consultas de catálogo que agotaron 30 s y devolvieron 502. Se desconoce cuál impidió que el cliente pidiera la sesión. |
+| 21:05:00–04 | Volvieron a aparecer `/entry`, `/home` y las señales de disponibilidad del chat y el CBU. Esas señales vienen del chat incrustado. La visibilidad y la posibilidad de tocar la burbuja se comprueban por separado. |
+| 21:05:16 y 21:06:57 | Se pidió la página de la versión SE y luego se volvió a pedir la del juego original. En ambos intentos posteriores sí figura la solicitud a RubyPlay, con HTTP 200. Los registros del servidor no acreditan que el tablero haya respondido. |
+
+**Regreso reproducido.** Al abrir un juego desde el Inicio incrustado, el gateway lo lleva a la ventana principal. En ese cambio de documento se perdía el origen de la navegación. Si el juego fallaba, el casino elegía su destino por defecto, el catálogo de slots, donde la burbuja está oculta por diseño. Además, al usar Atrás, Safari puede reconstruir la entrada en vez de recuperar la página que dejó en memoria. En la reconstrucción, el gateway podía volver a abrir la tarjeta de carga aunque el jugador hubiese minimizado el chat. Los dos casos tienen una prueba propia. La promoción de navegaciones desde el lobby se publicó en `f7a92fb`. La evidencia del servidor no distingue qué pantalla vio el jugador al final de este intento concreto.
+
+**Corrección y criterio de cierre.** Para una entrada a RubyPlay desde Inicio, el gateway conserva ese destino de vuelta y deja que el casino lance el juego por su camino habitual. En el documento inicial, si el lanzamiento sigue detenido a los 20 s, el jugador puede volver al Inicio o abrir su chat. Al reconstruir una entrada mediante Atrás, el gateway conserva la elección de minimizar. La comprobación física en Safari requiere abrir Volcano Rising desde la tarjeta visible, llegar a «Empezar», tocar un control del tablero y volver al Inicio con la burbuja visible y tocable. Se registra por separado el regreso ante un error y el caso en que el servidor entrega HTML pero el juego nunca solicita sesión.
+
+### 02/12/2026, 21:28–21:37 ART · acceso pendiente y segundo juego en Denis
+
+En el iPhone físico el jugador confirmó el pase de Facebook a Safari y la apertura de Volcano Rising. Al volver con Atrás y elegir otro juego apareció «Acceder». Al recargar, el lobby volvió a mostrar la cuenta y el jugador pudo abrir Volcano Rising de nuevo.
+
+| Tramo | Evidencia de producción |
+| --- | --- |
+| «Continuar» → «Retomar» | Los tres pedidos de ingreso llevan el mismo identificador de recorrido e intento. El primero falló a los 17,5 s. El segundo tardó 27,98 s y el servidor confirmó la cuenta, pero el cliente agotó los 26,66 s que le quedaban. Al retomar, la sesión existente se confirmó en 1,54 s. Del toque a la solicitud de Safari pasaron 51,10 s y hasta el chat utilizable, 56,82 s. |
+| Segundo juego | A las 21:30:30 entró Volcano Rising. Tras volver al lobby aparece Deadline Survival, de Mascot, a las 21:31:09. Tanto la consulta de usuario como la apertura de Mascot agotaron los 30 s del gateway sin recibir respuesta del casino. Las dos devolvieron 502. La recarga consiguió comprobar la cuenta. A las 21:33:26 el lanzador de RubyPlay volvió a responder 200. El título de Mascot se identifica por la secuencia horaria. |
+| Reproducción en Android | Con una cuenta de prueba, la ruta de Deadline Survival recibió el catálogo de Mascot con 200. La consulta de usuario y la solicitud de la sesión de juego devolvieron 502 y el juego volvió al catálogo. Una consulta de usuario posterior desde el mismo navegador respondió 200 y confirmó la cuenta en 15,78 s. |
+
+**Cambios.** El presupuesto del navegador para iniciar reintentos de acceso sigue acotado. Una autenticación ya admitida recibe tiempo para terminar y el usuario puede abandonar el recorrido. Para los GET de Ganamos NET, el proxy mantiene un único plazo de hasta 52 s frente a los 30 s anteriores. Puede repetir una sola vez la lectura de identidad tras un fallo temporal, dentro de ese plazo. Un lanzamiento de juego que tarda o devuelve 502 conserva una sola petición por toque. Si el casino rechaza el acceso se respeta su respuesta. En los proveedores que usan el lanzador móvil común, el regreso conserva Inicio cuando el jugador salió de ahí. El gateway ofrece volver al chat si se traba el arranque y permite reintentar manualmente cuando falló el documento inicial.
+
+**Regresión repetible.** El comando `npm run test:gateway-game-return` en `landing-builder/frontend` cubre el ciclo Volcano Rising → Atrás → Deadline Survival → Atrás → Volcano Rising en Chromium y WebKit. En la prueba los resultados del casino se simulan sobre las rutas del gateway. Se comprueban la renovación correcta, el 502 de Mascot, el reintento por un nuevo toque y la recuperación del chat. El retest físico exige que responda un control del tablero en ambos juegos y que el lobby conserve el acceso al volver. La matriz de dos o tres juegos por proveedor en cada sistema sigue abierta.
+
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
 **Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.
