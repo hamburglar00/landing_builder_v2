@@ -11,7 +11,7 @@
       "cardReadyMs": 206,
       "clickMs": 271,
       "providerSurfaceMs": 9536,
-      "screenshot": "mascot-tiempo.png",
+      "evidence": "La grilla pasó de Jugador a Tiempo y la pestaña Mis apuestas quedó seleccionada. El recorte de la etiqueta salió uniforme y se omitió.",
       "controlMs": 12052,
       "backToLobbyMs": 9321,
       "observedLobbyMs": 60533

@@ -168,8 +168,17 @@ async function mascotControl(frame, screenshotPath) {
   const header = label('Tiempo');
   const size = await header.boundingBox();
   if (size && size.width <= 150 && size.height <= 64) {
-    await header.screenshot({ path: screenshotPath, style: '* { background: #fff !important; color: #000 !important; }', timeout: 5000 });
-    return true;
+    const pixels = await header.screenshot({ timeout: 5000 });
+    const sharp = require('sharp');
+    const { width, height } = await sharp(pixels).metadata();
+    if (width <= 2 || height <= 2) return false;
+    // Un píxel del elemento contiguo puede entrar por el redondeo del recorte.
+    const interior = await sharp(pixels).extract({ left: 1, top: 1, width: width - 2, height: height - 2 }).png().toBuffer();
+    const { channels } = await sharp(interior).stats();
+    if (channels.slice(0, 3).some(channel => channel.min !== channel.max)) {
+      await writeFile(screenshotPath, pixels);
+      return true;
+    }
   }
   return false;
 }
