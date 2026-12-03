@@ -1,0 +1,76 @@
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import claude_client as client
+
+
+class ClaudeClientTests(unittest.TestCase):
+    def test_success_returns_only_the_report(self):
+        raw = json.dumps({"subtype": "success", "result": "  informe\n", "session_id": "metadata"})
+        self.assertEqual(client._parse_result(raw, "ignored", 0), "informe")
+
+    def test_rate_limit_keeps_only_the_reset(self):
+        raw = json.dumps({"subtype": "success", "is_error": True,
+                          "result": "You've hit your limit · resets 3pm (America/Argentina/Buenos_Aires) [private]"})
+        with self.assertRaises(client.ReviewUnavailable) as error:
+            client._parse_result(raw, "", 1)
+        self.assertIn("3pm (America/Argentina/Buenos_Aires)", str(error.exception))
+        self.assertNotIn("private", str(error.exception))
+
+    def test_structured_quota_timestamp(self):
+        raw = json.dumps({"subtype": "error", "errors": ["rate_limit"],
+                          "rate_limit_info": {"resetsAt": 1704067200000}})
+        with self.assertRaisesRegex(client.ReviewUnavailable, r"2024-01-01T00:00:00\+00:00"):
+            client._parse_result(raw, "", 1)
+
+    def test_non_json_error_does_not_reflect_debug_or_user_data(self):
+        with self.assertRaises(client.ReviewUnavailable) as error:
+            client._parse_result("", "Authentication failed for private@example.com", 1)
+        self.assertEqual(str(error.exception), "Claude Code necesita autenticación.")
+
+    def test_invalid_and_truncated_results_are_not_reviews(self):
+        for raw in ("success", "[]", '{"subtype":"success","result":""}',
+                    '{"subtype":"success","stop_reason":"max_tokens","result":"parcial"}'):
+            with self.subTest(raw=raw), self.assertRaises(client.ReviewUnavailable):
+                client._parse_result(raw, "", 0)
+
+    def test_oversize_packet_never_invokes_claude(self):
+        with patch.object(client, "find_claude") as lookup:
+            with self.assertRaises(client.ReviewUnavailable):
+                client.run_review("x" * (client.MAX_PACKET_BYTES + 1))
+            lookup.assert_not_called()
+
+    def test_packet_is_stdin_and_directory_is_empty(self):
+        with patch.object(client, "find_claude", return_value=Path("claude.exe")), \
+                patch.object(client.subprocess, "Popen") as start:
+            def launch(cmd, **options):
+                self.assertEqual(list(Path(options["cwd"]).iterdir()), [])
+                self.assertNotIn("private packet", cmd)
+                self.assertIn("--restricted", cmd)
+                self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+                self.assertIn("--strict-mcp-config", cmd)
+                self.assertIn("mcp__*", cmd)
+                options["stdout"].write(b'{"subtype":"success","result":"ok"}')
+                proc = start.return_value
+                proc.returncode = 0
+                return proc
+            start.side_effect = launch
+            self.assertEqual(client.run_review("private packet"), "ok")
+            start.return_value.communicate.assert_called_once_with(input=b"private packet", timeout=75)
+
+    def test_timeout_terminates_child(self):
+        with patch.object(client, "find_claude", return_value=Path("claude.exe")), \
+                patch.object(client.subprocess, "Popen") as start, \
+                patch.object(client, "_terminate_tree") as stop:
+            start.return_value.communicate.side_effect = client.subprocess.TimeoutExpired("claude", 2)
+            with self.assertRaisesRegex(client.ReviewUnavailable, "2 segundos"):
+                client.run_review("packet", timeout=2)
+            stop.assert_called_once_with(start.return_value)
+
+
+if __name__ == "__main__":
+    unittest.main()

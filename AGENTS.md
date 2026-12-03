@@ -14,4 +14,6 @@ Aplicar y verificar las mejoras comunes en Rey de Ases (`landing-autologuin`), A
 
 Para cerrar etapas y comprobar regresiones entre versiones, seguir [el procedimiento de cierre y validación](docs/CIERRE_DE_ETAPAS.md).
 
+La [revisión de Claude Code del workspace Proyectos](scripts/claude_review/README.md) agrupa los cambios de un turno en los repos que participen. Si modificaste código, prepará el paquete después de probarlo, con el comando y los identificadores que entrega el hook de inicio. Incluí sólo tus commits o hunks y los archivos nuevos. En una consulta sin cambios omití la revisión. Evaluá el informe, corregí y probá los hallazgos confirmados dentro del alcance y presentá las mejoras opcionales al usuario.
+
 Ante cada reporte de un problema, consultar primero [el historial de incidentes y regresiones](docs/HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md). Antes de modificar el flujo, comprobar si la corrección documentada está aplicada en producción y registrar en la ficha del incidente la investigación, el nuevo commit y la verificación.
