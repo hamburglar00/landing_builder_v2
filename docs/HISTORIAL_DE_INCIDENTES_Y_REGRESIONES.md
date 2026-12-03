@@ -195,6 +195,35 @@ En la prueba física posterior a la publicación, Dragon Of Fortune respondió 2
 
 **Medición de las próximas demoras.** Desde `5112ca1`, las respuestas lentas o fallidas de documentos móviles de juegos y del pase de PopOK registran preparación, tiempo hasta las primeras cabeceras y tiempo posterior hasta que el gateway puede responder. El evento `ganamos.game.request_timing` sólo registra la categoría de la ruta, el estado y los tiempos. Para un documento HTML que se transmite por partes, la medición termina al poder empezar a entregarlo. El registro histórico de BonBon sigue expresando el total de la solicitud.
 
+## Ganamos NET · volver de un juego y abrir el siguiente desde Inicio
+
+**03/12/2026.** En el iPhone físico, el jugador pudo seguir abriendo títulos de varios proveedores desde Denis. Al volver con Atrás observó un destello blanco y, algunas veces, «Acceder» antes de que reapareciera el saldo. También vio el aviso «Error al procesar la solicitud» al tocar otro juego que finalmente abrió.
+
+**Fallo reproducido en el gateway.** En la versión `e6b2006`, la tarjeta de un juego ya admitía toques mientras seguía descargándose una imagen del lobby. El gateway esperaba a que terminara la carga del marco para escuchar el toque. Eso podía iniciar dos aperturas, y la entrada por `/entry` podía perder la marca para volver directamente a Inicio. La versión `beb54e1` prepara ambas acciones una sola vez cuando el documento del lobby ya existe. El cambio está publicado en los dos dominios de Ganamos NET. En una vista recuperada, el aviso de reabrir Inicio o el catálogo se retira cuando coinciden la confirmación de identidad del casino y su saldo visible.
+
+**Prueba que protege la corrección.** En Builder, `f52e54ec` añade a la prueba móvil el toque sobre la tarjeta con una imagen todavía pendiente, el tablero interactivo, Atrás con chat en Inicio y la apertura de un segundo tablero. Cuenta las solicitudes para detectar aperturas duplicadas. Pasaron 713 pruebas de Ganamos NET y 24 casos controlados en Chromium y WebKit. El caso del toque temprano y la vuelta también pasó tres veces seguidas en cada motor.
+
+**Comparación con Chateamos en el mismo Android físico.** Se abrió Ganamos BonBon desde Inicio con Chrome y cuentas de prueba propias de cada sitio. Los tiempos de pintura y de saldo parten del comienzo de la navegación de regreso. La última columna mide desde el toque hasta que el documento externo del proveedor llegó a `DOMContentLoaded`. La interacción con los controles del tablero se valida aparte. Las pasadas se hicieron de forma secuencial y con distinta caché.
+
+| Sitio y pasada | Primera pintura al volver | Saldo visible en Inicio | Toque → documento de PopOK listo |
+| --- | ---: | ---: | ---: |
+| Reganamos, primera | 2,01 s | 5,49 s | 14,68 s |
+| Denis, antes de refrescar la publicación | 2,28 s | 5,32 s | 36,09 s |
+| Denis, publicación `beb54e1` tras refrescar | 1,71 s | 4,70 s | 26,14 s |
+| Reganamos, segunda | 1,80 s | 5,01 s | 11,12 s |
+
+Las cuatro vueltas llegaron a `/home` con saldo y el navegador reconstruyó el documento en las cuatro. Se muestreó el área de contenido a 20 cuadros/s en grabaciones de unos 14 segundos desde poco antes de Atrás. Ningún cuadro tuvo más del 90 % del área casi blanca. Tampoco se reprodujo el blanco en las pruebas de Chromium y WebKit con la hoja de estilos demorada. Esto acota lo comprobado en Android y en emulación. El destello intermitente del iPhone sigue abierto y estas cuatro pasadas no estiman un promedio de producción.
+
+**Qué se sabe de la sesión y el aviso.** En el lobby móvil, Reganamos usa un cargador negro e integra el chat en la página. Su chat recupera errores temporales y contempla que caduque el acceso. En Ganamos NET, un timeout de lectura conserva la sesión. En las dos vueltas históricas de Safari, el casino respondió 200 a los 5,20 y 6,56 segundos de pedir Inicio. En la reproducción controlada con WebKit, «Acceder» quedó disponible a los 4,56 s y las respuestas válidas llegaron a los 5,31 y 6,65 s. Un rechazo auténtico demorado tuvo el mismo aspecto antes de recibirse. El texto del aviso de solicitud existe en el mismo archivo JavaScript del casino servido por los tres sitios. Sigue pendiente identificar la llamada concreta que lo disparó en ese iPhone. [Lobby de Reganamos](https://reganamos.net/home) · [Archivo de Ganamos NET comparado](https://ganamosbet.net/assets/index-CbS1Zt70.js).
+
+**Vencimiento dentro del juego.** En otra apertura desde Denis se llegó al tablero de Ganamos BonBon. Mientras el juego seguía abierto en el dominio de PopOK, apareció «Su sesión expiró. Vuelva a cargar el juego». Atrás devolvió a Inicio con el saldo en 7,66 s. Se volvió a tocar la tarjeta con la misma cuenta, se llegó a los carretes y el botón «+» cambió de $20 a $40. Al volver otra vez, el saldo estaba visible a los 7,15 s. Desde Reganamos también se llegó a los carretes y el mismo control respondió. En ningún caso se hizo un giro. El aviso de PopOK pertenece a la sesión del juego y volver al casino confirmó que la cuenta seguía accesible. [Aviso en el juego](validation/volcano-rising-android-20261202/recorrido-dos-juegos/popok-bonbon-aviso-sesion-20261203.png) · [Control del tablero tras volver a abrirlo](validation/volcano-rising-android-20261202/recorrido-dos-juegos/popok-bonbon-control-20261203.png).
+
+Al repetir en primer plano y esperar cuatro minutos desde la apertura del documento de PopOK en cada sitio, el juego siguió visible en los dos. El botón «−» permitió volver de $40 a $20 tanto en Reganamos como en Denis. En Denis, Atrás devolvió el saldo en 5,15 s y la burbuja abrió el chat con «Cargar» disponible. El momento y la causa del vencimiento anterior quedan indeterminados.
+
+En una apertura adicional de Denis transcurrieron 9,77 s desde el toque hasta el pedido del documento externo. En el propio documento de PopOK pasaron 0,34 s hasta recibir sus cabeceras y 13,28 s hasta `DOMContentLoaded`. Esto permite investigar por separado la espera anterior al proveedor y la carga de su página.
+
+La suite completa `npm run test:mobile-release` terminó con código 0 en Builder. La primera pasada encontró una carrera en la prueba visual de salida al navegador. La propia prueba preparaba un segundo pase además del de la página. El commit de pruebas `899cdbaa` espera el pase que prepara la página. Se reprodujo con una respuesta demorada y después se verificaron las cinco variantes visuales y los recorridos de los cuatro gateways.
+
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
 **Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.
