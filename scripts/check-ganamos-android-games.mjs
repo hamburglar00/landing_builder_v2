@@ -100,9 +100,10 @@ async function openGame(page, game) {
         }
       }
       if (!searched && new URL(frame.url()).pathname.replace(/\/$/, '') === '/slots') {
-        const search = frame.locator('input[placeholder*="buscar" i],input[placeholder*="search" i]').filter({ visible: true });
+        const search = frame.getByPlaceholder(/buscar|b[uú]squeda|search/i).filter({ visible: true });
         if (await search.count() === 1) {
           await search.fill(game.title, { timeout: 1500 });
+          await search.press('Enter', { timeout: 2500 });
           searched = true;
         }
       }
@@ -110,9 +111,13 @@ async function openGame(page, game) {
   }, 'La tarjeta del catálogo no estuvo disponible. No se navegó por URL directa.');
   // Los indicadores de carga del casino pueden interceptar toques durante casi un minuto.
   // Trial espera a que el control realmente acepte el toque sin atravesar ese indicador.
-  await card.click({ trial: true, timeout: 90_000 });
+  await card.click({ trial: true, timeout: 90_000 }).catch(() => {
+    throw new QAStop('La tarjeta de ' + game.title + ' no admitió el toque en 90 s. Comprobá si el catálogo muestra un indicador de carga.');
+  });
   const startedAt = Date.now();
-  await card.click({ timeout: 90_000, noWaitAfter: true });
+  await card.click({ timeout: 90_000, noWaitAfter: true }).catch(() => {
+    throw new QAStop('La tarjeta de ' + game.title + ' cambió o dejó de responder antes de completar el toque.');
+  });
   return { startedAt, cardReadyMs: startedAt - selectionStarted, clickMs: Date.now() - startedAt };
 }
 async function findBoard(page, game) {

@@ -17,7 +17,7 @@ await withTestBrowser(chromium, async browser => {
     const url = new URL(route.request().url());
     let html;
     if (url.origin === origin && url.pathname === '/slots') {
-      html = `<header><span>0 ARS</span></header><input placeholder="Buscar juego"><section></section><script>
+      html = `<header><span>0 ARS</span></header><input placeholder="Búsqueda"><section></section><script>
         document.querySelector('input').oninput=function(){
           if(this.value==='Deadline Survival'){
             document.querySelector('section').innerHTML='<a href="${games[0].path}">Deadline Survival</a>';
@@ -31,7 +31,7 @@ await withTestBrowser(chromium, async browser => {
       html = `<canvas width="280" height="280"></canvas><button onclick="this.hidden=true;document.querySelector('main').hidden=false">Toca para empezar a jugar</button>
         <main hidden><button onclick="this.className='tabActive';document.querySelector('span').innerText='Tiempo'">Mis apuestas</button><span>Jugador</span></main>`;
     } else return route.abort();
-    return route.fulfill({ contentType: 'text/html', body: html });
+    return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
   });
   const page = await context.newPage();
   await page.goto(origin + '/slots');
