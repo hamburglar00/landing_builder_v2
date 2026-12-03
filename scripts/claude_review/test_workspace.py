@@ -1,3 +1,4 @@
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
@@ -52,8 +53,16 @@ class WorkspaceTests(unittest.TestCase):
         (checkout / "base.py").write_text(content + "\n", encoding="utf-8", newline="\n")
         return self.git(checkout, "diff", "-U0")
 
+    def test_relative_manifest_from_root_and_member_selects_same_projects(self):
+        with chdir(self.root):
+            from_root = Workspace(Path(self.manifest.name))
+        with chdir(self.public):
+            from_member = Workspace(Path("..") / self.manifest.name)
+        self.assertEqual(from_member.manifest, self.manifest)
+        self.assertEqual(from_member.root, from_root.root)
+        self.assertEqual(from_member.projects, from_root.projects)
+
     def test_membership_and_nested_or_other_checkouts(self):
-        self.assertEqual(Workspace(self.public / ".." / self.manifest.name).manifest, self.manifest)
         for yes in (self.root, self.public, self.builder, self.atrio):
             self.assertTrue(self.workspace.accepts(yes))
         subdir = self.builder / "src"
@@ -124,6 +133,25 @@ class WorkspaceTests(unittest.TestCase):
             self.write_manifest([{"name": "Builder", "path": invalid}])
             with self.subTest(path=invalid), self.assertRaises(ValueError):
                 Workspace(self.manifest)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction")
+    def test_junction_then_parent_cannot_select_an_external_manifest(self):
+        outside = self.temp / "outside"
+        target = outside / "child"
+        target.mkdir(parents=True)
+        foreign = json.dumps({"folders": [{"name": "Foreign", "path": "private"}]})
+        for folder in (outside, target):
+            (folder / self.manifest.name).write_text(foreign, encoding="utf-8")
+        junction = self.root / "shortcut"
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", junction.name, str(target)],
+                       cwd=self.root, capture_output=True, check=True)
+        with chdir(self.root):
+            through_parent = Workspace(Path(junction.name) / ".." / self.manifest.name)
+            self.assertEqual(through_parent.manifest, self.manifest)
+            self.assertEqual(through_parent.projects, self.workspace.projects)
+            with self.assertRaises(ValueError):
+                Workspace(Path(junction.name) / self.manifest.name)
+        self.assertFalse(through_parent.accepts(target))
 
     @unittest.skipUnless(os.name == "nt", "Windows junction")
     def test_exact_api2_junction_supported_and_other_target_rejected(self):
