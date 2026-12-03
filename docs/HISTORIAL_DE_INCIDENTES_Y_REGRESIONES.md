@@ -66,6 +66,58 @@ Se usó una cuenta de Denis de saldo $0. Se cambió la selección de apuesta sin
 
 **Validación local.** La prueba nueva falló con el código anterior y pasó con la corrección. Pasaron nueve recorridos emulados de Facebook en los cuatro gateways, tres recorridos adicionales de Ganamos NET sin Facebook, 640 pruebas unitarias de Ganamos NET, el chequeo de tipos y la compilación de producción con dependencias instaladas en una copia limpia. En las pruebas de proxy se comprobó que la respuesta comienza antes de que el origen termine de enviar el archivo y que los encabezados privados se conservan. Commits de la burbuja: Ganamos NET `5d86df9`, Ganamos+ `222b083`, Ases del Norte `a892169` y Rey de Ases `cb50b91`. Envío progresivo de archivos de Ganamos NET: `d2248d1`.
 
+### Caché móvil de Ganamos NET en Vercel Preview, 02/12/2026
+
+La vista previa `dpl_GSuLyzJUHF3YffTsaLE4PTZvm8Zx` contiene el checkout de Ganamos NET basado en `d2248d1` con la selección del paquete móvil del proveedor. En las pruebas anteriores el origen entregaba HTML al solicitar estos archivos con los encabezados de escritorio. Con los encabezados móviles del gateway, los cuatro GET públicos devolvieron HTTP 200, el tipo correcto y `x-gateway-public-asset: hashed`. [Despliegue verificado](https://vercel.com/juanclouds-projects/ganamos-net-gateway/GSuLyzJUHF3YffTsaLE4PTZvm8Zx)
+
+Se usó `vercel curl` desde la misma PC con dos identificadores de navegador. La tabla muestra milisegundos hasta el primer byte en la primera lectura de cada combinación y en la siguiente. Vercel indicó `MISS` en las primeras y `HIT` en las segundas, con `Vary: User-Agent` en todas.
+
+| Archivo en `/assets/` | Tipo | Bytes recibidos | Safari iPhone · MISS → HIT | Chrome Android · MISS → HIT |
+| --- | --- | ---: | ---: | ---: |
+| `index-CbS1Zt70.js` | JavaScript | 1.109.641 | 943 → 224 ms | 319 → 162 ms |
+| `mobile-BuguJo1m.js` | JavaScript | 24.866 | 529 → 162 ms | 253 → 180 ms |
+| `SlotRedirect-RZWV8poR.js` | JavaScript | 2.101 | 261 → 383 ms | 224 → 156 ms |
+| `mobile-khs1IIc-.css` | CSS | 3.296 | 233 → 323 ms | 239 → 163 ms |
+
+Al cambiar de identificador de iPhone a Android, Vercel consultó otra vez por cada archivo. El próximo control es medir en un teléfono el recorrido hasta que el lobby y los controles del juego respondan, incluyendo el regreso al inicio.
+
+### Volcano Rising en el mismo Android, antes de publicar el ajuste móvil
+
+El 02/12/2026 se creó una cuenta de prueba en la landing de Reganamos. Con Chrome en el Android físico conectado, el formulario apareció a los 0,7 s. El envío del nombre hasta las credenciales tomó 2,39 s y desde «Continuar» hasta el botón de copiar CBU visible transcurrieron 7,26 s. Denis reconoció una cuenta existente en ese mismo Chrome y el botón de copiar CBU apareció 1,59 s después de «Continuar». Reganamos midió un alta nueva y Denis un reingreso. El cronómetro del juego arrancó con el toque en el catálogo, después de responder la verificación de edad. [Landing de comparación](https://reganamos.net/landing1)
+
+Se tocó Volcano Rising desde el catálogo en ambos sitios. En Reganamos abrió el tablero, respondió el selector de apuesta y Atrás devolvió la tarjeta del juego al lobby en 3,79 s. En la versión anterior de Denis apareció el logo de Ganamos y siguió sin entrar al proveedor a los 50 s. Chrome registró HTTP 500 en `/assets/index-CbS1Zt70.js` después de 30,95 s y `DOMContentLoaded` a los 38,66 s. El registro del navegador identifica el archivo que falló; no permite atribuir el 500 a una causa interna específica del servidor.
+
+El casino y Reganamos precargaban 49 módulos en su HTML móvil. De los 58 JS/CSS móviles públicos del lobby, 44 devolvían HTML si el gateway los pedía como cliente de escritorio. Con la variante móvil los 58 devolvieron el tipo correcto y coincidieron byte por byte entre Android, iPhone y Reganamos. Cloudflare sirvió los 58 desde caché en la pasada de Reganamos. Con Brotli ocuparon 569.514 bytes transferidos para 2.001.086 bytes descomprimidos. El chat de Reganamos se renderiza en el documento principal. La medición distingue el chat disponible, el catálogo visible y el tablero jugable.
+
+**Aislamiento en el teléfono.** Se recargó la misma ruta de juego con la misma sesión de Denis. Solo los archivos públicos de `/assets/` pasaron por el lector del checkout, que hizo consultas anónimas al origen. Los 77 archivos que aceptó dejaron avanzar al lanzador de RubyPlay en 11,4 s. Se vio el tablero real. Esta prueba aisló la descarga de archivos y no mide el CDN de producción.
+
+**Regreso al lobby.** El navegador podía restaurar el marco de Inicio al pulsar Atrás y el gateway volvía a cargarlo al recibir la señal del chat. En Chromium y WebKit se reprodujeron dos peticiones de `/home` en ese regreso. La versión nueva inserta el marco con su destino definitivo. La regresión exige una petición al entrar, una al volver y la recuperación del chat. Las pruebas incluyen los cuatro gateways y preservan la navegación de los juegos de Ganamos NET en la página principal.
+
+**Versiones publicadas del lote.** Los cuatro dominios respondieron HTTP 200 en salud. No hubo migraciones. Cada referencia identifica el código comprobado.
+
+| Gateway | Commit | Despliegue de producción |
+| --- | --- | --- |
+| Ganamos NET | `f7a92fb` | Vercel `dpl_BBferkZRYtT2UhtEtunoEV3Tc9HQ` |
+| Rey de Ases | `93f0c1f` | Vercel `dpl_CScPrKUPstyFyixnuvgno2C4LFpb` |
+| Ases del Norte | `be514a6` | Vercel `dpl_Gay5akasaSU6qtwLGSBQeoYN2ZGk` |
+| Ganamos+ | `9496e54` | Vercel `dpl_5FX6aN3eqrdrEjXSjRi3zbBY64wL` y Worker público `cf1732f7-1e8d-4d13-b3fb-59ae372a2635` al 100 % |
+
+**Retest del dominio real con el Android físico.** Tras recargar `/entry` y comprobar la tarjeta del CBU se abrió Volcano Rising desde el catálogo de Denis. El lanzador llegó a los 7,55 s y la pantalla de presentación con la barra de carga a los 20,53 s del toque. Al tocar «Empezar» con el botón ya disponible, apareció el tablero. El control `+` cambió la selección de $100 a $150 con saldo $0, sin apuestas. Al volver con Atrás, la tarjeta del catálogo estuvo disponible en 5,05 s. Se recuperó el chat con el CBU y la burbuja volvió a verse al minimizarlo. En producción el mismo `index-CbS1Zt70.js` respondió HTTP 200 en dos consultas por perfil; la segunda dio `HIT` en 82 ms para el identificador Android y en 61 ms para el de iPhone, medido hasta el primer byte desde la PC. El retest físico en Safari del lote nuevo queda pendiente. [Logo durante el fallo](validation/volcano-rising-android-20261202/denis-antes-logo.jpg) · [Control de apuesta en Denis](validation/volcano-rising-android-20261202/denis-produccion-control.jpg) · [Control en Reganamos](validation/volcano-rising-android-20261202/reganamos-control.jpg)
+
+Pasaron 2.703 pruebas de aplicación en los cuatro proyectos y sus cuatro chequeos de TypeScript. Rey de Ases omitió 15 pruebas. Pasaron los nueve recorridos de Facebook emulado en Chromium/WebKit, los 12 escenarios de entrada/regreso del lobby y las nueve pruebas del bundle, Worker y adaptador de Ganamos+. La cobertura de dispositivos y proveedores de juegos sigue detallada en su propia matriz.
+
+**Comparación de tiempos con «Empezar» visible.** Chrome en el mismo Android, catálogo con sesión iniciada, mismo juego y red. Se excluyeron los avisos de instalación y notificaciones antes del toque. El fin de la medición se verificó en capturas donde se ve el botón verde del juego. Los tiempos de archivo y de API transcurren dentro de los intervalos del recorrido.
+
+| Desde el toque en Volcano Rising | Reganamos | Denis publicado |
+| --- | ---: | ---: |
+| Llegada a la página del lanzador de RubyPlay | 8,37 s | 9,72 s |
+| Botón «Empezar» visible | 27,10 s | 29,73 s |
+| Duración de `/rubiplay/open_session` en esa pasada | 0,81 s | 1,01 s |
+
+En Denis, la navegación al documento del slot tardó 2,32 s y el JavaScript principal respondió en 0,37 s. En otra pasada de producción el lanzador llegó a los 34,89 s. Las dos columnas describen observaciones individuales. En la comparación emparejada, aproximadamente 19–20 s transcurrieron entre llegar a RubyPlay y ver «Empezar» en ambos sitios. La variabilidad antes del lanzador sigue abierta. Los resultados previos del iPhone corresponden al video con una versión anterior.
+
+**Auditoría repetible del CDN en producción.** `node scripts/check-ganamos-mobile-public-build.mjs --device=android` y `--device=iphone` leen el listado público vigente y verifican cada archivo por MIME, SHA-256 y estado de caché. El 02/12 los 58 de 58 coincidieron con el original en los dos perfiles. Los 58 dieron `HIT` en la segunda lectura de cada perfil. Desde la PC se midieron 52 ms de mediana hasta el primer byte en ambos, con p90 de 70 ms para Android y de 86 ms para iPhone. El chequeo termina con error si hay una discrepancia. La variante autenticada `scripts/check-ganamos-lobby-cache.mjs` también admite los dos perfiles para cubrir recursos cargados al ejecutar el lobby.
+
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
 **Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.

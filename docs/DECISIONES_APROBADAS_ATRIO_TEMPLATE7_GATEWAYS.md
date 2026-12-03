@@ -1958,3 +1958,9 @@ La invitación propia para instalar en Android va centrada. Mientras Chrome mues
 En el pase a Safari, «Continuar» puede aprovechar un toque real todavía activo aunque el pase haya terminado de prepararse justo después. Si el navegador ya consumió ese gesto, la guía ofrece «Abrir en Safari» para que el jugador pueda autorizar la apertura con un nuevo toque.
 
 En Template 9, si la visita tiene asignada la apertura de Safari con un toque, el alta y el reingreso a la misma cuenta usan esa asignación. La guía manual sigue disponible cuando la apertura falla o el jugador cancela. La opción de mostrar datos bancarios junto a las credenciales se evalúa por separado y solo al crear la cuenta.
+
+### Apertura del lobby y regreso de juegos en los cuatro gateways (02/12/2026)
+
+Al entrar y al volver desde un juego, cada navegación pide el documento de Inicio una sola vez. El chat conserva la prioridad al entrar para cargar. En Ganamos NET, el lanzador móvil de slots sigue abriendo en la página principal. En los demás casinos se conserva el comportamiento del proveedor. La regresión de Chromium y WebKit comprueba el conteo de peticiones al usar Atrás, además de la visibilidad del chat y del tablero.
+
+Ganamos NET entrega archivos distintos a teléfonos y a computadoras. Las pruebas de caché deben pedir la variante del dispositivo y verificar el tipo y el contenido antes de contar un acierto. Solo se comparte la respuesta obtenida anónimamente que cumple la política de archivos públicos. La sesión del jugador, los pases de juego y las respuestas privadas siguen fuera de la caché compartida. [Comparación y pruebas físicas](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md#volcano-rising-en-el-mismo-android-antes-de-publicar-el-ajuste-móvil)
