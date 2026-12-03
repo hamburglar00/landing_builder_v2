@@ -147,6 +147,22 @@ En el iPhone físico el jugador confirmó el pase de Facebook a Safari y la aper
 
 **Regresión repetible.** El comando `npm run test:gateway-game-return` en `landing-builder/frontend` cubre el ciclo Volcano Rising → Atrás → Deadline Survival → Atrás → Volcano Rising en Chromium y WebKit. En la prueba los resultados del casino se simulan sobre las rutas del gateway. Se comprueban la renovación correcta, el 502 de Mascot, el reintento por un nuevo toque y la recuperación del chat. El retest físico exige que responda un control del tablero en ambos juegos y que el lobby conserve el acceso al volver. La matriz de dos o tres juegos por proveedor en cada sistema sigue abierta.
 
+**Retest en producción con Chrome en Android físico, 02/12 por la noche.** Se usó la misma cuenta de prueba y las tarjetas del catálogo de Ganamos NET.
+
+| Caso | Resultado observado |
+| --- | --- |
+| Deadline Survival, Mascot | En `f6e513d`, el pedido de sesión respondió 200 a los 5,8 s del toque. La página del proveedor se abrió a los 10,2 s. Se tocó «Empezar» y después «Mis apuestas». El tablero cambió a la grilla de historial personal. [Captura del tablero](validation/volcano-rising-android-20261202/denis-mascot-deadline-control.png). |
+| Volver del juego | Atrás volvió al catálogo; a los 2,2 s se veía el saldo de la cuenta. En esa misma vista una verificación posterior agotó incluso el plazo de 52 s y apareció «Acceder». También demoraron consultas de datos del casino ajenas al juego. La recarga volvió a verificar la cuenta con HTTP 200 sin pedir credenciales. Ampliar el tiempo del proxy por sí solo resultó insuficiente. |
+| Volcano Rising, RubyPlay | Después de recuperar el catálogo, se abrió el título original `rp_558`. El lanzador respondió 200 a unos 8 s del toque. Se llegó al tablero y el selector cambió de $100 a $150. [Captura tras cambiar el importe](validation/volcano-rising-android-20261202/denis-volcano-tras-mascot.png). |
+| Volcano Rising → Atrás → Deadline Survival | Se volvió a la misma cuenta, la verificación del casino respondió 200 y se abrió el segundo título sin recargar. El catálogo demoró unos 58 s desde iniciar la búsqueda hasta admitir el toque; el juego respondió en 2,5 s desde el toque y el proveedor se abrió en 3,5 s. El segundo tramo no incluye la espera del catálogo. |
+| Deadline Survival → Atrás → Tango Joker, 123Slots | La verificación del jugador respondió 200. Se abrió Tango Joker desde su tarjeta, se llegó al tablero y el botón «+» cambió la apuesta seleccionada de $20 a $50 sin efectuar un giro. [Captura de Tango Joker](validation/volcano-rising-android-20261202/denis-tango-tras-mascot.png). |
+
+Como referencia, se tocó Deadline Survival en Reganamos desde otra cuenta de prueba en ese mismo Android. Tras completarse el toque, su página de juego se abrió en 2,4 s y «Mis apuestas» respondió a los 6,4 s. Una pasada por sitio, con cuentas, cachés y catálogos en estados distintos, no da una media comparable.
+
+El commit `c017a84` de Ganamos NET también corrigió un segundo defecto reproducido con pruebas. Tras una renovación de sesión válida del mismo jugador, RubyPlay y Mascot podían recibir la credencial previa en su petición. Se comprobó la corrección en los alias de producción y se cubrió el rechazo de otra identidad y el caso de error temporal sin duplicar un lanzamiento. Esta prueba de renovación es independiente del timeout observado en el iPhone.
+
+**Recuperación de Inicio y del catálogo.** El commit `91f448a` está publicado en los dos alias de Ganamos NET. Cuando el gateway identifica un fallo temporal en la verificación, aparece «Reintentar conexión» en la pantalla del casino. Reabrir esa vista conserva el proveedor seleccionado. Si una consulta posterior confirma al jugador, se lo indica y mantiene la opción de reabrir la vista por si el casino sigue mostrando «Acceder». Un rechazo de credenciales sigue el circuito de ingreso del casino. La ayuda se oculta en los juegos, con el chat abierto y durante la verificación de edad. Pasaron 679 pruebas de Ganamos NET y 18 recorridos en Chromium/WebKit con respuestas controladas. En Chrome del teléfono se comprobó el archivo publicado, la comprobación real de identidad con 200 y el regreso a Inicio con la burbuja funcional: se abrió el mismo chat y el chip Cargar quedó disponible. Queda repetir esta versión en el iPhone físico y medir la espera del catálogo en más visitas reales.
+
 ## Ganamos+ — pantalla gris al abrir un juego en /318
 
 **Estado al 02/12/2026:** publicado y comprobado en Android físico. iPhone físico pendiente.
