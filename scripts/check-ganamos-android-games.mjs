@@ -104,6 +104,9 @@ async function openGame(page, game) {
         if (await search.count() === 1) {
           await search.fill(game.title, { timeout: 1500 });
           await search.press('Enter', { timeout: 2500 });
+          // Android puede mantener abierto el teclado tras enviar la búsqueda.
+          // Cerrarlo devuelve al catálogo la superficie normal de toque.
+          await search.blur({ timeout: 1500 });
           searched = true;
         }
       }
