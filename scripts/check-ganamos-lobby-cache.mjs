@@ -1,4 +1,4 @@
-// node --env-file=<test-account.env> scripts/check-ganamos-lobby-cache.mjs [--verify-local] [--expect-edge-hits]
+// node --env-file=<test-account.env> scripts/check-ganamos-lobby-cache.mjs [--device=desktop|android|iphone] [--verify-local] [--expect-edge-hits]
 // Only test credentials, an in-memory browser session and read-only lobby navigation are used.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -7,7 +7,10 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const require = createRequire(new URL('../frontend/package.json', import.meta.url));
-const { chromium } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
+const device = process.argv.find(arg => arg.startsWith('--device='))?.slice('--device='.length) ?? 'desktop';
+assert.ok(['desktop', 'android', 'iphone'].includes(device), 'Expected desktop, android or iphone.');
+const browserSettings = device === 'iphone' ? devices['iPhone 13'] : device === 'android' ? devices['Pixel 7'] : {};
 const origin = 'https://www.ganamosnet.icu';
 const expectEdgeHits = process.argv.includes('--expect-edge-hits');
 const verifyLocal = process.argv.includes('--verify-local') || expectEdgeHits;
@@ -83,7 +86,7 @@ function observe(page) {
 
 // Exercise the checkout's actual public-response policy against the current provider.
 // The only requests sent to the provider by this stage are anonymous GETs.
-async function checkLocalPolicy(lobbyAssets, firstRunAssets) {
+async function checkLocalPolicy(lobbyAssets, firstRunAssets, userAgent) {
   const source = new URL('../../ganamos-gateway/src/lib/public-provider-assets.ts', import.meta.url);
   const js = await require('esbuild').transform(await readFile(source, 'utf8'), { loader: 'ts', format: 'cjs' });
   const loaded = { exports: {} };
@@ -94,7 +97,7 @@ async function checkLocalPolicy(lobbyAssets, firstRunAssets) {
     while (queue.length) {
       const [url, row] = queue.pop();
       const res = await loaded.exports.proxyPublicProviderAsset({
-        request: new Request(url), provider: 'ganamos_net', upstreamOrigin: 'https://ganamosbet.net',
+        request: new Request(url, { headers: { 'user-agent': userAgent } }), provider: 'ganamos_net', upstreamOrigin: 'https://ganamosbet.net',
       });
       counts.compared++;
       if (!res) { counts.skipped++; continue; }
@@ -136,9 +139,9 @@ function summary(result) {
   };
 }
 
-const browser = await chromium.launch();
+const browser = await (device === 'iphone' ? webkit : chromium).launch();
 try {
-  const first = await browser.newContext({ serviceWorkers: 'block' });
+  const first = await browser.newContext({ ...browserSettings, serviceWorkers: 'block' });
   const page = await first.newPage();
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
   const finishFirst = observe(page);
@@ -148,7 +151,7 @@ try {
   await page.waitForURL(url => url.origin === origin && url.pathname === '/home');
   await confirmPrivateSession(first);
   const firstRun = await finishFirst();
-  const second = await browser.newContext({ serviceWorkers: 'block', storageState: await first.storageState() });
+  const second = await browser.newContext({ ...browserSettings, serviceWorkers: 'block', storageState: await first.storageState() });
   const lobby = page.url();
   await first.close();
   const secondPage = await second.newPage();
@@ -160,9 +163,9 @@ try {
   const commonCode = common.filter(row => row.kind !== 'other');
   const nonPublicBuildFiles = [...secondRun.assets].filter(([, row]) => row.publicMarker === 'absent')
     .map(([url]) => new URL(url).pathname).filter(path => /^\/assets\/[\w.%-]+$/.test(path));
-  const localPolicy = verifyLocal ? await checkLocalPolicy(secondRun.assets, firstRun.assets) : undefined;
+  const localPolicy = verifyLocal ? await checkLocalPolicy(secondRun.assets, firstRun.assets, await secondPage.evaluate(() => navigator.userAgent)) : undefined;
   console.log(JSON.stringify({
-    measuredAt: new Date().toISOString(), authenticated: true, browser: browser.version(),
+    measuredAt: new Date().toISOString(), authenticated: true, device, browser: browser.version(),
     first: summary(firstRun), second: summary(secondRun), repeatedAssets: common.length,
     repeatedCode: commonCode.length, repeatedCodeEdge: count(commonCode, 'edge'),
     repeatedCodeTtfb: latency(commonCode), nonPublicBuildFiles,

@@ -114,7 +114,7 @@ export async function loadGateway(target) {
   );
   const provider = host.getProviderConfig();
   function casinoHtml(chatEmbedUrl) {
-    const shell = host.renderGatewayEntryShell(provider.homePath, provider.backgroundColor, provider.displayName);
+    const shell = host.renderGatewayEntryShell(provider.homePath, provider.backgroundColor, provider.displayName, { topLevelSlots: target.code === "ganamos_net" });
     const cfg = {
       appId: target.appId,
       displayName: provider.displayName,
