@@ -13,6 +13,7 @@ import uuid
 
 from claude_client import ReviewUnavailable, run_review
 from packet import MAX_METADATA, MAX_PATCH
+from timeouts import STALE_REVIEW_SECONDS
 from workspace import Workspace
 
 
@@ -139,7 +140,7 @@ def stop(db, key, reviewer, manifest):
             return continuation("Prepará el paquete de tus cambios antes de terminar. Usá " +
                                 command_hint(key, manifest) + ". Si sólo hubo documentación "
                                 "o no podés aislar la tarea, explicá el motivo y terminá.")
-        if row["state"] == "running" and row["updated"] <= now - 110:
+        if row["state"] == "running" and row["updated"] <= now - STALE_REVIEW_SECONDS:
             finish(db, key, "pending", "Se interrumpió el proceso de revisión.")
             return continuation("Entregá el trabajo e informá que el proceso de revisión se interrumpió.")
         if row["state"] != "ready":
@@ -149,7 +150,7 @@ def stop(db, key, reviewer, manifest):
             finish(db, key, "duplicate", "Esos cambios ya fueron revisados.")
             return {}
         if db.execute("SELECT 1 FROM turns WHERE digest=? AND state='running' AND updated>?",
-                      (digest, now - 110)).fetchone():
+                      (digest, now - STALE_REVIEW_SECONDS)).fetchone():
             finish(db, key, "pending", "Otra sesión está revisando estos cambios.")
             return continuation("Entregá el trabajo e informá que su revisión está en curso en otra sesión.")
         db.execute("UPDATE turns SET state='running', packet=NULL, updated=? WHERE session=? AND turn=?",
@@ -248,7 +249,7 @@ def main():
         else:
             with db:
                 db.execute("""UPDATE turns SET state='pending',result='Se interrumpió el proceso de revisión.'
-                              WHERE state='running' AND updated<=?""", (int(time.time()) - 110,))
+                              WHERE state='running' AND updated<=?""", (int(time.time()) - STALE_REVIEW_SECONDS,))
             last = db.execute("SELECT state,result FROM turns ORDER BY updated DESC, rowid DESC LIMIT 1").fetchone()
             print(json.dumps(dict(last) if last else {"state": "sin revisiones"}, ensure_ascii=True))
     finally:

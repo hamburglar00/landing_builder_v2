@@ -60,7 +60,7 @@ class ClaudeClientTests(unittest.TestCase):
                 return proc
             start.side_effect = launch
             self.assertEqual(client.run_review("private packet"), "ok")
-            start.return_value.communicate.assert_called_once_with(input=b"private packet", timeout=75)
+            start.return_value.communicate.assert_called_once_with(input=b"private packet", timeout=300)
 
     def test_timeout_terminates_child(self):
         with patch.object(client, "find_claude", return_value=Path("claude.exe")), \

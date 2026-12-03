@@ -242,7 +242,7 @@ class ReviewHookTests(unittest.TestCase):
     def test_unavailable_quota_or_timeout_is_reported_once_with_reset_if_any(self):
         spec = self.spec()
         for index, message in enumerate(("Fallo de conexión", "Límite de uso. Restablece 14:00 UTC.",
-                                         "Claude superó el plazo de 75 segundos.")):
+                                         "Claude superó el plazo de 300 segundos.")):
             turn = f"case-{index}"
             with self.subTest(message=message):
                 self.prepare(spec, turn=turn)
@@ -289,6 +289,23 @@ class ReviewHookTests(unittest.TestCase):
             self.assertIn("Informe del primer turno", first.result(timeout=5)["reason"])
         self.reviewer.assert_called_once()
         self.assertEqual(self.event("Stop", session="second"), {})
+
+    def test_five_minute_review_remains_active_until_outer_hook_has_finished(self):
+        spec = self.spec()
+        self.prepare(spec)
+        self.prepare(spec, session="second")
+        started = 1000
+        with self.db:
+            self.db.execute("UPDATE turns SET state='running',packet=NULL,updated=? WHERE session='s'",
+                            (started,))
+        with patch.object(review.time, "time", return_value=started + 300):
+            self.assertEqual(self.event("Stop"), {})
+            self.assertEqual(self.state()["state"], "running")
+            self.assertIn("otra sesión", self.event("Stop", session="second")["reason"])
+        with patch.object(review.time, "time", return_value=started + review.STALE_REVIEW_SECONDS):
+            self.assertIn("interrumpió", self.event("Stop")["reason"])
+            self.assertEqual(self.state()["state"], "pending")
+        self.reviewer.assert_not_called()
 
 
 if __name__ == "__main__":

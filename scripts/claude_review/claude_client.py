@@ -9,6 +9,8 @@ import signal
 import subprocess
 import tempfile
 
+from timeouts import REVIEW_TIMEOUT_SECONDS
+
 
 MAX_PACKET_BYTES = 384 * 1024
 MAX_OUTPUT_BYTES = 256 * 1024
@@ -147,7 +149,7 @@ def _terminate_tree(process):
     process.wait(timeout=5)
 
 
-def run_review(packet: str, timeout: int = 75) -> str:
+def run_review(packet: str, timeout: int = REVIEW_TIMEOUT_SECONDS) -> str:
     payload = packet.encode("utf-8")
     if not payload.strip() or len(payload) > MAX_PACKET_BYTES:
         raise ReviewUnavailable("El paquete de revisión está vacío o excede 384 KiB.")

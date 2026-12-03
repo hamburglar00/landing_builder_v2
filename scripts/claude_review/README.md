@@ -35,7 +35,7 @@ Cada proyecto también admite `patch` en lugar de `commits`. Para archivos exist
 
 Codex identifica cuáles de sus ediciones pertenecen a la tarea. Git comprueba que ese contenido existe. Si un commit mezcla cambios de dos tareas, usá los bloques propios. Si no podés aislarlos, informá que quedó pendiente esa revisión.
 
-Claude recibe por stdin únicamente la descripción y el diff verificado. Corre en un directorio temporal vacío, sin herramientas, MCP ni persistencia de sesión. Su acceso es de lectura sobre esa copia. La revisión tiene un plazo de 75 segundos y conserva la hora de restablecimiento de cuota cuando Claude la informa.
+Claude recibe por stdin únicamente la descripción y el diff verificado. Corre en un directorio temporal vacío, sin herramientas, MCP ni persistencia de sesión. Su acceso es de lectura sobre esa copia. Claude tiene hasta cinco minutos para responder. En cuanto llega el informe, Codex continúa. Si se agota el plazo o el cupo, la revisión queda pendiente y Codex entrega el trabajo con el motivo y la hora de restablecimiento cuando Claude la informa.
 
 El estado y la deduplicación del workspace quedan en `%LOCALAPPDATA%\Codex\workspace-claude-review`. Mientras se espera a Stop, allí queda el paquete. Al iniciar el intento se descarta la copia preparada y se guarda el resultado o el motivo de la revisión pendiente. Cada respuesta de Claude es una propuesta que Codex debe evaluar. En una conversación fuera del workspace el hook se omite antes de crear estado o consultar los cambios.
 

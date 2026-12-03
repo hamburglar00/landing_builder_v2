@@ -11,9 +11,10 @@ import sys
 import tempfile
 import tomllib
 
+from timeouts import STOP_TIMEOUT_SECONDS
 
 STATUS = "Revisión Claude del workspace (codex-claude-review)"
-EVENTS = {"UserPromptSubmit": 8, "PostToolUse": 8, "Stop": 105}
+EVENTS = {"UserPromptSubmit": 8, "PostToolUse": 8, "Stop": STOP_TIMEOUT_SECONDS}
 
 
 def command_for(runner, manifest):
@@ -110,20 +111,29 @@ def configure(action, manifest, runner_dir, codex_home):
                     raise ValueError(f"El revisor ya está en config.toml (hooks.{event}); "
                                      "agregarlo a hooks.json duplicaría la ejecución.")
 
+        # Upgrade only the exact Stop group written by the previous installer.
+        previous_stop = registration("Stop", command)
+        previous_stop["hooks"][0]["timeout"] = 105
+        upgraded_stop = False
         found = set()
         for event, group, handler in _groups(hooks):
             if not resembles_ours(handler):
                 continue
+            if event == "Stop" and group == previous_stop:
+                handler["timeout"] = STOP_TIMEOUT_SECONDS
+                upgraded_stop = True
             if event not in EVENTS or group != registration(event, command) or event in found:
                 raise ValueError(f"Conflicto en hooks.json ({event}): registro de revisión diferente o duplicado.")
             found.add(event)
-        if action == "install" and found == set(EVENTS) or action == "uninstall" and not found:
-            return False
         if action == "install":
+            if found == set(EVENTS) and not upgraded_stop:
+                return False
             for event in EVENTS:
                 if event not in found:
                     hooks.setdefault(event, []).append(registration(event, command))
         else:
+            if not found:
+                return False
             for event in found:
                 hooks[event].remove(registration(event, command))
                 if not hooks[event]:

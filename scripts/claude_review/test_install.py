@@ -62,6 +62,43 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(set(self.read()["hooks"]), set(install.EVENTS))
         self.assertFalse((self.config / "config.toml").exists())
 
+    def previous_config(self):
+        self.run_action()
+        doc = self.read()
+        current, = doc["hooks"]["Stop"]
+        current["hooks"][0]["timeout"] = 105
+        foreign = {"hooks": [{"type": "command", "command": "other-review", "timeout": 105}]}
+        doc["hooks"]["Stop"] = [foreign, current]
+        doc["description"] = "preserve custom configuration"
+        self.write(doc)
+        return doc
+
+    def test_upgrades_old_stop_in_place_and_second_install_preserves_bytes(self):
+        expected = self.previous_config()
+        self.assertTrue(self.run_action())
+        expected["hooks"]["Stop"][1]["hooks"][0]["timeout"] = 330
+        self.assertEqual(self.read(), expected)
+        first = self.target.read_bytes()
+        self.assertFalse(self.run_action())
+        self.assertEqual(self.target.read_bytes(), first)
+
+    def test_uninstalls_legacy_stop_and_keeps_neighboring_hooks(self):
+        doc = self.previous_config()
+        self.assertTrue(self.run_action("uninstall"))
+        self.assertEqual(self.read(), {"description": doc["description"],
+                                       "hooks": {"Stop": doc["hooks"]["Stop"][:1]}})
+
+    def test_conflict_after_legacy_stop_leaves_original_file_untouched(self):
+        doc = self.previous_config()
+        duplicate = install.registration("Stop", install.command_for(self.runner / "review.py", self.manifest))
+        doc["hooks"]["Stop"].append(duplicate)
+        self.write(doc)
+        previous = self.target.read_bytes()
+        for action in ("install", "uninstall"):
+            with self.assertRaisesRegex(ValueError, "Conflicto"):
+                self.run_action(action)
+            self.assertEqual(self.target.read_bytes(), previous)
+
     def test_invalid_config_stays_byte_identical(self):
         for bad in (b"bad json", b'{"hooks":{},"hooks":{}}', b'{"hooks":{"Stop":{}}}',
                     b'{"hooks":{"Stop":[{"hooks":[4]}]}}'):
