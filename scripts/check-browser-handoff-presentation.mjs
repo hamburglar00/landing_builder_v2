@@ -29,11 +29,20 @@ const account = {
 const session = { active: true, entry_confirmed: true, entry_id: account.entry_id };
 const entryWait = { enabled: false, seconds: 4, continueButtonEnabled: true };
 
+async function visitWithBrowserPass(page, path) {
+  // Use the pass that the page prepares with its own wallet and timing options.
+  await Promise.all([
+    page.waitForResponse(response => response.url() === origin + "/api/session/browser-transfer"
+      && response.request().method() === "POST"),
+    page.goto(origin + path),
+  ]);
+  assert.equal(await page.evaluate(() => window.gatewayBrowserTransfer.prepare()), true);
+}
+
 async function checkContinue(page, path, android, control = false) {
-  await page.goto(origin + path);
+  await visitWithBrowserPass(page, path);
   const button = page.locator(path === "/318" ? "#agency-continue" : "#continue");
   await button.waitFor();
-  await page.waitForFunction(() => window.gatewayBrowserTransfer?.prepare());
   await button.tap();
   const dialog = page.locator("dialog.gateway-browser-guide");
   if (control) {
@@ -60,10 +69,9 @@ async function checkContinue(page, path, android, control = false) {
 }
 
 async function checkExternalContinuation(browser, page, browserTransferPage, android) {
-  await page.goto(origin + "/prepare?t=p1.fixture");
+  await visitWithBrowserPass(page, "/prepare?t=p1.fixture");
   const next = page.locator("#continue");
   await next.waitFor();
-  await page.waitForFunction(() => window.gatewayBrowserTransfer?.prepare());
   await next.tap();
   await page.waitForFunction(() => window.fixtureExternalRequests.length === 1);
   const [request] = await page.evaluate(() => window.fixtureExternalRequests);
@@ -174,7 +182,7 @@ for (const engine of [chromium, webkit]) {
             }
             if (pathname === "/entry") return route.fulfill({ contentType: "text/html", body: "<title>Casino de prueba</title>" });
             if (pathname === "/api/session/browser-transfer") {
-              assert.ok([proof, "fixture"].includes(route.request().postDataJSON().entry_confirmation));
+              assert.equal(route.request().postDataJSON().entry_confirmation, proof);
               return route.fulfill({ json: { url: browserPass, expiresAt: Date.now() + 30000 } });
             }
             if (assetPaths.has(pathname)) {
@@ -208,12 +216,10 @@ for (const engine of [chromium, webkit]) {
             }));
             for (const path of ["/318", "/prepare"]) {
               await page.setViewportSize({ width: 320, height: 720 });
-              await page.goto(origin + path);
-              await page.waitForFunction(() => window.gatewayBrowserTransfer?.kind === "android");
-              await page.evaluate(async () => {
-                await window.gatewayBrowserTransfer.prepare("fixture");
-                window.gatewayBrowserTransfer.open({ onStay: () => document.body.dataset.stayed = "true" });
-              });
+              await visitWithBrowserPass(page, path);
+              assert.equal(await page.evaluate(() => window.gatewayBrowserTransfer.open({
+                onStay: () => document.body.dataset.stayed = "true",
+              })), true);
               const dialog = page.getByRole("dialog");
               const badge = dialog.locator(".ig-badge img");
               await badge.waitFor();
@@ -248,12 +254,8 @@ for (const engine of [chromium, webkit]) {
             console.log(engine.name(), skin || code, "Android branded handoff for agency and landing PASS");
             continue;
           }
-          await page.goto(origin + "/318");
-          await page.waitForFunction(() => window.gatewayBrowserTransfer);
-          await page.evaluate(async () => {
-            await window.gatewayBrowserTransfer.prepare("fixture");
-            window.gatewayBrowserTransfer.open();
-          });
+          await visitWithBrowserPass(page, "/318");
+          assert.equal(await page.evaluate(() => window.gatewayBrowserTransfer.open()), true);
           const dialog = page.getByRole("dialog");
           await dialog.locator(".ig-badge img").waitFor();
           const appearance = await dialog.evaluate(el => {
