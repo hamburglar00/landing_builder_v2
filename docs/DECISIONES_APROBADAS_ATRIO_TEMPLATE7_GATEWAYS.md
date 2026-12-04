@@ -4,6 +4,14 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## 04/12 — Reclamos de promociones, comprobantes y retiros en el chat
+
+Al tocar «Reclamar» en una promoción, el reclamo queda en la conversación para el asesor. Atrio omite el envío de ese mensaje automático al bot de PBAdmin. Una consulta que el jugador escribe sobre un bono sigue el circuito habitual.
+
+Si la revisión identifica que el archivo es una captura del casino, el jugador debe recibir una indicación clara para enviar el comprobante. En el Inbox, la referencia de la transferencia se muestra debajo del adjunto del que se extrajo. Una referencia leída identifica lo que figura en el archivo. La confirmación de la carga sigue dependiendo de API2.
+
+El chip Retirar abre una tarjeta en la conversación. El jugador puede seguir leyendo y escribiendo mientras completa el importe y el destino. Ambos campos deben distinguirse del fondo en los temas del chat. El envío explícito de la solicitud conserva las validaciones habituales.
+
 ## 02/12 — Verificación de juegos y diagnóstico de errores
 
 La apertura de juegos es parte del recorrido de los cuatro gateways. Antes de darla por aprobada, verificar dos o tres juegos por proveedor en cada casino, en Android e iPhone físicos. Incluir las distintas rutas de lanzamiento, esperar el tablero completo, comprobar un control que no ejecute una apuesta y volver al mismo chat en el lobby. Comprobar el giro en modo demo o con saldo sin valor real. Registrar el resultado por juego y dispositivo.

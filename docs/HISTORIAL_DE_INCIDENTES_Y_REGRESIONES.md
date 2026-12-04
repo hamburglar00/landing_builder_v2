@@ -13,6 +13,22 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Atrio — silencio tras una captura del casino y respuesta adicional al reclamar un bono
+
+**04/12/2026.** El 02/12 a las 00:41, dos imágenes en la misma conversación recibieron el acuse de lectura. API2 identificó ambas como capturas del casino (`casino_game_detected`). Su respuesta histórica pedía datos para retirar y el filtro de Atrio la omitió. El siguiente adjunto de esa conversación sí se procesó como comprobante. La corrección local muestra una indicación para enviar el comprobante correcto cuando el bot vinculado es Full Carga y permite el aviso de comprobante inválido. En el Inbox se consulta la referencia extraída del adjunto para acompañar sus estados.
+
+El 03/12 a las 16:50:38, tocar «Reclamar» guardó el reclamo de promoción. El envío de ese mensaje a API2 como texto del jugador generó una respuesta `bonus_info` a las 16:50:41. La corrección local excluye `promotion_claim` de esa entrega. El asesor conserva el reclamo y su aviso. La prueba reproduce el mismo texto enviado con el botón y escrito por el jugador, incluidos los reintentos.
+
+Las pruebas de estas correcciones usan conversaciones y servicios simulados. Queda repetir ambos casos luego de la publicación. Los registros anteriores no establecen la fecha en que comenzó cada comportamiento.
+
+## Atrio — apertura del panel y tarjeta de retiro
+
+**04/12/2026.** Se reportaron unos 15 segundos de pantalla blanca al abrir la app instalada y lentitud en escritorio. El panel consultaba las estadísticas históricas incluso cuando abría el Inbox o Usuarios. La corrección local obtiene ese resumen al abrir Datos y permite reutilizar en la PWA los scripts y estilos de Next que el servidor ha marcado como inmutables. Las páginas autenticadas siguen cargándose desde la red.
+
+En Chromium móvil, con una sesión de asesor de prueba y una demora controlada de 1,5 s en la consulta estadística, el panel tardó 2,16 s antes y 1,02 s después en la primera apertura. En escritorio, 2,49 s y 0,90 s. Una ejecución por condición. La verificación pendiente para este reporte es la apertura desde el teléfono original después de publicar.
+
+En el chat, Retirar ya se dibujaba dentro del hilo. Al agregarse siempre al final quedaba por debajo de los mensajes posteriores y los campos podían confundirse con la tarjeta. La corrección conserva su posición cronológica. Las pruebas en Chromium y WebKit ejercitan el borrador, un mensaje posterior, la validación del destino y un único envío explícito en las cuatro marcas.
+
 ## Integración Meta CAPI — prueba de conexión y autocompletado del alta
 
 El 04/12/2026 se reportó que al añadir un píxel aparecían un correo y una contraseña ajenos al formulario. El alta inicializaba ambos campos vacíos. La disposición de los campos permitía al navegador o al gestor de contraseñas interpretarlos como un inicio de sesión. En Builder la edición también carecía de acceso a la prueba disponible en el alta. En NexoBet el control quedaba dentro de las credenciales desplegables.
