@@ -46,6 +46,7 @@ import {
   columnsForTableView,
   conversionMatchesTableSearch,
   displayConversionStage,
+  internalColumnValue,
   displayInternalConversionStage,
   displayMetaOriginEvidence,
   formatIntegerWithThousands,
@@ -64,6 +65,8 @@ import {
   type ConversionTableView,
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
+import { ConversionCapiCell } from "@/components/conversiones/ConversionCapiCell";
+import { getCapiColumn } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
 import ConversionLogFilters from "@/components/conversiones/ConversionLogFilters";
@@ -91,7 +94,6 @@ import {
   estadoBadge,
   isSuccessfulMetaResponse,
   levelBadge,
-  statusText,
 } from "@/components/conversiones/ConversionPageUi";
 import type { LandingPerformanceFilterOption } from "@/components/conversiones/GerenciasPerformancePanel";
 import {
@@ -158,16 +160,6 @@ const URL_TABS = new Set<Tab>([
   "logs",
 ]);
 
-function formatRawPayload(value: unknown) {
-  const s = String(value ?? "").trim();
-  if (!s) return "-";
-  try {
-    return JSON.stringify(JSON.parse(s), null, 2);
-  } catch {
-    return s;
-  }
-}
-
 function extractGerenciaIdFromLabel(label: string | null | undefined): string {
   const match = String(label ?? "").match(/\(ID\s*(\d+)\)/i);
   return match?.[1] ?? "";
@@ -220,96 +212,6 @@ function normalizeVisibleColumnName(col: string): string {
   }
 }
 
-function RawPayloadCell({ col, value, className }: { col: ColKey; value: unknown; className: string }) {
-  const [tooltip, setTooltip] = useState<{
-    left: number;
-    top: number;
-    width: number;
-    maxHeight: number;
-  } | null>(null);
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestMouseRef = useRef<React.MouseEvent | null>(null);
-  const formatted = formatRawPayload(value);
-  const preview = truncateText(String(value ?? "") || "-", 35);
-
-  const updateTooltipPosition = (event: React.MouseEvent) => {
-    const margin = 12;
-    const gap = 14;
-    const width = Math.min(780, window.innerWidth - margin * 2);
-    const maxHeight = Math.min(720, window.innerHeight - margin * 2);
-    let left = event.clientX + gap;
-    let top = event.clientY + gap;
-
-    if (left + width > window.innerWidth - margin) {
-      left = window.innerWidth - width - margin;
-    }
-    if (top + maxHeight > window.innerHeight - margin) {
-      top = window.innerHeight - maxHeight - margin;
-    }
-
-    setTooltip({ left: Math.max(margin, left), top: Math.max(margin, top), width, maxHeight });
-  };
-
-  const handleMouseEnter = (event: React.MouseEvent) => {
-    latestMouseRef.current = event;
-    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    hoverTimerRef.current = setTimeout(() => {
-      if (latestMouseRef.current) updateTooltipPosition(latestMouseRef.current);
-      hoverTimerRef.current = null;
-    }, 1500);
-  };
-
-  const handleMouseMove = (event: React.MouseEvent) => {
-    latestMouseRef.current = event;
-    if (tooltip) updateTooltipPosition(event);
-  };
-
-  const handleMouseLeave = () => {
-    latestMouseRef.current = null;
-    if (hoverTimerRef.current) {
-      clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    setTooltip(null);
-  };
-
-  return (
-    <td
-      key={col}
-      className={`${className} max-w-[220px] truncate cursor-help`}
-      onMouseEnter={handleMouseEnter}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-    >
-      {preview}
-      {tooltip && (
-        <div
-          className="fixed z-[9999] overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950/95 p-3 text-left shadow-2xl shadow-black/60 backdrop-blur"
-          style={{
-            left: tooltip.left,
-            top: tooltip.top,
-            width: tooltip.width,
-            maxHeight: tooltip.maxHeight,
-          }}
-        >
-          <div className="mb-2 flex items-center justify-between gap-3 border-b border-zinc-800 pb-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-300">
-              Payload completo
-            </span>
-            <span className="text-[10px] text-zinc-500">Contact / Lead / Purchase</span>
-          </div>
-          <pre
-            className="overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-zinc-200"
-            style={{ maxHeight: tooltip.maxHeight - 48 }}
-          >
-            {formatted}
-          </pre>
-        </div>
-      )}
-    </td>
-  );
-}
-
 function cellValue(
   c: ConversionRow,
   col: ColKey,
@@ -325,6 +227,11 @@ function cellValue(
     hour: "2-digit", minute: "2-digit", second: "2-digit",
     hour12: false,
   });
+
+  const capi = getCapiColumn(col);
+  if (capi) return <ConversionCapiCell key={col} row={c} column={capi} />;
+  const milestone = internalColumnValue(c, col);
+  if (milestone !== undefined) return <td key={col} className={dimMono} title={milestone}>{milestone}</td>;
 
   switch (col) {
     case "internal_event": return <td key={col} className={cell}>{displayInternalConversionStage(c, view === "technical")}</td>;
@@ -363,22 +270,13 @@ function cellValue(
     case "atrio_client_id": return <td key={col} className={dimMono} title={tip(c.atrio_client_id)}>{c.atrio_client_id ? truncateId(c.atrio_client_id) : "-"}</td>;
     case "atrio_slug": return <td key={col} className={dim} title={tip(c.atrio_slug)}>{c.atrio_slug || "-"}</td>;
     case "atrio_players_id": return <td key={col} className={dimMono} title={tip(c.atrio_players_id)}>{c.atrio_players_id || "-"}</td>;
-    case "contact_event_id": return <td key={col} className={dimMono} title={c.contact_event_id}>{truncateId(c.contact_event_id)}</td>;
-    case "contact_event_time": return <td key={col} className={dim} title={tip(c.contact_event_time)}>{c.contact_event_time ?? "-"}</td>;
     case "sendContactPixel": return <td key={col} className={dim} title={tip(c.sendContactPixel)}>{view === "friendly" ? (c.sendContactPixel ? "Sí" : "No") : (c.sendContactPixel ? "true" : "false")}</td>;
-    case "contact_payload_raw": return <RawPayloadCell key={col} col={col} value={c.contact_payload_raw} className={dim} />;
-    case "lead_event_id": return <td key={col} className={dimMono} title={c.lead_event_id}>{truncateId(c.lead_event_id)}</td>;
-    case "lead_event_time": return <td key={col} className={dim} title={tip(c.lead_event_time)}>{c.lead_event_time ?? "-"}</td>;
-    case "lead_payload_raw": return <RawPayloadCell key={col} col={col} value={c.lead_payload_raw} className={dim} />;
-    case "purchase_event_id": return <td key={col} className={dimMono} title={c.purchase_event_id}>{truncateId(c.purchase_event_id)}</td>;
-    case "purchase_event_time": return <td key={col} className={dim} title={tip(c.purchase_event_time)}>{c.purchase_event_time ?? "-"}</td>;
-    case "purchase_payload_raw": return <RawPayloadCell key={col} col={col} value={c.purchase_payload_raw} className={dim} />;
     case "test_event_code": return <td key={col} className={dimMono} title={tip(c.test_event_code)}>{c.test_event_code || "-"}</td>;
     case "timestamp": return <td key={col} className={dim} title={timestampText}>{timestampText}</td>;
     case "clientIP": return <td key={col} className={dimMono} title={tip(c.client_ip)}>{c.client_ip || "-"}</td>;
     case "agentuser": return <td key={col} className={dim} title={c.agent_user || "-"}>{truncateText(c.agent_user || "-", 35)}</td>;
     case "estado": {
-      const isRepeat = internalConversionStage(c) === "purchase" && c.observaciones?.includes("REPEAT");
+      const isRepeat = c.purchase_type === "repeat" || c.observaciones?.includes("REPEAT");
       return <td key={col} className={cell}>{estadoBadge(displayConversionStage(c), isRepeat)}</td>;
     }
     case "valor": return <td key={col} className={`${cell} text-zinc-200`} title={tip(c.valor)}>{c.valor > 0 ? formatIntegerWithThousands(c.valor) : "-"}</td>;
@@ -387,10 +285,6 @@ function cellValue(
     case "purchase_type": return <td key={col} className={dim} title={tip(c.purchase_type)}>{view === "friendly" ? friendlyPurchaseType(c.purchase_type) : (c.purchase_type || "-")}</td>;
     case "purchase_capi_route": return <td key={col} className={dim} title={tip(c.purchase_capi_route)}>{c.purchase_capi_route || "-"}</td>;
     case "purchase_capi_route_reason": return <td key={col} className={dim} title={tip(c.purchase_capi_route_reason)}>{c.purchase_capi_route_reason || "-"}</td>;
-    case "contact_status_capi": return <td key={col} className={cell} title={tip(c.contact_status_capi)}>{statusText(c.contact_status_capi)}</td>;
-    case "lead_status_capi": return <td key={col} className={cell} title={tip(c.lead_status_capi)}>{statusText(c.lead_status_capi)}</td>;
-    case "registration_status_capi": return <td key={col} className={cell} title={tip(c.registration_status_capi ?? "")}>{statusText(c.registration_status_capi ?? "")}</td>;
-    case "purchase_status_capi": return <td key={col} className={cell} title={tip(c.purchase_status_capi)}>{statusText(c.purchase_status_capi)}</td>;
     case "observaciones": return <td key={col} className={`${cell} text-zinc-500 max-w-[200px] truncate`} title={c.observaciones}>{c.observaciones || "-"}</td>;
     case "external_id": return <td key={col} className={dimMono} title={tip(c.external_id)}>{c.external_id ? truncateId(c.external_id) : "-"}</td>;
     case "landing_resolution": return <td key={col} className={dim} title={landingResolutionLabel(c.landing_resolution)}>{landingResolutionLabel(c.landing_resolution)}</td>;

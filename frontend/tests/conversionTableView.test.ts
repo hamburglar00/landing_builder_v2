@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ConversionRow } from "../lib/conversionsDb";
+import type { MetaCapiTrace } from "../lib/conversionCapiTrace";
+import { getCapiColumn, readCapiColumn } from "../components/conversiones/conversionCapiColumns";
 import {
   ALL_COLUMNS,
   columnLabel,
@@ -41,12 +44,12 @@ test("an internal conversation without a public event does not invent a Meta Lea
   assert.equal(displayConversionStage(registered), "Sin evento Meta");
 });
 
-test("visible gateway greeting uses Lead amber without inventing a message or overriding a purchase", () => {
+test("an unmapped gateway greeting keeps the selected CTA color without overriding a purchase", () => {
   const cta = { internal_events_version: 1, cta_clicked_event_id: "cta-a", lead_event_id: "cta-a", estado: "lead" };
   const account = { ...cta, confirmed_registration_event_id: "account-a" };
   const entry = { ...account, gateway_entry_event_id: "greeting-a", gateway_entry_event_time: 100 };
   const message = { ...entry, conversation_started_event_id: "human-a" };
-  assert.equal(conversionRowColor(cta), "bg-zinc-950/40");
+  assert.equal(conversionRowColor(cta), "bg-amber-950/18");
   assert.equal(conversionRowColor(account), conversionRowColor(cta));
   assert.equal(displayInternalConversionStage(entry), "Ingresó al gateway");
   assert.equal(displayInternalConversionStage(entry, true), "gateway_visible_entry");
@@ -58,6 +61,69 @@ test("visible gateway greeting uses Lead amber without inventing a message or ov
   assert.equal(displayInternalConversionStage(paid), "Compra confirmada");
   assert.equal(conversionRowColor(paid), "bg-rose-950/18");
   assert.equal(conversionRowColor({ ...paid, purchase_type: "repeat" }), "bg-violet-950/20");
+});
+
+function trace(name: MetaCapiTrace["event_name"], event_time: number, milestone: string): MetaCapiTrace {
+  return { event_id: `${name}-${event_time}`, event_name: name, event_time, source_milestone: milestone,
+    delivery_status: "pending", http_status: null, events_received: null, input_payload: null, request_payload: null, response_payload: null };
+}
+
+test("CAPI colors follow reached milestones even when pending or failed and keep purchases last", () => {
+  const view = trace("ViewContent", 10, "landing_view");
+  const checkout = trace("InitiateCheckout", 12, "username_requested");
+  const registration = trace("CompleteRegistration", 13, "username_sent");
+  const cta = { internal_events_version: 1, contact_event_id: "cta", contact_event_time: 11, estado: "contact" };
+  assert.equal(conversionRowColor({ ...cta, capi_traces: [view] }), "bg-zinc-950/40");
+  assert.equal(conversionRowColor({ ...cta, contact_event_time: 10, capi_traces: [view] }), "bg-zinc-950/40");
+  assert.equal(conversionRowColor({ ...cta, contact_status_capi: "skipped_contact_capi_disabled", capi_traces: [view] }), "bg-blue-950/25");
+  assert.equal(displayConversionStage({ ...cta, lead_event_id: "cta", lead_event_time: 11, lead_status_capi: "skipped_lead_capi_disabled", capi_traces: [view] }), "ViewContent");
+  assert.equal(displayConversionStage({ ...cta, registration_event_id: "cta", registration_event_time: 11, registration_status_capi: "skipped_registration_capi_disabled", capi_traces: [view] }), "ViewContent");
+  const observed = { ...cta, conversation_started_event_id: "message", capi_traces: [view, checkout] };
+  assert.equal(conversionRowColor(observed), "bg-emerald-950/25");
+  assert.equal(displayConversionStage(observed), "InitiateCheckout");
+  assert.equal(conversionRowColor({ ...observed, capi_traces: [{ ...registration, delivery_status: "failed" }] }), "bg-sky-950/25");
+  assert.equal(conversionRowColor({ ...observed, purchase_event_id: "paid" }), "bg-rose-950/18");
+  assert.equal(conversionRowColor({ ...observed, purchase_event_id: "paid2", purchase_type: "repeat" }), "bg-violet-950/20");
+  assert.equal(displayConversionStage({ ...observed, lead_event_id: "next", lead_event_time: 20 }), "lead");
+});
+
+test("a WhatsApp message routed through the journey sender does not invent a legacy Lead", () => {
+  const row = { internal_events_version: 1, estado: "lead", contact_event_id: "cta",
+    lead_event_id: "message", lead_event_time: 50, conversation_started_event_id: "message", lead_attribution_status: "promo_match",
+    lead_payload_raw: '{"action":"FIRST_CUSTOMER_MESSAGE"}', capi_traces: [trace("ViewContent", 40, "landing_view")] };
+  assert.equal(displayConversionStage(row), "ViewContent");
+  assert.equal(displayConversionStage({ ...row, capi_traces: [...row.capi_traces, trace("Lead", 50, "first_message")] }), "lead");
+  assert.equal(displayConversionStage({ ...row, lead_status_capi: "error" }), "lead");
+  assert.equal(readCapiColumn(row as ConversionRow, getCapiColumn("lead_payload_raw")!).incoming, row.lead_payload_raw);
+  const requested = { ...row, mkt_username_requested_at: "2026-12-01T00:01:00Z" };
+  const delivered = { ...requested, mkt_username_sent_at: "2026-12-01T00:02:00Z" };
+  assert.equal(displayInternalConversionStage(requested), "Solicitud de usuario");
+  assert.equal(displayInternalConversionStage(delivered), "Usuario entregado");
+  assert.equal(displayInternalConversionStage(delivered, true), "username_sent");
+  assert.equal(displayConversionStage(delivered), "ViewContent");
+  assert.equal(displayInternalConversionStage({ ...delivered, purchase_confirmed_event_id: "purchase" }), "Compra confirmada");
+});
+
+test("event cells show the latest matching attempt, preserve all payloads and fall back to historical values", () => {
+  const first = trace("CompleteRegistration", 100, "first_message");
+  const second = { ...trace("CompleteRegistration", 110, "username_sent"), delivery_status: "failed" as const };
+  const row = { registration_event_id: "old", registration_event_time: 5, registration_status_capi: "enviado",
+    registration_payload_raw: '{"action":"COMPLETEREGISTRATION"}', capi_traces: [first, second] } as ConversionRow;
+  for (const prefix of ["contact", "view_content", "lead", "registration", "initiate_checkout", "purchase"]) {
+    for (const part of ["event_id", "event_time", "status_capi", "payload_raw"]) {
+      const key = `${prefix}_${part}`;
+      assert.ok(ALL_COLUMNS.includes(key as ConversionColumnKey) && getCapiColumn(key), key);
+    }
+  }
+  const read = (col: string, data = row) => readCapiColumn(data, getCapiColumn(col)!);
+  assert.equal(read("registration_event_id").value, second.event_id);
+  assert.equal(read("registration_event_time").value, "110");
+  assert.equal(read("registration_status_capi").value, "failed");
+  assert.deepEqual(read("registration_payload_raw").traces, [first, second]);
+  assert.equal(read("registration_payload_raw").incoming, row.registration_payload_raw);
+  assert.equal(read("registration_status_capi", { ...row, registration_event_time: 120 }).value, "enviado");
+  assert.equal(read("registration_event_id", { ...row, capi_traces: undefined }).value, "old");
+  assert.equal(read("initiate_checkout_status_capi").value, "");
 });
 
 const EXPECTED_HIDDEN_COLUMNS: ConversionColumnKey[] = [
@@ -137,6 +203,9 @@ const EXPECTED_HIDDEN_COLUMNS: ConversionColumnKey[] = [
   "cta_clicked_event_id", "cta_clicked_event_time",
   "conversation_started_event_id", "conversation_started_event_time",
   "purchase_confirmed_event_id", "purchase_confirmed_event_time",
+  "view_content_event_id", "view_content_event_time", "view_content_status_capi", "view_content_payload_raw",
+  "initiate_checkout_event_id", "initiate_checkout_event_time", "initiate_checkout_status_capi", "initiate_checkout_payload_raw",
+  "mkt_username_requested_at", "mkt_username_sent_at",
 ];
 
 test("la vista reducida oculta exactamente las columnas técnicas solicitadas", () => {

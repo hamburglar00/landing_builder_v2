@@ -46,6 +46,7 @@ import {
   columnsForTableView,
   conversionMatchesTableSearch,
   displayConversionStage,
+  internalColumnValue,
   displayInternalConversionStage,
   displayMetaOriginEvidence,
   formatIntegerWithThousands,
@@ -64,6 +65,8 @@ import {
   type ConversionTableView,
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
+import { ConversionCapiCell } from "@/components/conversiones/ConversionCapiCell";
+import { getCapiColumn } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
 import ConversionLogFilters from "@/components/conversiones/ConversionLogFilters";
@@ -90,7 +93,6 @@ import {
   estadoBadge,
   isSuccessfulMetaResponse,
   levelBadge,
-  statusText,
 } from "@/components/conversiones/ConversionPageUi";
 import {
   SingleCurrencyRequired,
@@ -167,16 +169,16 @@ function cellValue(
   const dim = `${cell} text-zinc-400`;
   const dimMono = `${dim} font-mono`;
   const tip = (v: unknown) => String(v ?? "-") || "-";
-  const tipRawJson = (v: unknown) => {
-    const s = String(v ?? "").trim();
-    if (!s) return "-";
-    try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; }
-  };
   const timestampText = new Date(c.created_at).toLocaleString("es-AR", {
     year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
     hour12: false,
   });
+
+  const capi = getCapiColumn(col);
+  if (capi) return <ConversionCapiCell key={col} row={c} column={capi} />;
+  const milestone = internalColumnValue(c, col);
+  if (milestone !== undefined) return <td key={col} className={dimMono} title={milestone}>{milestone}</td>;
 
   switch (col) {
     case "internal_event": return <td key={col} className={cell}>{displayInternalConversionStage(c, view === "technical")}</td>;
@@ -215,22 +217,13 @@ function cellValue(
     case "atrio_client_id": return <td key={col} className={dimMono} title={tip(c.atrio_client_id)}>{c.atrio_client_id ? truncateId(c.atrio_client_id) : "-"}</td>;
     case "atrio_slug": return <td key={col} className={dim} title={tip(c.atrio_slug)}>{c.atrio_slug || "-"}</td>;
     case "atrio_players_id": return <td key={col} className={dimMono} title={tip(c.atrio_players_id)}>{c.atrio_players_id || "-"}</td>;
-    case "contact_event_id": return <td key={col} className={dimMono} title={c.contact_event_id}>{truncateId(c.contact_event_id)}</td>;
-    case "contact_event_time": return <td key={col} className={dim} title={tip(c.contact_event_time)}>{c.contact_event_time ?? "-"}</td>;
     case "sendContactPixel": return <td key={col} className={dim} title={tip(c.sendContactPixel)}>{view === "friendly" ? (c.sendContactPixel ? "Sí" : "No") : (c.sendContactPixel ? "true" : "false")}</td>;
-    case "contact_payload_raw": return <td key={col} className={`${dim} max-w-[220px] truncate`} title={tipRawJson(c.contact_payload_raw)}>{truncateText(c.contact_payload_raw || "-", 35)}</td>;
-    case "lead_event_id": return <td key={col} className={dimMono} title={c.lead_event_id}>{truncateId(c.lead_event_id)}</td>;
-    case "lead_event_time": return <td key={col} className={dim} title={tip(c.lead_event_time)}>{c.lead_event_time ?? "-"}</td>;
-    case "lead_payload_raw": return <td key={col} className={`${dim} max-w-[220px] truncate`} title={tipRawJson(c.lead_payload_raw)}>{truncateText(c.lead_payload_raw || "-", 35)}</td>;
-    case "purchase_event_id": return <td key={col} className={dimMono} title={c.purchase_event_id}>{truncateId(c.purchase_event_id)}</td>;
-    case "purchase_event_time": return <td key={col} className={dim} title={tip(c.purchase_event_time)}>{c.purchase_event_time ?? "-"}</td>;
-    case "purchase_payload_raw": return <td key={col} className={`${dim} max-w-[220px] truncate`} title={tipRawJson(c.purchase_payload_raw)}>{truncateText(c.purchase_payload_raw || "-", 35)}</td>;
     case "test_event_code": return <td key={col} className={dimMono} title={tip(c.test_event_code)}>{c.test_event_code || "-"}</td>;
     case "timestamp": return <td key={col} className={dim} title={timestampText}>{timestampText}</td>;
     case "clientIP": return <td key={col} className={dimMono} title={tip(c.client_ip)}>{c.client_ip || "-"}</td>;
     case "agentuser": return <td key={col} className={dim} title={c.agent_user || "-"}>{truncateText(c.agent_user || "-", 35)}</td>;
     case "estado": {
-      const isRepeat = internalConversionStage(c) === "purchase" && c.observaciones?.includes("REPEAT");
+      const isRepeat = c.purchase_type === "repeat" || c.observaciones?.includes("REPEAT");
       return <td key={col} className={cell}>{estadoBadge(displayConversionStage(c), isRepeat)}</td>;
     }
     case "valor": return <td key={col} className={`${cell} text-zinc-200`} title={tip(c.valor)}>{c.valor > 0 ? formatIntegerWithThousands(c.valor) : "-"}</td>;
@@ -239,10 +232,6 @@ function cellValue(
     case "purchase_type": return <td key={col} className={dim} title={tip(c.purchase_type)}>{view === "friendly" ? friendlyPurchaseType(c.purchase_type) : (c.purchase_type || "-")}</td>;
     case "purchase_capi_route": return <td key={col} className={dim} title={tip(c.purchase_capi_route)}>{c.purchase_capi_route || "-"}</td>;
     case "purchase_capi_route_reason": return <td key={col} className={dim} title={tip(c.purchase_capi_route_reason)}>{c.purchase_capi_route_reason || "-"}</td>;
-    case "contact_status_capi": return <td key={col} className={cell} title={tip(c.contact_status_capi)}>{statusText(c.contact_status_capi)}</td>;
-    case "lead_status_capi": return <td key={col} className={cell} title={tip(c.lead_status_capi)}>{statusText(c.lead_status_capi)}</td>;
-    case "registration_status_capi": return <td key={col} className={cell} title={tip(c.registration_status_capi ?? "")}>{statusText(c.registration_status_capi ?? "")}</td>;
-    case "purchase_status_capi": return <td key={col} className={cell} title={tip(c.purchase_status_capi)}>{statusText(c.purchase_status_capi)}</td>;
     case "observaciones": return <td key={col} className={`${cell} text-zinc-500 max-w-[200px] truncate`} title={c.observaciones}>{c.observaciones || "-"}</td>;
     case "external_id": return <td key={col} className={dimMono} title={tip(c.external_id)}>{c.external_id ? truncateId(c.external_id) : "-"}</td>;
     case "landing_resolution": return <td key={col} className={dim} title={landingResolutionLabel(c.landing_resolution)}>{landingResolutionLabel(c.landing_resolution)}</td>;

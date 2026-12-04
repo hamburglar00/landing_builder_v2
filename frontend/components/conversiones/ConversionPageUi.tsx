@@ -348,7 +348,9 @@ export function ConversionPagination({
 
 export function estadoBadge(estado: string, isRepeat = false) {
   const normalized = estado === "LeadSubmitted" ? "lead" : estado === "CompleteRegistration" ? "registration" : estado;
-  const cls =
+  const extraClass = estado === "ViewContent" ? "bg-blue-950 text-blue-300"
+    : estado === "InitiateCheckout" ? "bg-emerald-950 text-emerald-300" : null;
+  const cls = extraClass ?? (
     normalized === "purchase" && isRepeat
       ? "bg-violet-950 text-violet-300"
       : normalized === "purchase"
@@ -357,7 +359,7 @@ export function estadoBadge(estado: string, isRepeat = false) {
           ? "bg-amber-950 text-amber-300"
           : normalized === "registration"
             ? "bg-sky-950 text-sky-300"
-            : "bg-zinc-800 text-zinc-400";
+            : "bg-zinc-800 text-zinc-400");
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${cls}`}>
       {normalized === "purchase" && isRepeat ? "purchase repeat" : normalized === "registration" ? "CompleteRegistration" : estado}
@@ -366,9 +368,10 @@ export function estadoBadge(estado: string, isRepeat = false) {
 }
 
 export function statusText(status: string) {
-  if (status === "enviado") return <span className="text-emerald-400">enviado</span>;
+  if (status === "pending") return <span className="text-amber-300">pendiente</span>;
+  if (status === "enviado" || status === "sent") return <span className="text-emerald-400">enviado</span>;
   if (status === "unconfirmed_meta_receipt") return <span className="text-amber-300">sin confirmación: requiere revisión</span>;
-  if (status === "error") return <span className="text-red-400">error</span>;
+  if (status === "error" || status === "failed") return <span className="text-red-400">error</span>;
   if (status === "skipped_meta_crawler") return <span className="text-zinc-400">omitido bot meta</span>;
   if (status === "skipped_contact_capi_disabled") return <span className="text-amber-300">omitido: Contact desactivado</span>;
   if (status === "skipped_lead_capi_disabled") return <span className="text-amber-300">omitido: Lead desactivado</span>;
