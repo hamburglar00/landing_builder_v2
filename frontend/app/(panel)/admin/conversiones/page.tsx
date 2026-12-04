@@ -1,6 +1,5 @@
 ﻿"use client";
 
-import { internalConversionStage } from "@/lib/internalConversionEvents";
 import { MetaTransportDetails } from "@/components/conversiones/MetaTransportDetails";
 
 import { ActionNotice, useActionResult } from "@/components/ui/ActionNotice";

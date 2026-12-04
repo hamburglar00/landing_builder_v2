@@ -22,6 +22,20 @@ test("the canonical registration stage displays the actual CompleteRegistration 
   assert.equal(displayConversionStage({estado:"lead",source_platform:"whatsapp_cloud_api"}),"LeadSubmitted");
 });
 
+test("historical rows without journey traces retain their stored Meta stage in the table and PDF", async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://example.supabase.co";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+  const { conversionPdfCellText } = await import("../components/conversiones/exportConversionTablePdf");
+  for (const capi_traces of [undefined, []]) {
+    const historical = { capi_traces, estado: "lead", source_platform: "whatsapp_cloud_api",
+      contact_event_id: "original-cta", lead_event_id: "original-lead", lead_status_capi: "skipped_lead_capi_disabled" } as ConversionRow;
+    assert.equal(displayConversionStage(historical), "LeadSubmitted");
+    assert.equal(conversionPdfCellText(historical, "estado"), "LeadSubmitted");
+    assert.equal(displayConversionStage({ ...historical, estado: "registration" }), "CompleteRegistration");
+    assert.equal(displayConversionStage({ ...historical, estado: "contact", purchase_event_id: "old-copy" }), "contact");
+  }
+});
+
 test("the table and PDF distinguish operational stages from accepted Meta events", () => {
   const row = { internal_events_version: 1, cta_clicked_event_id: "cta", cta_clicked_event_time: 100,
     contact_event_id: "cta", lead_event_id: "cta", lead_status_capi: "enviado", estado: "lead" };

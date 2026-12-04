@@ -62,7 +62,7 @@ export function formatConversionPdfDateRange(range: DateRange | null): string {
   return start === end ? start : `${start} - ${end}`;
 }
 
-function valueForColumn(row: ConversionRow, column: ConversionColumnKey): string {
+export function conversionPdfCellText(row: ConversionRow, column: ConversionColumnKey): string {
   const raw = row as unknown as Record<string, unknown>;
   switch (column) {
     case "internal_event": return displayInternalConversionStage(row);
@@ -308,7 +308,7 @@ export async function exportConversionTablePdf(options: ExportConversionTablePdf
       doc.setFillColor(...fill);
       doc.setDrawColor(...border);
       doc.rect(x, startY, column.width, ROW_HEIGHT, "FD");
-      const value = valueForColumn(row, column.key);
+      const value = conversionPdfCellText(row, column.key);
       doc.setTextColor(column.key === "valor" ? primary[0] : text[0], column.key === "valor" ? primary[1] : text[1], column.key === "valor" ? primary[2] : text[2]);
       doc.text(fitLines(value, column.width - 2.2, 2), x + 1.7, startY + 4.1);
       x += column.width;

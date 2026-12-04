@@ -57,7 +57,7 @@ export function ConversionCapiCell({ row, column }: { row: ConversionRow; column
                 <dt>Eventos recibidos por Meta</dt><dd>{trace.events_received ?? "Sin registro"}</dd>
               </dl>
               <PayloadBlock label="Entrada asociada al envío" value={trace.input_payload} />
-              <PayloadBlock label="Solicitud a Meta" value={trace.request_payload} />
+              <PayloadBlock label="Solicitud a Meta · campos técnicos sin user_data" value={trace.request_payload} />
               <PayloadBlock label="Respuesta de Meta" value={trace.response_payload} />
             </section>
           ))}
