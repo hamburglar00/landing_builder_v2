@@ -512,6 +512,26 @@ a {
   color: var(--color-text-strong);
 }
 
+.pixel-test-button {
+  color: #fff;
+  background-color: #126484;
+  border-color: #58b5d3;
+}
+
+.pixel-test-button:hover:not(:disabled) {
+  background-color: #157292;
+}
+
+.pixel-cancel-button {
+  color: #fff;
+  background-color: #40526a;
+  border-color: #8499b1;
+}
+
+.pixel-cancel-button:hover:not(:disabled) {
+  background-color: #4e6179;
+}
+
 .ui-button-danger {
   border-color: rgba(251, 113, 133, 0.25);
   background: rgba(159, 18, 57, 0.12);

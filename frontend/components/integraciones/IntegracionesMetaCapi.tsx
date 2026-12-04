@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { MetaPurchaseDeliveryHistory } from "./MetaPurchaseDeliveryHistory";
+import { PixelConnectionActions } from "./PixelConnectionActions";
 import { TrashIcon } from "@/components/ui/TrashIcon";
 import { useActionMessage, ActionNotice, useActionResult } from "@/components/ui/ActionNotice";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -318,33 +319,12 @@ export default function IntegracionesMetaCapi() {
   const [quickComment, setQuickComment] = useState("");
   const [quickCurrency, setQuickCurrency] = useState("ARS");
   const [quickErr, setQuickErr, quickErrNoticeKey] = useActionMessage<string | null>(null);
-  const [quickTestCode, setQuickTestCode] = useState("");
-  const [needsTestCode, setNeedsTestCode] = useState(false);
-  const [testingConnection, setTestingConnection] = useState(false);
-  const [connectionResult, setConnectionResult, connectionResultNoticeKey] = useActionMessage<{ ok: boolean; message: string } | null>(null);
-  const connectionVersion = useRef(0);
-  const testConnection = async () => {
-    if (needsTestCode && !quickTestCode.trim()) {
-      setConnectionResult({ ok: false, message: "Ingresá el código que muestra Meta en Probar eventos para completar la prueba." }); return;
-    }
-    const version = ++connectionVersion.current;
-    setTestingConnection(true); setConnectionResult(null);
-    try {
-      const { data } = await supabase.auth.getSession();
-      const response = await fetch("/api/meta/connection", { method: "POST", headers: {
-        "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}`,
-      }, body: JSON.stringify({ pixelId: quickPixelId, token: quickToken, ...(quickTestCode.trim() ? { testEventCode: quickTestCode.trim() } : {}) }) });
-      const result = await response.json();
-      if (version === connectionVersion.current) {
-        if (result.code === "meta_test_code_required") setNeedsTestCode(true);
-        setConnectionResult({ ok: response.ok && result.connected === true, message: result.message || "Meta no confirmó la conexión." });
-      }
-    } catch { if (version === connectionVersion.current) setConnectionResult({ ok: false, message: "No pudimos conectar. Volvé a intentar." }); }
-    finally { setTestingConnection(false); }
-  };
+  const [credentialRevision, setCredentialRevision] = useState(0);
+  const resetConnectionTest = () => setCredentialRevision(revision => revision + 1);
 
   const [editOpen, setEditOpen] = useState(false);
   const [draft, setDraft] = useState<PixelEditDraft | null>(null);
+  const originalPixel = draft && pixelConfigs.find(pixel => pixel.id === draft.id);
   const [editSensitiveFields, setEditSensitiveFields] = useState(false);
   const [editTab, setEditTab] = useState<PixelSettingsTab>("general");
   const pixelSettingsId = useId();
@@ -756,17 +736,13 @@ export default function IntegracionesMetaCapi() {
   }, [loadAll, setSaveMsg]);
 
   const openQuickModal = useCallback(() => {
-    connectionVersion.current++;
-    setNeedsTestCode(false);
-    setConnectionResult(null);
-    setQuickTestCode("");
     setQuickPixelId("");
     setQuickToken("");
     setQuickComment("");
     setQuickCurrency(config?.meta_currency ?? "ARS");
     setQuickErr(null);
     setQuickOpen(true);
-  }, [config, setConnectionResult, setQuickErr]);
+  }, [config, setQuickErr]);
 
   const handleQuickSave = useCallback(async () => {
     if (!userId || !config) return;
@@ -2007,16 +1983,13 @@ export default function IntegracionesMetaCapi() {
 
       {quickOpen && (
         <ModalPortal>
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-3" onInput={event => {
-          connectionVersion.current++; setConnectionResult(null);
-          if (["pixelId", "token"].includes((event.target as HTMLInputElement).name)) { setNeedsTestCode(false); setQuickTestCode(""); }
-        }}>
-          <div className="w-full max-w-xl rounded-xl border border-zinc-700 bg-zinc-900 p-4">
-            <h3 className="text-sm font-semibold text-zinc-100">Añadir píxel</h3>
+        <div className="ui-modal-backdrop z-50">
+          <div role="dialog" aria-modal="true" aria-labelledby={`${pixelSettingsId}-create-title`} className="ui-modal w-full max-w-xl overflow-y-auto p-4">
+            <h3 id={`${pixelSettingsId}-create-title`} className="text-sm font-semibold text-zinc-100">Añadir píxel</h3>
             <div className="mt-3 grid grid-cols-2 items-end gap-3">
               <label className="block min-w-0">
                 <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-zinc-500">ID del píxel</span>
-                <input name="pixelId" value={quickPixelId} onChange={(e) => setQuickPixelId(e.target.value.replace(/\D/g, ""))} placeholder="Pixel ID" className="h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100" />
+                <input name="meta-capi-pixel-id" inputMode="numeric" autoComplete="off" value={quickPixelId} onChange={(e) => { setQuickPixelId(e.target.value.replace(/\D/g, "")); resetConnectionTest(); }} placeholder="Pixel ID" className="h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100" />
               </label>
               <CustomSelect
                 label="Moneda CAPI"
@@ -2031,17 +2004,23 @@ export default function IntegracionesMetaCapi() {
                 labelClassName="text-[11px] font-semibold uppercase tracking-wide text-zinc-500"
                 buttonClassName="h-9 px-3 text-sm"
               />
-              <input value={quickComment} onChange={(e) => setQuickComment(e.target.value)} placeholder="Identificación (opcional)" className="col-span-2 h-9 min-w-0 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100" />
-              <input name="token" type="password" autoComplete="off" value={quickToken} onChange={(e) => setQuickToken(e.target.value)} placeholder="Access token" className="col-span-2 h-9 min-w-0 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100" />
-              {needsTestCode ? <input value={quickTestCode} maxLength={100} autoComplete="off" onChange={event => setQuickTestCode(event.target.value)} placeholder="Código de Probar eventos de Meta" className="col-span-2 h-9 min-w-0 rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100" /> : null}
+              <label className="col-span-2 block text-xs text-zinc-400">
+                Identificación (opcional)
+                <textarea rows={1} name="meta-capi-pixel-label" autoComplete="off" data-1p-ignore data-lpignore="true"
+                  value={quickComment} onChange={e => setQuickComment(e.target.value.replace(/[\r\n]+/g, " "))}
+                  placeholder="Ej.: campaña principal" className="mt-1 block h-9 w-full resize-none rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-100" />
+              </label>
+              <label className="col-span-2 block text-xs text-zinc-400">
+                Access token
+                <input name="meta-capi-access-key" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" spellCheck={false}
+                  value={quickToken} onChange={e => { setQuickToken(e.target.value); resetConnectionTest(); }}
+                  className="mt-1 block h-9 w-full rounded-lg border border-zinc-700 px-3 text-sm text-zinc-100" />
+              </label>
             </div>
-            <p className="mt-2 text-xs text-zinc-400">{needsTestCode ? "Administrador de eventos de Meta → seleccioná este píxel → Probar eventos → copiá el código TEST… y volvé a probar." : "Comprobá el envío a Meta con el ID y el token. La prueba es automática."}</p>
-            <ActionNotice message={connectionResult?.message} tone={connectionResult?.ok ? "success" : "error"} noticeKey={connectionResultNoticeKey} />
             <ActionNotice message={quickErr} tone="error" noticeKey={quickErrNoticeKey} />
-            <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button type="button" disabled={saving || testingConnection} onClick={() => void testConnection()} className="rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-60">{testingConnection ? "Probando…" : "Probar conexión"}</button>
-              <button type="button" onClick={() => { connectionVersion.current++; setConnectionResult(null); setQuickOpen(false); }} className="rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700">Cancelar</button>
-              <button disabled={saving || testingConnection} type="button" onClick={() => void handleQuickSave()} className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-900 disabled:opacity-60">Guardar</button>
+            <div className="mt-4">
+              <PixelConnectionActions key={credentialRevision} credentials={{ pixelId: quickPixelId, token: quickToken }}
+                saving={saving} onCancel={() => setQuickOpen(false)} onSave={handleQuickSave} />
             </div>
           </div>
         </div>
@@ -2121,7 +2100,7 @@ export default function IntegracionesMetaCapi() {
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <label className="block text-xs text-zinc-400">
                     Pixel ID
-                    <input value={draft.pixel_id} disabled={!editSensitiveFields} onChange={(e) => setDraft((p) => (p ? { ...p, pixel_id: e.target.value.replace(/\D/g, "") } : p))} className="mt-1 h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-950 disabled:text-zinc-500" />
+                    <input name="meta-capi-pixel-id" inputMode="numeric" autoComplete="off" value={draft.pixel_id} disabled={!editSensitiveFields} onChange={(e) => { setDraft((p) => (p ? { ...p, pixel_id: e.target.value.replace(/\D/g, "") } : p)); resetConnectionTest(); }} className="mt-1 h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-950 disabled:text-zinc-500" />
                   </label>
                   <div>
                     <div className="mb-1 flex items-center gap-1.5 text-xs text-zinc-400">Moneda de respaldo <HelpTooltip label="Moneda de respaldo" text="Se usa para Purchase CAPI cuando el evento y su workspace no tienen una moneda resuelta. No convierte el monto." /></div>
@@ -2135,7 +2114,7 @@ export default function IntegracionesMetaCapi() {
                   </div>
                   <label className="block text-xs text-zinc-400 sm:col-span-2">
                     Access token
-                    <input value={draft.meta_access_token} disabled={!editSensitiveFields} onChange={(e) => setDraft((p) => (p ? { ...p, meta_access_token: e.target.value } : p))} className="mt-1 h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-950 disabled:text-zinc-500" />
+                    <input name="meta-capi-access-key" type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" spellCheck={false} value={draft.meta_access_token} disabled={!editSensitiveFields} onChange={(e) => { setDraft((p) => (p ? { ...p, meta_access_token: e.target.value } : p)); resetConnectionTest(); }} className="mt-1 h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-100 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-950 disabled:text-zinc-500" />
                   </label>
                   {isAdmin ? (
                     <label className="block text-xs text-zinc-400">Versión de API
@@ -2396,17 +2375,13 @@ export default function IntegracionesMetaCapi() {
             <div className="shrink-0 border-t border-[var(--color-border-subtle)] bg-[rgba(11,15,21,0.96)] px-3 py-3 sm:px-4">
               {purchaseSelectionInvalid ? <p role="status" className="mb-2 text-xs leading-5 text-amber-300">Elegí First Purchase, Repeat Purchase o ambas en la pestaña Purchase para poder guardar.</p> : null}
               {whatsappMappingInvalid ? <p role="status" className="mb-2 text-xs leading-5 text-amber-300">Elegí un hito distinto para cada evento de WhatsApp activo.</p> : null}
-              <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { setEditOpen(false); setDraft(null); setEditSensitiveFields(false); }} className="ui-button ui-button-secondary">Cancelar</button>
-              <button
-                disabled={saving || purchaseSelectionInvalid || whatsappMappingInvalid}
-                type="button"
-                onClick={() => void handleEditSave()}
-                className="ui-button ui-button-primary"
-              >
-                Guardar
-              </button>
-              </div>
+              <PixelConnectionActions key={credentialRevision}
+                credentials={originalPixel && originalPixel.meta_access_token === draft.meta_access_token
+                  ? { pixelConfigId: draft.id, ...(originalPixel.pixel_id !== draft.pixel_id ? { pixelId: draft.pixel_id } : {}) }
+                  : { pixelId: draft.pixel_id, token: draft.meta_access_token }}
+                saving={saving} saveDisabled={purchaseSelectionInvalid || whatsappMappingInvalid}
+                onCancel={() => { setEditOpen(false); setDraft(null); setEditSensitiveFields(false); }}
+                onSave={handleEditSave} />
             </div>
           </div>
         </div>

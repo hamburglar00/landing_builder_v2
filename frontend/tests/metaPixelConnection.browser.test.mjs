@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { build } from "esbuild";
+import tailwind from "@tailwindcss/postcss";
+import postcss from "postcss";
+import { chromium } from "playwright";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const endpoint = "https://panel.test/api/meta/connection";
+const configId = "a0bbe72b-93bf-4dfe-90a4-09fa082ad551";
+const originalPixel = "12345001";
+
+async function mountPanel(t, viewport) {
+  const cssPath = fileURLToPath(new URL("../app/globals.css", import.meta.url));
+  const [bundle, css] = await Promise.all([
+    build({
+      absWorkingDir: root, outfile: "panel.js", write: false, bundle: true,
+      tsconfig: "tsconfig.json", define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+      plugins: [{ name: "local-panel", setup(plugin) {
+        plugin.onResolve({ filter: /\/supabaseClient$/ }, () => ({ namespace: "fixture", path: "database" }));
+        plugin.onResolve({ filter: /\/CurrencyScope$/ }, () => ({ namespace: "fixture", path: "currency" }));
+        plugin.onLoad({ filter: /^currency$/, namespace: "fixture" }, () => ({ contents: 'export const useCurrencyScope = () => ({ currencyScope: "ARS" });' }));
+        plugin.onLoad({ filter: /^database$/, namespace: "fixture" }, () => ({ contents: "export const supabase = window.database;" }));
+      } }],
+      stdin: { resolveDir: root, loader: "tsx", contents: `
+        import { createRoot } from "react-dom/client";
+        import { ActionFeedbackProvider } from "./components/ui/ActionNotice";
+        import { AppConfirmProvider } from "./components/ui/AppConfirmDialog";
+        import IntegracionesMetaCapi from "./components/integraciones/IntegracionesMetaCapi";
+        createRoot(document.querySelector("main")).render(<ActionFeedbackProvider><AppConfirmProvider><IntegracionesMetaCapi /></AppConfirmProvider></ActionFeedbackProvider>);
+      ` },
+    }),
+    postcss([tailwind({ base: root })]).process(await readFile(cssPath, "utf8"), { from: cssPath }),
+  ]);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport });
+  const renderErrors = [];
+  page.on("pageerror", error => renderErrors.push(error.message));
+  t.after(() => assert.deepEqual(renderErrors, []));
+  page.setDefaultTimeout(5000);
+  await page.route("**/*", route => route.request().isNavigationRequest()
+    ? route.fulfill({ contentType: "text/html", body: '<!doctype html><html lang="es"><main></main></html>' })
+    : route.abort());
+  await page.goto("https://panel.test/dashboard/integraciones?section=meta");
+  await page.evaluate(({ configId, originalPixel }) => {
+    const rows = {
+      profiles: [{ nombre: "fixture", role: "client" }],
+      conversions_config: [],
+      conversions_pixel_configs: [{ id: configId, pixel_id: originalPixel, meta_access_token: "previous-test-credential", meta_currency: "ARS" }],
+    };
+    window.database = {
+      auth: {
+        getUser: async () => ({ data: { user: { id: "client" } } }),
+        getSession: async () => ({ data: { session: { access_token: "demo" } } }),
+      },
+      from(table) {
+        if (!Object.hasOwn(rows, table)) throw new Error("Unexpected table " + table);
+        const query = {
+          select: () => query, eq: () => query, order: () => query,
+          maybeSingle: async () => ({ data: rows[table][0] ?? null }),
+          then: (resolve, reject) => Promise.resolve({ data: rows[table] }).then(resolve, reject),
+        };
+        return query;
+      },
+    };
+  }, { configId, originalPixel });
+  await page.addStyleTag({ content: css.css });
+  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  return page;
+}
+
+// Keep each response under test control so overlap between a closed modal and its successor is deterministic.
+async function startProbe(page, modal) {
+  let capture;
+  const next = new Promise(resolve => { capture = resolve; });
+  await page.route(endpoint, capture, { times: 1 });
+  await modal.getByRole("button", { name: "Probar conexión" }).click();
+  const route = await next;
+  assert.equal(route.request().method(), "POST");
+  assert.equal(route.request().headers().authorization, "Bearer demo");
+  return route;
+}
+
+async function checkActionContrast(modal) {
+  for (const label of ["Probar conexión", "Cancelar"]) {
+    const ratios = await modal.getByRole("button", { name: label }).evaluate(button => {
+      const ctx = document.createElement("canvas").getContext("2d");
+      function paint(color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(byte => {
+          const value = byte / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+      }
+      const ancestors = [];
+      for (let node = button.parentElement; node; node = node.parentElement) ancestors.unshift(node);
+      let surface = paint("white");
+      for (const node of ancestors) surface = paint(getComputedStyle(node).backgroundColor);
+      const style = getComputedStyle(button);
+      const fill = paint(style.backgroundColor);
+      const text = paint(style.color);
+      const contrast = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+      return { text: contrast(text, fill), surface: contrast(fill, surface) };
+    });
+    assert.ok(ratios.text >= 4.5, label + " text contrast " + ratios.text.toFixed(2));
+    assert.ok(ratios.surface >= 1.5, label + " fill contrast " + ratios.surface.toFixed(2));
+  }
+}
+
+async function checkPixelModals(t, viewport) {
+  const page = await mountPanel(t, viewport);
+  const openAdd = page.getByRole("button", { name: /añadir p[ií]xel/i });
+  const openEdit = page.getByRole("button", { name: "Editar píxel " + originalPixel });
+  const modal = page.getByRole("dialog");
+  const cancel = modal.getByRole("button", { name: "Cancelar" });
+  await openAdd.click();
+  const pixel = modal.getByLabel("ID del píxel", { exact: true });
+  const name = modal.getByLabel("Identificación (opcional)", { exact: true });
+  const token = modal.getByLabel("Access token", { exact: true });
+  assert.equal(await pixel.inputValue(), "");
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await token.inputValue(), "");
+  assert.equal(await name.evaluate(element => element.tagName), "TEXTAREA");
+  assert.equal(await token.getAttribute("type"), "password");
+  assert.equal(await token.getAttribute("autocomplete"), "new-password");
+
+  await pixel.fill("987651");
+  await name.fill("Un borrador");
+  await token.fill("new-test-credential");
+  await checkActionContrast(modal);
+  const add = await startProbe(page, modal);
+  assert.deepEqual(add.request().postDataJSON(), { pixelId: "987651", token: "new-test-credential" });
+  await add.fulfill({ status: 422, json: { connected: false, message: "Meta requiere un código de prueba.", code: "meta_test_code_required" } });
+  await modal.getByRole("alert").filter({ hasText: "Meta requiere un código de prueba." }).waitFor();
+  await modal.getByLabel("Código de Probar eventos de Meta").fill("TEST24");
+  const retry = await startProbe(page, modal);
+  assert.deepEqual(retry.request().postDataJSON(), { pixelId: "987651", token: "new-test-credential", testEventCode: "TEST24" });
+
+  await cancel.click();
+  await openEdit.click();
+  await checkActionContrast(modal);
+  const saved = await startProbe(page, modal);
+  assert.deepEqual(saved.request().postDataJSON(), { pixelConfigId: configId });
+  await retry.fulfill({ json: { connected: true, message: "Resultado del borrador anterior" } });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.getByText("Resultado del borrador anterior").count(), 0);
+  assert.equal(await modal.getByRole("button", { name: "Probando…" }).isDisabled(), true);
+  await saved.fulfill({ json: { connected: true, message: "Meta aceptó la prueba." } });
+  await modal.getByRole("status").filter({ hasText: "Meta aceptó la prueba." }).waitFor();
+
+  await modal.getByText("Conexión y credenciales", { exact: false }).first().click();
+  await modal.getByRole("button", { name: "Editar datos" }).click();
+  await modal.getByLabel("Pixel ID", { exact: true }).fill("987652");
+  const changedId = await startProbe(page, modal);
+  assert.deepEqual(changedId.request().postDataJSON(), { pixelConfigId: configId, pixelId: "987652" });
+  await changedId.fulfill({ status: 403, json: { connected: false, message: "El token no tiene acceso a este píxel." } });
+  await modal.getByRole("alert").filter({ hasText: "El token no tiene acceso a este píxel." }).waitFor();
+  await modal.getByLabel("Access token", { exact: true }).fill("replacement-test-credential");
+  const changedToken = await startProbe(page, modal);
+  assert.deepEqual(changedToken.request().postDataJSON(), { pixelId: "987652", token: "replacement-test-credential" });
+  await changedToken.fulfill({ json: { connected: true, message: "El token nuevo funcionó." } });
+  await modal.getByRole("status").filter({ hasText: "El token nuevo funcionó." }).waitFor();
+  await cancel.click();
+  await openAdd.click();
+  assert.equal(await pixel.inputValue(), "");
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await token.inputValue(), "");
+  assert.equal(await modal.getByText("El token nuevo funcionó.").count(), 0);
+}
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  test(`add/edit Meta pixel at ${viewport.width}px: credentials, connection status and stale responses`,
+    { timeout: 55000 }, t => checkPixelModals(t, viewport));
+}

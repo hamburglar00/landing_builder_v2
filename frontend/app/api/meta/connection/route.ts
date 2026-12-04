@@ -27,8 +27,26 @@ export async function POST(request: Request) {
     const raw = await request.text();
     if (new TextEncoder().encode(raw).length > 8000) return json({ message: "Solicitud demasiado grande." }, 413);
     const input = JSON.parse(raw);
-    return json(await checkMetaConnection({ pixelId: typeof input.pixelId === "string" ? input.pixelId : "",
-      token: typeof input.token === "string" ? input.token : "", testEventCode: typeof input.testEventCode === "string" ? input.testEventCode : "", scope: uid }));
+    if (!input || typeof input !== "object" || Array.isArray(input)) return json({ message: "Solicitud no válida." }, 400);
+    let pixelId = typeof input.pixelId === "string" ? input.pixelId : "";
+    let accessToken = typeof input.token === "string" ? input.token : "";
+    if ("pixelConfigId" in input) {
+      if (typeof input.pixelConfigId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input.pixelConfigId) ||
+          ("pixelId" in input && typeof input.pixelId !== "string") || "token" in input)
+        return json({ message: "La configuración del píxel no es válida." }, 400);
+      const { data, error } = await db.from("conversions_pixel_configs")
+        .select("pixel_id,meta_access_token")
+        .eq("user_id", uid)
+        .eq("id", input.pixelConfigId)
+        .maybeSingle();
+      if (error) return json({ message: "No pudimos leer el píxel guardado. Volvé a intentar." }, 503);
+      if (!data) return json({ message: "No encontramos ese píxel en tu cuenta." }, 404);
+      if (!("pixelId" in input)) pixelId = data.pixel_id;
+      accessToken = data.meta_access_token;
+    }
+    return json(await checkMetaConnection({
+      pixelId, token: accessToken, testEventCode: typeof input.testEventCode === "string" ? input.testEventCode : "", scope: uid,
+    }));
   } catch (error) {
     if (error instanceof MetaConnectionError) return json({ code: error.reason, message: error.message }, error.status);
     return json({ message: "No pudimos comprobar la conexión. Volvé a intentar." }, 400);
