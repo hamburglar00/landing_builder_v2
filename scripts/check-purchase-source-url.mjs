@@ -107,7 +107,7 @@ function fixture(provider, { contact = true, rootUrl = false, rawOnly = false } 
     throw Error('Unexpected RPC ' + name);
   }, from(table) {
     assert.ok(Object.hasOwn(tables, table), 'Unexpected table ' + table);
-    const predicates = [], orders = []; let limit = Infinity, single = false, mode = 'select', value, columns;
+    const predicates = [], orders = []; let limit = Infinity, single = false, mode = 'select', value, columns, conflictKey;
     const query = new Proxy({}, { get(_target, method) {
       if (method === 'then') return (resolve, reject) => Promise.resolve().then(() => {
         state.queries.push({ table, mode, columns });
@@ -116,12 +116,20 @@ function fixture(provider, { contact = true, rootUrl = false, rawOnly = false } 
         rows = rows.slice(0, limit);
         if (mode === 'update') { state.updates.push({ table, value: structuredClone(value), ids: rows.map(row => row.id) }); rows.forEach(row => Object.assign(row, value)); }
         if (mode === 'insert') { rows = (Array.isArray(value) ? value : [value]).map(row => ({ id: '19000000-0000-4000-8000-' + String(nextId++).padStart(12, '0'), created_at: new Date(now * 1000).toISOString(), ...row })); tables[table].push(...rows); }
+        if (mode === 'upsert') {
+          rows = tables[table].some(row => row[conflictKey] === value[conflictKey]) ? [] : [value];
+          tables[table].push(...rows);
+        }
         return { data: structuredClone(single ? rows[0] ?? null : rows), error: null, count: rows.length };
       }).then(resolve, reject);
       return (...args) => {
         if (method === 'select') columns = args[0];
         // Match the JSON boundary of a real DB client, including nested origin evidence from the VM realm.
         else if (method === 'insert' || method === 'update') { mode = method; value = structuredClone(args[0]); }
+        else if (method === 'upsert') {
+          assert.equal(args[1].ignoreDuplicates, true);
+          mode = method; value = structuredClone(args[0]); conflictKey = args[1].onConflict;
+        }
         else if (method === 'single' || method === 'maybeSingle') single = true;
         else if (method === 'limit') limit = args[0];
         else if (method === 'order') orders.push(args);

@@ -111,4 +111,10 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   let attempts = 0;
   await sendMktWhatsAppUsernameMeta(db, network, () => { attempts++; return Promise.resolve(Response.json({ events_received: 1 })); });
   assertEquals(attempts, 0);
+  tables.conversions[0].landing_id = null;
+  const claimsBefore = tables.atrio_meta_journey_events.length;
+  const requestsBefore = sent.length;
+  await sendMktWhatsAppUsernameMeta(db, { ...firstMessage, leadId: "unattributed-conversion" }, send);
+  assertEquals(tables.atrio_meta_journey_events.length, claimsBefore);
+  assertEquals(sent.length, requestsBefore);
 });

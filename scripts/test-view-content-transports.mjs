@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
+import { loadCaptureAtrioView } from "./fixtures/capture-atrio-view.mjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const require = createRequire(new URL("../frontend/package.json", import.meta.url));
-const { build } = require("esbuild");
 const landingId = "a1000000-0000-4000-8000-000000000001";
 const sessionId = "a1000000-0000-4000-8000-000000000002";
 const pixel = "123456789";
@@ -23,22 +21,7 @@ for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
   ["Clásica", process.argv[2] || path.join(root, "..", "landing-prueba-1")]]) {
   const fixture = { pending: [], sent: [], claims: 0 };
   globalThis.viewContentFixture = fixture;
-  const bundle = await build({
-    entryPoints: [path.join(folder, "lib/tracking/atrioMetaView.server.ts")],
-    bundle: true, write: false, platform: "node", format: "esm",
-    plugins: [{ name: "isolated-transport", setup(builder) {
-      builder.onResolve({ filter: /(?:supabase\/server|next\/server)$/ }, args =>
-        ({ path: args.path, namespace: "fixture" }));
-      builder.onResolve({ filter: /^@\// }, args => ({ path: path.join(folder, args.path.slice(2) + ".ts") }));
-      builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path: name }) => ({
-        contents: name === "next/server"
-          ? "export const after=callback=>globalThis.viewContentFixture.pending.push(callback); export const NextResponse=Response;"
-          : "export const getSupabaseServerClient=()=>globalThis.viewContentFixture.db;",
-      }));
-    } }],
-  });
-  const { captureAtrioMetaView } = await import("data:text/javascript;base64," +
-    Buffer.from(bundle.outputFiles[0].text).toString("base64"));
+  const captureAtrioMetaView = await loadCaptureAtrioView(folder);
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     assert.equal(url, `https://graph.facebook.com/v26.0/${pixel}/events`);
