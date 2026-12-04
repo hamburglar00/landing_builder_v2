@@ -12,6 +12,10 @@ Si la revisión identifica que el archivo es una captura del casino, el jugador 
 
 El chip Retirar abre una tarjeta en la conversación. El jugador puede seguir leyendo y escribiendo mientras completa el importe y el destino. Ambos campos deben distinguirse del fondo en los temas del chat. El envío explícito de la solicitud conserva las validaciones habituales.
 
+El asesor configura las respuestas de Full Carga por su finalidad. Un único interruptor de «Procesamiento de archivos» abarca desde el acuse de recepción hasta el aviso de comprobante inválido. El mismo criterio se aplica a las demás respuestas. API2 conserva la clasificación detallada de los mensajes. Las preferencias de entrega del chat son independientes del procesamiento de una carga o un retiro.
+
+La medición de interacciones del gateway es interna. Al abrir «Datos», el panel del asesor y las vistas de equipo y administración omiten tanto la tarjeta como el cálculo de ese desglose. El gateway sigue registrando las interacciones para su diagnóstico.
+
 ## 02/12 — Verificación de juegos y diagnóstico de errores
 
 La apertura de juegos es parte del recorrido de los cuatro gateways. Antes de darla por aprobada, verificar dos o tres juegos por proveedor en cada casino, en Android e iPhone físicos. Incluir las distintas rutas de lanzamiento, esperar el tablero completo, comprobar un control que no ejecute una apuesta y volver al mismo chat en el lobby. Comprobar el giro en modo demo o con saldo sin valor real. Registrar el resultado por juego y dispositivo.
