@@ -13,6 +13,14 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Integración Meta CAPI — prueba de conexión y autocompletado del alta
+
+El 04/12/2026 se reportó que al añadir un píxel aparecían un correo y una contraseña ajenos al formulario. El alta inicializaba ambos campos vacíos. La disposición de los campos permitía al navegador o al gestor de contraseñas interpretarlos como un inicio de sesión. En Builder la edición también carecía de acceso a la prueba disponible en el alta. En NexoBet el control quedaba dentro de las credenciales desplegables.
+
+La corrección local distingue el nombre descriptivo y el token de un usuario y contraseña de acceso. Al abrir o reabrir el alta, ambos empiezan vacíos. La prueba queda visible al pie de los dos modales junto a Cancelar y Guardar. El éxito requiere que Meta confirme el evento de diagnóstico. El resultado o motivo se ve en el modal. Probar credenciales editadas no las guarda.
+
+Se verificaron alta, edición, respuesta tardía, rechazo del token y código de prueba con Meta simulada. La captura del reporte documenta el síntoma original. Queda la comprobación del autocompletado en el perfil de navegador donde apareció.
+
 ## Ganamos NET — Pragmatic y regreso al chat en /denis
 
 **Estado al 02/12/2026:** corrección `50f6fbc` incluida en `17de91c`, publicada en `dpl_52eeVYPnKaqYpcCDtibTyyCGftJu`. Retest de Pragmatic en iPhone físico pendiente.
