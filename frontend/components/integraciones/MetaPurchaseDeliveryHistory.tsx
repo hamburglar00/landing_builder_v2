@@ -53,7 +53,7 @@ export function MetaPurchaseDeliveryHistory({ userId }: { userId: string }) {
             <th key={title} role="columnheader" scope="col">{title}</th>)}
         </tr></thead>
         <tbody role="rowgroup">{state.rows.map(row => <tr key={row.id} role="row">
-          <td role="cell" className={styles.landing}>
+          <td role="cell">
             <strong>{row.landing_label || "—"}</strong>
             <time className={styles.secondary} dateTime={row.created_at}>{date.format(new Date(row.created_at))}</time>
           </td>
