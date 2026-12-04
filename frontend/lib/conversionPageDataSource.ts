@@ -11,6 +11,7 @@ import {
   fetchGerenciaAvailabilitySummaries,
   fetchGerenciaAvailabilitySummariesForAdmin,
   setConversionViewVisibleFrom,
+  withConversionCapiTraces,
   type ConversionInboxRow,
   type ConversionJourneyStartRow,
   type ConversionLogRow,
@@ -86,7 +87,7 @@ export interface ConversionPageDataSource {
  */
 export const adminConversionPageDataSource = {
   fetchVisibleConversions: ({ viewerId, limit, range }: VisibleConversionsRequest) =>
-    fetchConversionsForAdminFiltered(viewerId, limit, range ?? undefined),
+    fetchConversionsForAdminFiltered(viewerId, limit, range ?? undefined).then(withConversionCapiTraces),
   fetchReportingConversions: ({
     range,
   }: ViewerRequest & { range?: FetchDateRange }) =>
@@ -119,7 +120,7 @@ export const adminConversionPageDataSource = {
  */
 export const dashboardConversionPageDataSource = {
   fetchVisibleConversions: ({ viewerId, limit, range }: VisibleConversionsRequest) =>
-    fetchConversionsFiltered(viewerId, viewerId, limit, range ?? undefined),
+    fetchConversionsFiltered(viewerId, viewerId, limit, range ?? undefined).then(withConversionCapiTraces),
   fetchReportingConversions: ({
     viewerId,
     range,
