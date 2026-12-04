@@ -21,11 +21,11 @@ before(async () => {
       $$ select nullif(current_setting('test.viewer',true),'')::uuid $$;
     create table public.profiles(id uuid primary key,role text);
     create table public.conversions(id uuid primary key, user_id uuid, landing_id uuid, purchase_type text,
-      pixel_id text, meta_pixel_id text, promo_code text, created_at timestamptz, fbc text);
+      pixel_id text, meta_pixel_id text, promo_code text, created_at timestamptz, fbc text, conversation_started_event_id text);
     create table public.atrio_meta_journey_events(event_id text primary key,user_id uuid,landing_id uuid,
       pixel_id text,event_name text,event_time bigint,delivery_status text,http_status int,events_received int);
     create table public.conversion_inbox(id uuid primary key,conversion_id uuid,user_id uuid,action text,status text,
-      mkt_username_requested_at timestamptz,mkt_username_sent_at timestamptz);
+      mkt_username_requested_at timestamptz,mkt_username_sent_at timestamptz,action_event_id text);
     create table public.conversion_account_registrations(user_id uuid,landing_id uuid,promo_code text,provider_account_id uuid);
   `);
   const migration = new URL("../../supabase/migrations/20261204160520_conversion_capi_traces.sql", import.meta.url);
@@ -33,16 +33,17 @@ before(async () => {
   await db.query("insert into profiles values ($1,'client'),($2,'client'),($3,'admin')",[owner,other,admin]);
   for (const [id, user, promo, kind] of [[first,owner,'PROMO-1','first'],[later,owner,'PROMO-2',null],
       [repeat,owner,'PROMO-1','repeat'],[foreign,other,'PROMO-1',null],[uuid(0),owner,'PROMO-0',null]]) {
-    await db.query("insert into conversions values ($1,$2,$3,$4,'12345','',$5,'2026-11-27',$6,$7)",
+    await db.query("insert into conversions values ($1,$2,$3,$4,'12345','',$5,'2026-11-27',$6,null,$7)",
       [id,user,landing,kind,promo,id===uuid(0)?'another-ad':'ad',visit]);
   }
   await db.query("insert into conversion_account_registrations values($1,$2,'PROMO-1',$3)",[owner,landing,account]);
-  await db.query("insert into conversion_inbox values($1,$2,$3,'LEAD','processed','2026-11-27T01:00Z','2026-11-27T02:00Z')",
+  await db.query("insert into conversion_inbox values($1,$2,$3,'LEAD','processed','2026-11-27T01:00Z','2026-11-27T02:00Z','8863')",
     [lead,first,owner]);
   for (const [id, user, row, name, n] of [
     [visit,owner,null,'ViewContent',1],
     [hash(owner+':InitiateCheckout::'+account),owner,null,'InitiateCheckout',2],
     [hash('whatsapp-requested:'+owner+':'+lead),owner,null,'Lead',3],
+    [hash('whatsapp-first_message:'+owner+':8863'),owner,null,'Lead',1],
     [hash('direct'),owner,first,'CompleteRegistration',3],
     [hash('unlinked visit'),owner,null,'ViewContent',5],
     [hash('incorrect owner'),other,first,'Lead',6],
@@ -68,13 +69,13 @@ async function read(viewer: string, ids: string[]) {
 
 test("recupera las cuatro rutas con identidad exacta, orden estable y JSON históricos desconocidos",async () => {
   const [row] = await read(owner,[first]);
-  assert.deepEqual(row.capi_traces.map(t=>t.source_milestone),['landing_view','account_created','username_requested','username_sent']);
+  assert.deepEqual(row.capi_traces.map(t=>t.source_milestone),['landing_view','first_message','account_created','username_requested','username_sent']);
   assert.equal(row.capi_traces[1].input_payload,null);
   assert.equal(row.capi_traces[2].request_payload,null);
   assert.equal(row.capi_traces[2].response_payload,null);
-  assert.deepEqual(row.capi_traces[3].input_payload,{action:'PLAYER_USERNAME'});
-  assert.deepEqual(row.capi_traces[3].request_payload,{data:[{event_name:'CompleteRegistration'}]});
-  assert.deepEqual(row.capi_traces[3].response_payload,{events_received:1});
+  assert.deepEqual(row.capi_traces[4].input_payload,{action:'PLAYER_USERNAME'});
+  assert.deepEqual(row.capi_traces[4].request_payload,{data:[{event_name:'CompleteRegistration'}]});
+  assert.deepEqual(row.capi_traces[4].response_payload,{events_received:1});
   assert.equal(row.mkt_username_requested_at?.toISOString(),'2026-11-27T01:00:00.000Z');
 });
 test("no copia la visita entre CTA de la misma pestaña ni el alta a una recompra fuera de la página original",async()=>{
