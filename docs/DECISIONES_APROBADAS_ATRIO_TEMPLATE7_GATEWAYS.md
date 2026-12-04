@@ -1980,3 +1980,7 @@ El hito interno y el evento elegido para Meta se consultan por separado. Un reco
 | Purchase, recompra | Violeta |
 
 Desde la vista técnica, el cliente y el administrador pueden consultar el identificador, la fecha, el estado y el detalle disponible por evento. El detalle diferencia el hito de origen, los datos enviados y la respuesta de Meta. Un envío exclusivo del píxel del navegador carece de recibo CAPI. Para mostrar un evento en una fila hace falta un vínculo comprobable con ese recorrido. Los faltantes históricos se muestran como tales.
+
+Si una visita tiene un ViewContent enviado y después llega un primer mensaje con el evento Meta desactivado, la fila sigue azul y «Etapa interna» muestra el mensaje recibido. Una solicitud asociada a InitiateCheckout pasa la fila a esmeralda. El estado de CAPI permite distinguir la espera, el éxito y el fallo de ese envío. Las compras y recompras conservan sus colores habituales.
+
+Al publicar, aplicar primero `20261204160520_conversion_capi_traces.sql` y comprobar con un usuario autenticado del panel que `read_conversion_capi_traces` acepta la llamada con una lista vacía y devuelve cero filas. El esquema es aditivo y admite los emisores anteriores. Después actualizar la función Edge `conversions`, Builder y Landing Clásica. Para volver a la versión anterior del código, conservar la migración y las evidencias ya registradas.
