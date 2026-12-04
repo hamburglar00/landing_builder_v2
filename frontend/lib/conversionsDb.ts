@@ -1,4 +1,5 @@
 import { projectInternalConversion, type InternalEventFields } from "./internalConversionEvents";
+import { attachConversionCapiTraces, type ConversionCapiEvidence, type MetaCapiTrace } from "./conversionCapiTrace";
 import { supabase } from "@/lib/supabaseClient";
 import { statisticsEventRangeFilter } from "@/lib/conversionJourneyStats";
 import {
@@ -139,6 +140,9 @@ export interface GerenciaAvailabilitySummary {
 }
 
 export interface ConversionRow extends InternalEventFields {
+  capi_traces?: MetaCapiTrace[];
+  mkt_username_requested_at?: string | null;
+  mkt_username_sent_at?: string | null;
   confirmed_registration_event_id?: string | null;
   confirmed_registration_event_time?: number | null;
   confirmed_registration_agency_id?: number | null;
@@ -938,6 +942,14 @@ export async function updateAllVisibleColumns(
 }
 
 // Conversions list
+
+export async function withConversionCapiTraces(rows: ConversionRow[]): Promise<ConversionRow[]> {
+  return attachConversionCapiTraces(rows, async ids => {
+    const { data, error } = await supabase.rpc("read_conversion_capi_traces", { p_ids: ids });
+    if (error) throw error;
+    return (data ?? []) as ConversionCapiEvidence[];
+  });
+}
 
 const CONVERSIONS_SELECT = `
   id, internal_id, landing_id, user_id, landing_name,
