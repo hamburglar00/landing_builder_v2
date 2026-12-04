@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getSupabaseServerClient } from "../supabase/server";
 import { resolveEffectiveLandingConfig } from "../landing/effectiveLandingConfig";
 import { normalizePublicClientIp } from "./clientIpProof";
+import { metaJourneyReceipt } from "./metaJourneyReceipt";
 
 export type AtrioJourneyEvent = "ViewContent" | "InitiateCheckout";
 type Landing = { id: string; name: string; user_id: string; workspace_currency: string; pixel_id?: string | null; config: unknown; landing_config: unknown };
@@ -93,8 +94,13 @@ export async function reserveAtrioMetaJourney(input: {
       : !settings.send_atrio_initiate_checkout || settings.meta_ads_only_capi && !fbc) return browserEvent;
   const fbp = typeof input.fbp === "string" && /^fb\.\d\.\d{13}\.\d{1,24}$/.test(input.fbp) ? input.fbp : "";
   const stamp = Math.floor(Date.now() / 1_000);
+  const event = { event_name: name, event_time: stamp, event_id: eventId, action_source: "website", event_source_url: source };
   const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
     event_id: eventId, user_id: landing.user_id, landing_id: landing.id, pixel_id: pixel, event_name: name, event_time: stamp,
+    source_milestone: name === "ViewContent" ? "landing_view" : "account_created",
+    ...(name === "ViewContent" ? { view_click_fingerprint: createHash("sha256").update([landing.user_id, landing.id, fbc].join(":")).digest("hex") } : {}),
+    input_payload: name === "ViewContent" ? { event_name: "AtrioMetaView", landing_id: landing.id } : { landing_id: landing.id, created: true },
+    request_payload: { data: [event] },
   }, { onConflict: "event_id", ignoreDuplicates: true }).select("event_id").maybeSingle();
   if (error) {
     if (browserEvent) return browserEvent;
@@ -110,6 +116,7 @@ export async function reserveAtrioMetaJourney(input: {
       let status = "failed";
       let httpStatus: number | null = null;
       let accepted: number | null = null;
+      let receipt: Record<string, unknown> = { outcome: "transport_error" };
       const agent = (input.request.headers.get("user-agent") || "").slice(0, 1000);
       const ip = normalizePublicClientIp(input.request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "");
       try {
@@ -117,7 +124,7 @@ export async function reserveAtrioMetaJourney(input: {
           method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000),
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + settings.meta_access_token },
           body: JSON.stringify({ data: [{
-            event_name: name, event_time: stamp, event_id: eventId, action_source: "website", event_source_url: source,
+            ...event,
             user_data: {
               ...(fbc ? { fbc } : {}), ...(fbp ? { fbp } : {}),
               external_id: [createHash("sha256").update(input.key).digest("hex")],
@@ -127,11 +134,12 @@ export async function reserveAtrioMetaJourney(input: {
         });
         httpStatus = response.status;
         const reply = await response.json().catch(() => null);
+        receipt = metaJourneyReceipt(reply);
         accepted = typeof reply?.events_received === "number" ? reply.events_received : null;
         if (response.ok && !reply?.error && accepted === 1) status = "sent";
       } catch { /* The transport status is recorded without leaking a token. */ }
       const saved = await db.from("atrio_meta_journey_events").update({
-        delivery_status: status, http_status: httpStatus, events_received: accepted,
+        delivery_status: status, http_status: httpStatus, events_received: accepted, response_payload: receipt,
       }).eq("event_id", eventId);
       if (saved.error) throw Error("Meta journey result could not be saved");
     },

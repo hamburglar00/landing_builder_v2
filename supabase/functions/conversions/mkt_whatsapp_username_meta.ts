@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { MktUsernameDelivery } from "./mkt_whatsapp_username.ts";
+import { metaJourneyReceipt } from "../_shared/meta-journey-receipt.ts";
 
 export type WhatsappMilestoneMetaEvent = "off" | "Lead" | "CompleteRegistration" | "InitiateCheckout";
 export type WhatsappMilestoneMetaEvents = Record<
@@ -53,9 +54,13 @@ export async function sendMktWhatsAppUsernameMeta(
     lead.leadId,
   ].join(":"));
   const phone = await hash(lead.phone);
+  const eventFields = { event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat" };
   const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
     event_id: eventId, user_id: lead.userId, landing_id: source.landing_id,
     pixel_id: pixel, event_name: event, event_time: lead.occurredAt,
+    conversion_id: lead.conversionId, source_milestone: mappingKey,
+    input_payload: lead.inputTrace ?? null,
+    request_payload: { data: [eventFields] },
   }, { onConflict: "event_id", ignoreDuplicates: true }).select("event_id").maybeSingle();
   if (error) throw error;
   if (!claim) return;
@@ -65,6 +70,7 @@ export async function sendMktWhatsAppUsernameMeta(
   let httpStatus: number | null = null;
   let accepted: number | null = null;
   let delivered = false;
+  let receipt: Record<string, unknown> = { outcome: "transport_error" };
   try {
     const response = await send("https://graph.facebook.com/" + version + "/" + pixel + "/events", {
       method: "POST",
@@ -74,18 +80,19 @@ export async function sendMktWhatsAppUsernameMeta(
       body: JSON.stringify({
         ...(source.test_event_code ? { test_event_code: source.test_event_code } : {}),
         data: [{
-        event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat",
+        ...eventFields,
         user_data: { ph: [phone], ...(fbc ? { fbc } : {}), ...(fbp ? { fbp } : {}) },
         }],
       }),
     });
     httpStatus = response.status;
     const reply = await response.json().catch(() => null);
+    receipt = metaJourneyReceipt(reply);
     accepted = typeof reply?.events_received === "number" ? reply.events_received : null;
     delivered = response.ok && !reply?.error && accepted === 1;
   } catch { /* Record transport failure without exposing the token or contact data. */ }
   const result = await db.from("atrio_meta_journey_events").update({
-    delivery_status: delivered ? "sent" : "failed", http_status: httpStatus, events_received: accepted,
+    delivery_status: delivered ? "sent" : "failed", http_status: httpStatus, events_received: accepted, response_payload: receipt,
   }).eq("event_id", eventId);
   if (result.error) throw result.error;
 }

@@ -19,6 +19,16 @@ export type MktUsernameDelivery = {
   promo: string;
   occurredAt: number;
   milestone?: "first_message" | "requested" | "sent";
+  inputTrace?: {
+    action?: string;
+    action_event_id?: string;
+    manager_id?: string;
+    agency_id?: string;
+    first_customer_message_action_event_id?: string;
+    lead_action_event_id?: string;
+    milestone?: "requested" | "sent";
+    occurred_at?: number;
+  };
 };
 
 const text = (value: unknown) => String(value ?? "").trim();
@@ -156,6 +166,12 @@ export async function recordMktWhatsAppUsername(
         promo,
         occurredAt,
         milestone: kind,
+        inputTrace: {
+          action, milestone: kind, occurred_at: occurredAt, manager_id: managerId,
+          ...(agencyId ? { agency_id: agencyId } : {}),
+          ...(action === PLAYER_USERNAME_ACTION
+            ? { first_customer_message_action_event_id: leadId } : { lead_action_event_id: leadId }),
+        },
       });
     } catch {
       return reply(503, "No se pudo registrar el envío a Meta");
