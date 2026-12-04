@@ -43,6 +43,10 @@ Deno.test("common WhatsApp action records a request and dispatches its configure
     db, name, signed("requested", time, "PLAYER_USERNAME"), secret,
     (event) => {
       milestones.push(event.milestone ?? "");
+      assertEquals(event.inputTrace, {
+        action: "PLAYER_USERNAME", milestone: "requested", occurred_at: time,
+        manager_id: "24", agency_id: "71", first_customer_message_action_event_id: "381",
+      });
       return Promise.resolve();
     },
   );

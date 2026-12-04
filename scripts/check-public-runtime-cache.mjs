@@ -75,7 +75,15 @@ for(const [browserName,launcher,template,currentClick] of [['Chromium',chromium,
     assert.equal(contact.landing_attribution.landing_id,id);assert.equal(contact.landing_attribution.pixel_id,pixel);
     assert.equal(contact.landing_attribution.fbc_source,currentClick?'url':'none');
     if(currentClick)assert.ok(contact.fbc.endsWith('.'+currentClick));else assert.equal(contact.fbc,'');
-    assert.ok(journeys.length);for(const journey of journeys){assert.notEqual(journey.fbc,legacy);assert.equal(journey.landing_attribution.version,2);}
+    const view=journeys.find(journey=>journey.event_name==='AtrioMetaView');
+    if(currentClick) {
+      assert.ok(view?.sessionId,'the real ViewContent attempt has a visit identity');
+      assert.equal(contact.meta_view_session_id,view.sessionId,'the real CTA links to exactly this visit');
+    } else {
+      assert.equal(view,undefined);
+      assert.equal(contact.meta_view_session_id,undefined,'an organic contact never claims an ad visit');
+    }
+    assert.ok(journeys.length);for(const journey of journeys){assert.notEqual(journey.fbc,legacy);assert.equal((journey.landing_attribution??journey.provenance).version,2);}
     assert.deepEqual(errors,[]);
     rows.push({browser:browserName,template,oldV6Cached:true,oldV6ReusedByNewHtml:false,asset:asset.name,contactFbcSource:contact.landing_attribution.fbc_source,contactScoped:true,journeyScoped:true,externalEvents:0});
     await context.close();

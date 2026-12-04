@@ -973,6 +973,21 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         };
       }
 
+      // Each landing view belongs to at most the first Contact in the same tab.
+      // The click can precede the Meta receipt. It carries only the visit nonce.
+      function viewSessionForContact(eventId, tracking) {
+        if (!tracking.fbc) return;
+        var key = "atrio-meta-view-session:" + cfg.landingId;
+        try {
+          var session = sessionStorage.getItem(key);
+          if (!session || sessionStorage.getItem(key + ":source") !== tracking.fbc) return;
+          var first = sessionStorage.getItem(key + ":contact");
+          if (first && first !== eventId) return;
+          if (!first) sessionStorage.setItem(key + ":contact", eventId);
+          return session;
+        } catch (_) {}
+      }
+
       function submitAtrioMetaView() {
         if (!cfg.pixelId || !cfg.landingId || !window.crypto || !crypto.randomUUID) return;
         var identityKey = "atrio-meta-view-session:" + cfg.landingId;
@@ -984,6 +999,10 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           var tracking = collectMetaTrackingParams(queryParams());
           var scope = tracking.landing_attribution;
           if (!tracking.fbc || !scope || !["url", "referrer", "sdk_fresh"].includes(scope.fbc_source)) return;
+          // Keep the original click when another campaign is opened in the same tab.
+          try {
+            if (!sessionStorage.getItem(identityKey + ":source")) sessionStorage.setItem(identityKey + ":source", tracking.fbc);
+          } catch (_) {}
           fetch((cfg.apiBase || "/api") + "/journey-start", { method: "POST", keepalive: true,
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({
               event_name: "AtrioMetaView", landing_id: cfg.landingId, slug: cfg.slug, sessionId: session, fbc: tracking.fbc, fbp: tracking.fbp, provenance: scope
@@ -1538,6 +1557,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
                 meta_pixel_id: String(cfg.pixelId || "").trim() || undefined,
                 sendContactPixel: cfg.sendContactPixel,
                 event_id: eventId,
+                meta_view_session_id: shouldSkipContact ? undefined : viewSessionForContact(eventId, tracking),
                 external_id: identity.externalId,
                 event_source_url: safeEventSourceUrl(),
                 email: identity.emailRaw,

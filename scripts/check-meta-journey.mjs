@@ -2,7 +2,7 @@
 // SQL milestone triggers/concurrency are tested separately. No credentials,
 // real Meta requests, provider operations or production data are used here.
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -53,6 +53,20 @@ async function contact(state) {
   assert.ok(row, 'CTA capture persisted');
   return row;
 }
+
+await check('ViewContent correlates to the real eligible CTA including remapped CAPI, without an extra send', async () => {
+  const session = 'f0000000-0000-4000-8000-000000000001';
+  const state = fixture(9, 'CompleteRegistration');
+  state.input.meta_view_session_id = session;
+  const row = await contact(state);
+  assert.equal(row.view_content_event_id, createHash('sha256').update([h.owner,'ViewContent',h.landingId,session].join(':')).digest('hex'));
+  assert.equal(state.sent.length,1);
+  for (const changes of [{meta_view_session_id: 'invalid'}, {landing_id: ''}, {source_platform: 'chatrace'}]) {
+    const other = fixture();
+    Object.assign(other.input,{meta_view_session_id: session},changes);
+    assert.equal((await contact(other)).view_content_event_id,undefined,'unverified or foreign journey association ignored');
+  }
+});
 function internalPayload(patch = {}) {
   return { action: 'INTERNAL_CONVERSATION_STARTED', internal_event_name: 'conversation_started', source_platform: 'atrio',
     emitter_platform: 'atrio', action_event_id: internalId, atrio_id: advisor, players_id: player,

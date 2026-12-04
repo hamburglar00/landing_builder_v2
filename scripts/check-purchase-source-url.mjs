@@ -88,7 +88,7 @@ function fixture(provider, { contact = true, rootUrl = false, rawOnly = false } 
     contact_status_capi: 'enviado', lead_status_capi: '', purchase_status_capi: '', provider };
   const state = { landing, base, sent: [], queries: [], updates: [], diagnostics: [], claims: new Map(), failMeta: false };
   const tables = { conversions: contact ? [{ ...base }] : [], landings: [landing], settings: [{ id: 1, url_base: 'https://landing.example.invalid/' }],
-    conversions_config: [config], conversions_pixel_configs: [], conversion_logs: [], conversion_inbox: [], profiles: [{ id: owner, nombre: 'synthetic-client' }],
+    conversions_config: [config], conversions_pixel_configs: [], conversion_logs: [], conversion_inbox: [], meta_purchase_delivery_history: [], profiles: [{ id: owner, nombre: 'synthetic-client' }],
     gerencias: [], gerencia_phones: [], landings_gerencias: [], whatsapp_cloud_api_assignments: [], chatrace_client_configs: [], whatsapp_cloud_api_configs: [],
     ar_name_inferred_sex: [], ar_phone_area_codes: [], cron_config: [], conversion_log_lead_backfill_replays: [] };
   const db = { async rpc(name, args) {

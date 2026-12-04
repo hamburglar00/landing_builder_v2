@@ -65,6 +65,12 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(event.event_id, tables.atrio_meta_journey_events[0].event_id);
   assertMatch(event.user_data.ph[0], /^[a-f0-9]{64}$/);
   assertEquals(tables.atrio_meta_journey_events[0].delivery_status, "sent");
+  const trace = tables.atrio_meta_journey_events[0];
+  assertEquals(trace.conversion_id, lead.conversionId);
+  assertEquals(trace.source_milestone, "username_sent");
+  assertEquals(trace.request_payload, { data: [{ event_name: event.event_name, event_id: event.event_id,
+    event_time: event.event_time, action_source: event.action_source }] });
+  assertEquals(trace.response_payload, { events_received: 1 });
 
   await sendMktWhatsAppUsernameMeta(db, { ...lead, leadId: "second-inbox-row" }, send);
   assertEquals(sent[1].body.data[0].event_name, "CompleteRegistration");
@@ -89,4 +95,20 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   };
   await sendMktWhatsAppUsernameMeta(db, firstMessage, send);
   assertEquals(sent.slice(4).map((item) => item.body.data[0].event_name), ["Lead"]);
+
+  const rejection = { ...firstMessage, leadId: "rejected-test", inputTrace: { action: "FIRST_CUSTOMER_MESSAGE", action_event_id: "17" } };
+  await sendMktWhatsAppUsernameMeta(db, rejection, async () => Response.json({
+    error: { message: "untrusted personal data", code: 100, error_subcode: 2, fbtrace_id: "Trace-1" },
+  }, { status: 400 }));
+  const failed = tables.atrio_meta_journey_events.at(-1)!;
+  assertEquals(failed.delivery_status, "failed");
+  assertEquals(failed.http_status, 400);
+  assertEquals(failed.input_payload, rejection.inputTrace);
+  assertEquals(failed.response_payload, { error: { code: 100, error_subcode: 2 }, fbtrace_id: "Trace-1" });
+  const network = { ...firstMessage, leadId: "timeout-test" };
+  await sendMktWhatsAppUsernameMeta(db, network, async () => { throw Error("private network failure"); });
+  assertEquals(tables.atrio_meta_journey_events.at(-1)?.response_payload, { outcome: "transport_error" });
+  let attempts = 0;
+  await sendMktWhatsAppUsernameMeta(db, network, () => { attempts++; return Promise.resolve(Response.json({ events_received: 1 })); });
+  assertEquals(attempts, 0);
 });

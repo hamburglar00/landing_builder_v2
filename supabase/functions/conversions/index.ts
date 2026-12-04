@@ -1948,8 +1948,12 @@ function generateEventId(): string {
   return sharedGenerateEventId();
 }
 
-async function sha256(value: string): Promise<string> {
-  const data = new TextEncoder().encode(value.trim().toLowerCase());
+function sha256(value: string): Promise<string> {
+  return sha256Exact(value.trim().toLowerCase());
+}
+
+async function sha256Exact(value: string): Promise<string> {
+  const data = new TextEncoder().encode(value);
   const hash = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(hash))
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -4718,6 +4722,9 @@ async function handleContact(
     landing_id: landing.id?.trim() || null,
     user_id: landing.user_id,
     landing_name: landing.name,
+    ...(inboundSourcePlatform === "landing" && p.landing_id === landing.id && typeof p.meta_view_session_id === "string" &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(p.meta_view_session_id)
+      ? { view_content_event_id: await sha256Exact([landing.user_id, "ViewContent", landing.id, p.meta_view_session_id].join(":")) } : {}),
     phone: sanitizeContactPhone(p.phone, p.phone_country_code),
     email: sanitizeEmail(p.email),
     form_fn: formFn,
@@ -5944,6 +5951,12 @@ async function handleLead(
         promo: promoCode,
         occurredAt: leadEventTime,
         milestone: "first_message",
+        inputTrace: {
+          ...(["LEAD", "FIRST_CUSTOMER_MESSAGE"].includes(norm(p.action)) ? { action: norm(p.action) } : {}),
+          ...(/^[1-9]\d{0,17}$/.test(norm(p.action_event_id)) ? { action_event_id: norm(p.action_event_id) } : {}),
+          ...(/^[1-9]\d{0,17}$/.test(norm(p.manager_id)) ? { manager_id: norm(p.manager_id) } : {}),
+          ...(/^[1-9]\d{0,17}$/.test(norm(p.agency_id)) ? { agency_id: norm(p.agency_id) } : {}),
+        },
       });
     }
     return textResponse("Primer mensaje procesado.");
