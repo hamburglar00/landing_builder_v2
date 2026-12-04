@@ -18,7 +18,11 @@ export const supabase={auth:{getUser:async()=>({data:{user:{id:'${uid}'}}})},
 rpc:async(name,args)=>{f.writes.push({rpc:name,args});if(name!=='set_workspace_capi_enabled')throw Error('Unexpected RPC');if(f.hold)await new Promise(r=>f.release=r);if(f.fail)return{error:{message:'synthetic failure'}};f.config.capi_workspace_settings[args.p_currency]=args.p_enabled;return{data:f.config.capi_workspace_settings,error:null};},
 from(table){
  if(table==='meta_purchase_delivery_history'){
-  const history={select:()=>history,eq:()=>history,order:()=>history,limit:async()=>({data:structuredClone(f.purchaseHistory),error:null})};
+  const history={select:()=>history,eq:(key,value)=>{if(key!=='user_id'||value!=='${uid}')throw Error('Wrong history owner');return history;},order:(key,options)=>{if(key!=='created_at'||options.ascending!==false)throw Error('Wrong history order');return history;},limit:async count=>{
+   if(count!==50)throw Error('Wrong history limit');
+   if(f.holdHistory)await new Promise(r=>f.releaseHistory=r);
+   return f.failHistory?{data:null,error:{message:'fixture'}}:{data:structuredClone(f.purchaseHistory),error:null};
+  }};
   return history;
  }
  let body=null;const q={select(){return q},eq(){return q},order(){return q},maybeSingle(){return q},upsert(value){body=value;return q},then(resolve){if(body){f.writes.push({table,body});if(table==='conversions_config')Object.assign(f.config,body);else if(table==='conversions_pixel_configs')Object.assign(f.pixel,body);else throw Error('Unexpected write');}const data=table==='profiles'?{nombre:'synthetic-client',role:'client'}:table==='conversions_config'?f.config:table==='conversions_pixel_configs'?[f.pixel]:[];return Promise.resolve({data:structuredClone(data),error:null}).then(resolve)}};return q;
@@ -66,15 +70,34 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
   assert.ok((await history.boundingBox()).y>(await lastPixel.boundingBox()).y);
   await historyTitle.click();
   await history.getByText('Todavía no hay envíos registrados.',{exact:true}).waitFor();
+  await page.evaluate(()=>{window.fixture.holdHistory=true;window.fixture.failHistory=true;});
+  const refreshHistory=history.getByRole('button',{name:'Actualizar',exact:true});
+  await refreshHistory.click();
+  await history.getByRole('status').filter({hasText:'Consultando envíos'}).waitFor();
+  assert.ok(await refreshHistory.isDisabled());
+  await page.evaluate(()=>{window.fixture.holdHistory=false;window.fixture.releaseHistory();});
+  await history.getByRole('alert').filter({hasText:'No se pudo cargar el historial'}).waitFor();
+  await page.evaluate(()=>{window.fixture.failHistory=false;});
   await page.evaluate(()=>window.fixture.purchaseHistory.push({
-   id:1,landing_label:'Denis',operation_reference:null,event_id:'fixture-purchase',amount:1500,currency:'ARS',
-   purchase_type:'repeat',status:'failed',meta_response:{error_code:100,trace_id:'fixture-trace'},created_at:'2026-11-25T13:00:00Z',
+   id:1,landing_label:'Promoción de verano',operation_reference:null,event_id:'purchase-6a3d761e',amount:12500.75,currency:'ARS',
+   purchase_type:'repeat',status:'failed',meta_response:{error_code:100,trace_id:'meta-8bc432a0'},created_at:'2026-11-25T13:00:00Z',
+  },{
+   id:2,landing_label:'Clientes nuevos',operation_reference:'OP-10428',event_id:'purchase-f06d5dfe',amount:35000,currency:'ARS',
+   purchase_type:'first',status:'sent',meta_response:{events_received:1},created_at:'2026-11-25T12:00:00Z',
   }));
-  await history.getByRole('button',{name:'Actualizar',exact:true}).click();
-  await history.getByRole('columnheader',{name:'Operación',exact:true}).waitFor();
-  const purchaseRow=history.getByRole('row').filter({hasText:'fixture-purchase'});
-  await purchaseRow.getByRole('cell',{name:'—',exact:true}).waitFor();
-  await purchaseRow.getByRole('cell',{name:/Fallido · 100/}).waitFor();
+  await refreshHistory.click();
+  await history.getByRole('table',{name:'Envíos de compras a Meta'}).waitFor();
+  const purchaseRow=history.getByRole('row').filter({hasText:'purchase-6a3d761e'});
+  await purchaseRow.getByRole('cell',{name:/—.*Evento.*purchase-6a3d761e/}).waitFor();
+  await purchaseRow.getByRole('cell',{name:/12\.500,75 ARS.*Recompra/}).waitFor();
+  await purchaseRow.getByRole('cell',{name:/Fallido.*Error 100.*meta-8bc432a0/}).waitFor();
+  await history.getByRole('row').filter({hasText:'purchase-f06d5dfe'}).getByText('Aceptado',{exact:true}).waitFor();
+  assert.ok(await history.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(engine==='Chromium'&&[390,1366].includes(viewport.width))await history.screenshot({path:path.join(artifacts,`historial-${viewport.width}.png`),animations:'disabled'});
+  await page.evaluate(()=>{window.fixture.purchaseHistory[0].event_id='a'.repeat(128);window.fixture.purchaseHistory[0].meta_response.trace_id='b'.repeat(100);});
+  await refreshHistory.click();
+  await history.getByText('a'.repeat(128),{exact:true}).waitFor();
+  assert.ok(await history.evaluate(el=>el.scrollWidth<=el.clientWidth));
   await historyTitle.click();
   await page.getByRole('button',{name:'AÑADIR PIXEL',exact:true}).click();
   const pixelIdBox=await page.getByLabel('ID del píxel',{exact:true}).boundingBox();
