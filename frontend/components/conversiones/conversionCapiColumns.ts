@@ -59,8 +59,9 @@ type StageRow = LeadEvidence & Partial<Pick<ConversionRow,
 /** Delivery results and pixel settings may change after the milestone was recorded. */
 export function selectedConversionEvent(row: StageRow): string {
   const state = String(row.estado ?? "").trim();
-  if (row.purchase_event_id || (state === "purchase" && row.internal_events_version !== 1)) return "purchase";
   const latest = row.capi_traces?.at(-1);
+  if (row.internal_events_version !== 1 && !latest) return stageLabel(state, row.source_platform);
+  if (row.purchase_event_id || (state === "purchase" && row.internal_events_version !== 1)) return "purchase";
   // A landing CTA can persist the same ID for Contact and its selected advertising event.
   // When legacy events share a second, prefer the explicit state, then the later funnel stage.
   const remappedCta = row.contact_event_id && (row.contact_event_id === row.lead_event_id || row.contact_event_id === row.registration_event_id);
@@ -79,6 +80,10 @@ export function selectedConversionEvent(row: StageRow): string {
     return latest.event_name === "Lead" ? "lead" : latest.event_name;
   }
   const selected = current?.name ?? (row.internal_events_version === 1 || row.contact_event_id || row.lead_event_id || row.registration_event_id ? "Sin evento Meta" : state);
-  if (selected === "lead" && row.source_platform?.trim().toLowerCase() === "whatsapp_cloud_api") return "LeadSubmitted";
+  return stageLabel(selected, row.source_platform);
+}
+
+function stageLabel(selected: string, sourcePlatform?: string) {
+  if (selected === "lead" && sourcePlatform?.trim().toLowerCase() === "whatsapp_cloud_api") return "LeadSubmitted";
   return selected === "registration" ? "CompleteRegistration" : selected;
 }
