@@ -24,7 +24,7 @@ create function conversions_read.capi_traces(p_ids uuid[])
 returns table(conversion_id uuid, capi_traces jsonb, mkt_username_requested_at timestamptz, mkt_username_sent_at timestamptz)
 language sql stable security definer set search_path = '' as $$
 with authorized as materialized (
-  select c.id, c.user_id, c.landing_id, c.view_content_event_id, c.promo_code, c.fbc,
+  select c.id, c.user_id, c.landing_id, c.view_content_event_id, c.promo_code, c.fbc, c.conversation_started_event_id,
          c.purchase_type, coalesce(nullif(c.pixel_id,''), c.meta_pixel_id) as pixel_id
   from public.conversions c
   where cardinality(p_ids) between 1 and 100 and c.id = any(p_ids)
@@ -33,7 +33,7 @@ with authorized as materialized (
       select from public.profiles p where p.id = (select auth.uid()) and p.role = 'admin'
     ))
 ), leads as materialized (
-  select c.id as conversion_id, i.id as inbox_id, i.user_id, i.mkt_username_requested_at, i.mkt_username_sent_at
+  select c.id as conversion_id, i.id as inbox_id, i.user_id, i.action_event_id, i.mkt_username_requested_at, i.mkt_username_sent_at
   from authorized c join public.conversion_inbox i on i.conversion_id=c.id and i.user_id=c.user_id
   where i.action='LEAD' and i.status='processed'
 ), historical_ids as (
@@ -61,8 +61,18 @@ with authorized as materialized (
   select l.conversion_id, encode(sha256(convert_to(k.prefix||':'||l.user_id::text||':'||l.inbox_id::text,'UTF8')),'hex'),
          k.milestone
   from leads l cross join (values
-    ('whatsapp-first_message','first_message'),('whatsapp-requested','username_requested'),('whatsapp-mkt-username','username_sent')
+    ('whatsapp-requested','username_requested'),('whatsapp-mkt-username','username_sent')
   ) k(prefix,milestone)
+  union all
+  -- handleLead uses the producer's action_event_id for a first message, or the
+  -- persisted conversation_started_event_id when it generates the ID itself.
+  select distinct c.id, encode(sha256(convert_to('whatsapp-first_message:'||c.user_id::text||':'||
+    coalesce(nullif(l.action_event_id,''), nullif(c.conversation_started_event_id,'')),'UTF8')),'hex'),
+    'first_message'
+  from leads l join authorized c on c.id=l.conversion_id
+  where not exists (select from public.conversion_inbox other
+    where other.user_id=l.user_id and other.action='LEAD' and other.status='processed'
+      and l.action_event_id<>'' and other.action_event_id=l.action_event_id and other.conversion_id<>c.id)
 ), matched as (
   select c.id, e as event, e.source_milestone as milestone from authorized c
   join public.atrio_meta_journey_events e
