@@ -19,15 +19,19 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 El 03/12 a las 16:50:38, tocar «Reclamar» guardó el reclamo de promoción. El envío de ese mensaje a API2 como texto del jugador generó una respuesta `bonus_info` a las 16:50:41. La corrección local excluye `promotion_claim` de esa entrega. El asesor conserva el reclamo y su aviso. La prueba reproduce el mismo texto enviado con el botón y escrito por el jugador, incluidos los reintentos.
 
-Las pruebas de estas correcciones usan conversaciones y servicios simulados. Queda repetir ambos casos luego de la publicación. Los registros anteriores no establecen la fecha en que comenzó cada comportamiento.
+La prueba de la ruta de mensajes reproduce las dos clasificaciones de API2 para la captura. Comprueba el texto que recibe el jugador en el chat y el cuerpo del aviso push. Cuando hay datos bancarios, el aviso dirige al chat para consultarlos. Las pruebas usan conversaciones y servicios simulados. Queda repetir ambos casos luego de la publicación. Los registros anteriores no establecen la fecha en que comenzó cada comportamiento.
 
 ## Atrio — apertura del panel y tarjeta de retiro
 
-**04/12/2026.** Se reportaron unos 15 segundos de pantalla blanca al abrir la app instalada y lentitud en escritorio. El panel consultaba las estadísticas históricas incluso cuando abría el Inbox o Usuarios. La corrección local obtiene ese resumen al abrir Datos y permite reutilizar en la PWA los scripts y estilos de Next que el servidor ha marcado como inmutables. Las páginas autenticadas siguen cargándose desde la red.
+**04/12/2026.** Se reportaron unos 15 segundos de pantalla blanca al abrir la app instalada y lentitud en escritorio. El panel calculaba el resumen estadístico incluso cuando abría el Inbox o Usuarios. La corrección local obtiene ese resumen al abrir Datos y permite reutilizar en la PWA los scripts y estilos de Next que el servidor ha marcado como inmutables. Las páginas autenticadas siguen cargándose desde la red.
+
+La vista inicial de Datos conserva «Hoy» y todas las plataformas. Se compararon el resumen anterior y el actual para un asesor, un administrador de equipo y un superadministrador con los mismos datos de prueba. La revisión detectó que en un empate de cantidad de chats el orden podía variar. Se recuperó el orden previo por nombre de asesor.
 
 En Chromium móvil, con una sesión de asesor de prueba y una demora controlada de 1,5 s en la consulta estadística, el panel tardó 2,16 s antes y 1,02 s después en la primera apertura. En escritorio, 2,49 s y 0,90 s. Una ejecución por condición. La verificación pendiente para este reporte es la apertura desde el teléfono original después de publicar.
 
 En el chat, Retirar ya se dibujaba dentro del hilo. Al agregarse siempre al final quedaba por debajo de los mensajes posteriores y los campos podían confundirse con la tarjeta. La corrección conserva su posición cronológica. Las pruebas en Chromium y WebKit ejercitan el borrador, un mensaje posterior, la validación del destino y un único envío explícito en las cuatro marcas.
+
+La revisión reprodujo que una guía para adjuntar un comprobante quedaba oculta mientras Retirar estaba abierto. La guía y las confirmaciones de operación vuelven a estar disponibles y el borrador conserva su contenido al cerrarlas.
 
 ## Integración Meta CAPI — prueba de conexión y autocompletado del alta
 
