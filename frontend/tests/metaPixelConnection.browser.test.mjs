@@ -73,11 +73,11 @@ async function mountPanel(t, viewport) {
 }
 
 // Keep each response under test control so overlap between a closed modal and its successor is deterministic.
-async function startProbe(page, modal) {
+async function startProbe(page, modal, trigger = () => modal.getByRole("button", { name: "Probar conexión" }).click()) {
   let capture;
   const next = new Promise(resolve => { capture = resolve; });
   await page.route(endpoint, capture, { times: 1 });
-  await modal.getByRole("button", { name: "Probar conexión" }).click();
+  await trigger();
   const route = await next;
   assert.equal(route.request().method(), "POST");
   assert.equal(route.request().headers().authorization, "Bearer demo");
@@ -120,6 +120,8 @@ async function checkPixelModals(t, viewport) {
   const cancel = modal.getByRole("button", { name: "Cancelar" });
   const toggleCode = modal.getByRole("button", { name: "Usar código de Meta (opcional)" });
   const code = modal.getByLabel("Código de Probar eventos de Meta", { exact: true });
+  let probeCount = 0;
+  page.on("request", request => { if (request.url() === endpoint) probeCount++; });
   await openAdd.click();
   const pixel = modal.getByLabel("ID del píxel", { exact: true });
   const name = modal.getByLabel("Identificación (opcional)", { exact: true });
@@ -136,10 +138,17 @@ async function checkPixelModals(t, viewport) {
   await token.fill("new-test-credential");
   await checkActionContrast(modal);
   await toggleCode.click();
-  await modal.getByRole("button", { name: "Probar conexión" }).click();
+  await code.press("Enter");
   await modal.getByRole("alert").filter({ hasText: "Ingresá el código" }).waitFor();
+  assert.equal(probeCount, 0);
   await code.fill(" TEST_OFFICIAL_ADD ");
-  const firstAdd = await startProbe(page, modal);
+  const hint = modal.getByText("En el Administrador de eventos", { exact: false });
+  assert.ok(await hint.isVisible());
+  assert.equal(await code.getAttribute("aria-describedby"), await hint.getAttribute("id"));
+  const firstAdd = await startProbe(page, modal, () => code.press("Enter"));
+  assert.ok(await code.isDisabled());
+  await page.keyboard.press("Enter");
+  assert.equal(probeCount, 1);
   assert.deepEqual(firstAdd.request().postDataJSON(), { pixelId: "987651", token: "new-test-credential", testEventCode: "TEST_OFFICIAL_ADD" });
   await firstAdd.fulfill({ json: { connected: true, message: "Prueba con código aceptada." } });
   await modal.getByRole("status").filter({ hasText: "Prueba con código aceptada." }).waitFor();

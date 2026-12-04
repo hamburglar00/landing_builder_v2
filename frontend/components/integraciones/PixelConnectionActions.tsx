@@ -21,7 +21,7 @@ export function PixelConnectionActions({ credentials, saving, saveDisabled, onCa
   useEffect(() => () => request.current?.abort(), []);
 
   async function testConnection() {
-    if (request.current) return;
+    if (saving || request.current) return;
     const code = testCode.trim();
     if (codeEntry !== "automatic" && !code) {
       setResult({ ok: false, message: "Ingresá el código que aparece en Probar eventos de Meta." });
@@ -69,19 +69,22 @@ export function PixelConnectionActions({ credentials, saving, saveDisabled, onCa
       className="mb-2 text-xs font-semibold text-zinc-300 underline decoration-zinc-600 underline-offset-4 hover:text-zinc-100">
       Usar código de Meta (opcional)
     </button>}
-    {codeEntry !== "automatic" && <label className="mb-2 block text-xs text-zinc-300">
-      Código de Probar eventos de Meta
+    {codeEntry !== "automatic" && <div className="mb-2 text-xs text-zinc-300">
+      <label htmlFor={codeId}>Código de Probar eventos de Meta</label>
       <input id={codeId} name="meta-capi-test-event" value={testCode} maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false}
-        placeholder="Pegá el código del Administrador de eventos"
-        disabled={testing} onChange={event => { setTestCode(event.target.value); setResult(null); }}
+        aria-describedby={codeId + "-help"}
+        disabled={saving || testing} onChange={event => { setTestCode(event.target.value); setResult(null); }}
         onKeyDown={event => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing && !saving) {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
             void testConnection();
           }
         }}
         className="mt-1 block h-9 w-full rounded-lg border border-zinc-700 px-3 text-sm" />
-    </label>}
+      <p id={codeId + "-help"} className="mt-1 text-zinc-400">
+        En el Administrador de eventos, elegí tu píxel y copiá el código de «Probar eventos».
+      </p>
+    </div>}
     {result && <p role={result.ok ? "status" : "alert"} className={`mb-3 rounded-lg border px-3 py-2 text-xs ${result.ok
       ? "border-emerald-700 bg-emerald-950 text-emerald-100" : "border-rose-700 bg-rose-950 text-rose-100"}`}>
       {result.message}
