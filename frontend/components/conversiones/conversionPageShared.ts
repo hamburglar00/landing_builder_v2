@@ -1,5 +1,13 @@
 import type { DateRange } from "@/components/conversiones/DateRangeFilter";
+import type { ConversionRow } from "@/lib/conversionsDb";
 import { internalConversionStage, internalEventName } from "@/lib/internalConversionEvents";
+import { selectedConversionEvent } from "./conversionCapiColumns";
+
+const ADDITIONAL_TRACE_COLUMNS = [
+  "view_content_event_id", "view_content_event_time", "view_content_status_capi", "view_content_payload_raw",
+  "initiate_checkout_event_id", "initiate_checkout_event_time", "initiate_checkout_status_capi", "initiate_checkout_payload_raw",
+  "mkt_username_requested_at", "mkt_username_sent_at",
+] as const;
 
 export const ALL_COLUMNS = [
   "phone","email","form_fn","form_ln","form_email","form_phone","fn","ln","ct","st","zip","country","fbp","fbc","from_meta_ads","meta_pixel_id","pixel_id","dataset_id","pixel_attribution_source","pixel_attribution_conversion_id","source_platform","ctwa_clid","atrio_id","atrio_client_id","atrio_slug","atrio_players_id",
@@ -15,6 +23,7 @@ export const ALL_COLUMNS = [
   "cuit_cuil","inferred_sex","sex_source",
   "internal_event","meta_origin_evidence",
   "cta_clicked_event_id","cta_clicked_event_time","conversation_started_event_id","conversation_started_event_time","purchase_confirmed_event_id","purchase_confirmed_event_time",
+  ...ADDITIONAL_TRACE_COLUMNS,
 ] as const;
 
 export type ConversionColumnKey = (typeof ALL_COLUMNS)[number];
@@ -98,6 +107,7 @@ export const FRIENDLY_HIDDEN_COLUMNS = new Set<ConversionColumnKey>([
   "cta_clicked_event_id", "cta_clicked_event_time",
   "conversation_started_event_id", "conversation_started_event_time",
   "purchase_confirmed_event_id", "purchase_confirmed_event_time",
+  ...ADDITIONAL_TRACE_COLUMNS,
 ]);
 
 const FRIENDLY_COLUMN_LABELS: Record<ConversionColumnKey, string> = {
@@ -127,6 +137,16 @@ const FRIENDLY_COLUMN_LABELS: Record<ConversionColumnKey, string> = {
   atrio_client_id: "Cliente Atrio interno",
   atrio_slug: "Slug de Atrio",
   atrio_players_id: "Jugador Atrio",
+  view_content_event_id: "ID de ViewContent",
+  view_content_event_time: "Hora de ViewContent",
+  view_content_status_capi: "Envío CAPI de ViewContent",
+  view_content_payload_raw: "Detalle CAPI de ViewContent",
+  initiate_checkout_event_id: "ID de InitiateCheckout",
+  initiate_checkout_event_time: "Hora de InitiateCheckout",
+  initiate_checkout_status_capi: "Envío CAPI de InitiateCheckout",
+  initiate_checkout_payload_raw: "Detalle CAPI de InitiateCheckout",
+  mkt_username_requested_at: "Solicitud de usuario por WhatsApp",
+  mkt_username_sent_at: "Entrega de usuario por WhatsApp",
   contact_event_id: "ID de captura",
   contact_event_time: "Hora de captura",
   sendContactPixel: "Contact enviado por Pixel",
@@ -226,6 +246,16 @@ export function columnsForTableView(
 }
 
 export const COLUMN_NOTES: Partial<Record<ConversionColumnKey | "id", string>> = {
+  view_content_event_id: "Identificador de ViewContent registrado para este recorrido.",
+  view_content_event_time: "Hora Unix del ViewContent más reciente.",
+  view_content_status_capi: "Estado del envío de ViewContent a Meta.",
+  view_content_payload_raw: "Entradas, solicitudes y respuestas registradas para ViewContent.",
+  initiate_checkout_event_id: "Identificador de InitiateCheckout registrado para este recorrido.",
+  initiate_checkout_event_time: "Hora Unix del InitiateCheckout más reciente.",
+  initiate_checkout_status_capi: "Estado del envío de InitiateCheckout a Meta.",
+  initiate_checkout_payload_raw: "Entradas, solicitudes y respuestas registradas para InitiateCheckout.",
+  mkt_username_requested_at: "Fecha del pedido de usuario recibido desde API2.",
+  mkt_username_sent_at: "Fecha de entrega de usuario informada por API2 tras el mensaje saliente de WhatsApp.",
   id: "ID interno de la fila de conversion en la tabla.",
   timestamp: "Fecha y hora de creacion de la fila (created_at).",
   phone: "Telefono recibido en payload (normalizado a digitos). Puede actualizarse con LEAD/PURCHASE.",
@@ -278,7 +308,7 @@ export const COLUMN_NOTES: Partial<Record<ConversionColumnKey | "id", string>> =
   purchase_payload_raw: "Payload crudo recibido para action=PURCHASE (trazabilidad).",
   clientIP: "IP recibida en payload (clientIP/client_ip_address).",
   agentuser: "User-Agent recibido en payload (agentuser/client_user_agent).",
-  estado: "Evento publicitario seleccionado: Contact, Lead, CompleteRegistration o Purchase. Consultar su estado CAPI para conocer la entrega; la etapa operativa se muestra por separado.",
+  estado: "Último evento Meta seleccionado para un hito registrado. La compra conserva prioridad. Consultar su estado CAPI para conocer la entrega; la etapa operativa se muestra por separado.",
   valor: "Monto de compra/carga recibido para Purchase.",
   currency: "Workspace/moneda asociada a la conversion y al monto (por ejemplo ARS o PYG).",
   workspace_resolution_source: "Nota de trazabilidad sobre la senal usada por backend para separar ARS/PYG.",
@@ -468,42 +498,59 @@ export function normalizeSexValue(value: unknown): string {
   return "unknown";
 }
 
-export function displayConversionStage(row: {
-  estado?: string | null;
-  source_platform?: string | null;
-  internal_events_version?: number | null;
-  contact_event_id?: string | null;
-  lead_event_id?: string | null;
-  registration_event_id?: string | null;
-  purchase_event_id?: string | null;
-}): string {
-  const estado = String(row.estado ?? "").trim();
-  if (row.internal_events_version === 1 && ![
-    row.contact_event_id, row.lead_event_id, row.registration_event_id, row.purchase_event_id,
-  ].some(value => String(value ?? "").trim())) return "Sin evento Meta";
-  if (
-    estado === "lead" &&
-    String(row.source_platform ?? "").trim().toLowerCase() ===
-      "whatsapp_cloud_api"
-  ) {
-    return "LeadSubmitted";
-  }
-  return estado === "registration" ? "CompleteRegistration" : estado;
-}
+export const displayConversionStage = selectedConversionEvent;
 
-export function conversionRowColor(row: Parameters<typeof internalEventName>[0] & { observaciones?: string | null; purchase_type?: string | null }): string {
-  const stage = internalConversionStage(row);
-  if (stage === "lead" || stage === "gateway_entry") return "bg-amber-950/18";
-  if (stage === "purchase") {
+type ColorRow = Parameters<typeof selectedConversionEvent>[0] & Parameters<typeof internalEventName>[0] & {
+  observaciones?: string | null;
+  purchase_type?: string | null;
+};
+
+export function conversionRowColor(row: ColorRow): string {
+  const selected = selectedConversionEvent(row);
+  if (selected === "purchase" || internalConversionStage(row) === "purchase") {
     const repeat = row.purchase_type === "repeat" || row.observaciones?.includes("REPEAT");
     return repeat ? "bg-violet-950/20" : "bg-rose-950/18";
   }
-  return "bg-zinc-950/40";
+  switch (selected) {
+    case "ViewContent": return "bg-blue-950/25";
+    case "InitiateCheckout": return "bg-emerald-950/25";
+    case "CompleteRegistration": return "bg-sky-950/25";
+    case "LeadSubmitted":
+    case "lead": return "bg-amber-950/18";
+    default: return "bg-zinc-950/40";
+  }
 }
 
-export function displayInternalConversionStage(row: Parameters<typeof internalEventName>[0], technical = false): string {
-  if (technical) return internalEventName(row) || "Sin medición";
+export function internalColumnValue(row: ConversionRow, column: ConversionColumnKey): string | undefined {
+  switch (column) {
+    case "cta_clicked_event_id":
+    case "cta_clicked_event_time":
+    case "conversation_started_event_id":
+    case "conversation_started_event_time":
+    case "purchase_confirmed_event_id":
+    case "purchase_confirmed_event_time":
+    case "lead_player_username":
+    case "purchase_player_username":
+    case "registration_player_username":
+    case "registration_bot_phone":
+    case "registration_agency_id":
+    case "registration_gerencia_label":
+    case "registration_incoming_promo_code":
+    case "registration_attribution_status":
+    case "registration_attribution_conversion_id":
+      return String(row[column] ?? "") || "-";
+    case "mkt_username_requested_at":
+    case "mkt_username_sent_at":
+      return row[column] ? new Date(row[column]).toLocaleString("es-AR") : "-";
+  }
+}
+
+export function displayInternalConversionStage(row: Parameters<typeof internalEventName>[0] &
+  Pick<ConversionRow, "mkt_username_requested_at" | "mkt_username_sent_at">, technical = false): string {
   const stage = internalConversionStage(row);
+  if (stage !== "purchase" && row.mkt_username_sent_at) return technical ? "username_sent" : "Usuario entregado";
+  if (stage !== "purchase" && row.mkt_username_requested_at) return technical ? "username_requested" : "Solicitud de usuario";
+  if (technical) return internalEventName(row) || "Sin medición";
   return stage === "contact" ? "Contact · CTA" : stage === "lead" ? "Mensaje recibido"
     : stage === "gateway_entry" ? "Ingresó al gateway"
     : stage === "purchase" ? "Compra confirmada" : stage === "registration" ? "Alta confirmada" : "Sin medición";
