@@ -22,6 +22,16 @@ const fbcSource = '// GENERATED from landing-builder/frontend/lib/tracking/landi
 const registrationStatsTarget = path.join(classicRoot, "lib/reyDeAses/registrationStats.server.ts");
 const registrationStatsSource = '// GENERATED from landing-builder/frontend/lib/reyDeAses/registrationStats.server.ts.\n' +
   await readFile(path.join(root, 'frontend/lib/reyDeAses/registrationStats.server.ts'), 'utf8');
+// Both landing engines send into the same Builder ledger.
+for (const [source, target] of [
+  ['frontend/lib/tracking/atrioMetaJourney.server.ts', 'lib/tracking/atrioMetaJourney.server.ts'],
+  ['supabase/functions/_shared/meta-journey-receipt.ts', 'lib/tracking/metaJourneyReceipt.ts'],
+]) {
+  const canonical = (await readFile(path.join(root, source), 'utf8')).replaceAll('\r\n', '\n');
+  const file = path.join(classicRoot, target);
+  if (process.argv.includes('--write')) await writeFile(file, canonical);
+  else if ((await readFile(file, 'utf8')).replaceAll('\r\n', '\n') !== canonical) throw Error('Classic CAPI tracking is out of sync: ' + target);
+}
 const entryPolicyTarget = path.join(classicRoot, "lib/landing/gatewayEntry.ts");
 const entryPolicySource = "// GENERATED from landing-builder/frontend/lib/landing/gatewayEntry.ts.\n" +
   await readFile(path.join(root, "frontend/lib/landing/gatewayEntry.ts"), "utf8");

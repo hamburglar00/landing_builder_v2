@@ -1964,3 +1964,19 @@ En Template 9, si la visita tiene asignada la apertura de Safari con un toque, e
 Al entrar y al volver desde un juego, cada navegación pide el documento de Inicio una sola vez. El chat conserva la prioridad al entrar para cargar. En Ganamos NET, el lanzador móvil de slots sigue abriendo en la página principal. En los demás casinos se conserva el comportamiento del proveedor. La regresión de Chromium y WebKit comprueba el conteo de peticiones al usar Atrás, además de la visibilidad del chat y del tablero.
 
 Ganamos NET entrega archivos distintos a teléfonos y a computadoras. Las pruebas de caché deben pedir la variante del dispositivo y verificar el tipo y el contenido antes de contar un acierto. Solo se comparte la respuesta obtenida anónimamente que cumple la política de archivos públicos. La sesión del jugador, los pases de juego y las respuestas privadas siguen fuera de la caché compartida. [Comparación y pruebas físicas](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md#volcano-rising-en-el-mismo-android-antes-de-publicar-el-ajuste-móvil)
+
+### Tabla de conversiones de Builder (04/12/2026)
+
+El hito interno y el evento elegido para Meta se consultan por separado. Un recorrido conserva su fila al avanzar hasta la primera compra. Cada recompra conserva su fila propia. El color identifica el evento alcanzado y la columna de estado indica por separado el resultado del envío por CAPI.
+
+| Evento | Color de la fila |
+| --- | --- |
+| ViewContent | Azul |
+| Contact | Gris |
+| Lead / LeadSubmitted | Ámbar |
+| CompleteRegistration | Celeste |
+| InitiateCheckout | Esmeralda |
+| Purchase, primera compra | Rosa |
+| Purchase, recompra | Violeta |
+
+Desde la vista técnica, el cliente y el administrador pueden consultar el identificador, la fecha, el estado y el detalle disponible por evento. El detalle diferencia el hito de origen, los datos enviados y la respuesta de Meta. Un envío exclusivo del píxel del navegador carece de recibo CAPI. Para mostrar un evento en una fila hace falta un vínculo comprobable con ese recorrido. Los faltantes históricos se muestran como tales.

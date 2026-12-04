@@ -50,6 +50,7 @@ for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
       let expectedId;
       for (const [browser, capi] of [[false, false], [false, true], [true, false], [true, true]]) {
         Object.assign(fixture, { pending: [], sent: [], claims: 0 });
+        const ledger = new Map();
         const landing = { id: landingId, name: "fixture", user_id: "fixture-owner", pixel_id: pixel,
           workspace_currency: "ARS", config: { ctaDestination: destination, sendViewContentPixel: browser } };
         fixture.db = { from(table) {
@@ -58,12 +59,23 @@ for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
             conversions_pixel_configs: { meta_access_token: "fixture", meta_api_version: "v26.0",
               send_atrio_view_content: destination === "atrio" && capi,
               send_whatsapp_view_content: destination === "whatsapp" && capi },
-            atrio_meta_journey_events: { event_id: "claim" },
           };
-          const query = { select: () => query, eq: () => query,
-            maybeSingle: async () => ({ data: rows[table] }),
-            upsert: () => { fixture.claims++; return query; },
-            update: () => query,
+          let result;
+          let patch;
+          const query = { select: () => query, eq: (key, value) => {
+              if (patch && key === "event_id") Object.assign(ledger.get(value), patch);
+              return query;
+            },
+            maybeSingle: async () => ({ data: table === "atrio_meta_journey_events" ? result : rows[table] }),
+            upsert: record => {
+              fixture.claims++;
+              if (!ledger.has(record.event_id)) {
+                ledger.set(record.event_id, record);
+                result = { event_id: record.event_id };
+              }
+              return query;
+            },
+            update: changes => { patch = changes; return query; },
           };
           return query;
         } };
@@ -81,6 +93,24 @@ for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
         const stale = { ...input, provenance: { ...input.provenance, entry_source: "persisted", fbc_source: "persisted" } };
         assert.deepEqual(await (await captureAtrioMetaView(request, stale)).json(), {});
         assert.equal(fixture.claims, Number(capi));
+        fixture.pending.length = 0;
+        await captureAtrioMetaView(request, input);
+        for (const callback of fixture.pending) await callback();
+        assert.equal(fixture.sent.length, Number(capi), "one visit may send at most once");
+        assert.equal(ledger.size, Number(capi), "browser-only events have no CAPI receipt");
+        if (capi) {
+          const record = ledger.get(expectedId);
+          assert.equal(record.source_milestone, "landing_view");
+          assert.equal(record.event_name, "ViewContent");
+          assert.equal(record.input_payload.landing_id, landingId);
+          assert.equal(record.request_payload.data[0].event_id, expectedId);
+          assert.equal(record.delivery_status, "sent");
+          assert.equal(record.http_status, 200);
+          assert.equal(record.response_payload.events_received, 1);
+          assert.ok(fixture.sent[0].user_data.fbc, "the actual CAPI request still has attribution");
+          assert.equal(record.request_payload.data[0].user_data, undefined);
+          assert.equal(JSON.stringify(record).includes(fbc), false, "the diagnostic record excludes the click identifier");
+        }
       }
     }
     console.log(`${engine}: Pixel/CAPI independientes, deduplicación y vigencia de origen OK`);
