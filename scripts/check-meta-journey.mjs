@@ -6,6 +6,8 @@ import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { loadCaptureAtrioView } from './fixtures/capture-atrio-view.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fixtureSource = readFileSync(path.join(root, 'scripts/check-purchase-source-url.mjs'), 'utf8');
@@ -65,6 +67,74 @@ await check('ViewContent correlates to the real eligible CTA including remapped 
     const other = fixture();
     Object.assign(other.input,{meta_view_session_id: session},changes);
     assert.equal((await contact(other)).view_content_event_id,undefined,'unverified or foreign journey association ignored');
+  }
+});
+
+await check('Real ViewContent and Contact writers yield one scoped receipt through the authenticated SQL reader', async () => {
+  const state = fixture(9, 'Lead', { send_lead_capi: false });
+  Object.assign(state.landing, { config: { ctaDestination: 'atrio' }, attribution_scope_resolved: true });
+  state.tables.conversions_pixel_configs.push({ user_id: h.owner, pixel_id: h.pixel, meta_access_token: 'fixture',
+    meta_api_version: 'v26.0', send_atrio_view_content: true });
+  state.tables.atrio_meta_journey_events = [];
+  const timestamp = h.now * 1000 - 100;
+  const session = 'ce721933-69d2-4f75-955b-29de919d0d57';
+  const fbc = 'fb.1.' + timestamp + '.Current_Case-Sensitive';
+  const origin = 'https://mkt.panelbotadmin.com';
+  const request = { url: origin + '/api/journey-start', nextUrl: new URL(origin), headers: new Headers({ origin }) };
+  const provenance = { version: 2, landing_id: h.landingId, pixel_id: h.pixel, workspace_currency: 'ARS',
+    entry_source: 'url', fbc_source: 'url', captured_at: timestamp, legacy_fbc_quarantined: false };
+  const view = await loadCaptureAtrioView(path.join(root, 'frontend'));
+  const { PGlite } = createRequire(path.join(root, 'frontend/package.json'))('@electric-sql/pglite');
+  const db = new PGlite();
+  const nativeFetch = globalThis.fetch;
+  const callbacks = [];
+  globalThis.viewContentFixture = { db: state.db, pending: callbacks };
+  let requests = 0;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(String(url), 'https://graph.facebook.com/v26.0/' + h.pixel + '/events');
+      assert.equal(JSON.parse(options.body).data[0].user_data.fbc, fbc);
+      requests++;
+      return Response.json({ events_received: 1 });
+    };
+    await view(request, { landing_id: h.landingId, sessionId: session, fbc, provenance });
+    assert.equal(callbacks.length, 1);
+    Object.assign(state.input, { fbc: '  ' + fbc + '  ', landing_attribution: provenance, meta_view_session_id: session });
+    const first = await contact(state);
+    assert.equal(first.fbc, fbc, 'the real Contact normalizer preserves case after trimming');
+    await callbacks[0]();
+    assert.equal(requests, 1);
+    const [event] = state.tables.atrio_meta_journey_events;
+    assert.equal(event.event_id, first.view_content_event_id);
+    // Same browser nonce, owner, pixel and landing. A new real click must not inherit the first receipt.
+    const secondFbc = 'fb.1.' + timestamp + '.DifferentClick';
+    Object.assign(state.input, { promo_code: 'SYNTHETIC-second', contact_event_id: 'second-cta', fbc: secondFbc });
+    const second = await contact(state);
+    assert.notEqual(first.id, second.id);
+    assert.equal(second.fbc, secondFbc);
+    assert.equal(second.view_content_event_id, event.event_id);
+    await db.exec(readFileSync(path.join(root, 'scripts/fixtures/conversion-trace.sql'), 'utf8'));
+    await db.exec(readFileSync(path.join(root, 'supabase/migrations/20261204160520_conversion_capi_traces.sql'), 'utf8'));
+    for (const row of [first, second]) {
+      await db.query('insert into conversions select * from json_populate_record(null::conversions, $1::json)', [JSON.stringify(row)]);
+    }
+    await db.query('insert into atrio_meta_journey_events select * from json_populate_record(null::atrio_meta_journey_events, $1::json)', [JSON.stringify(event)]);
+    await db.transaction(async trx => {
+      await trx.exec('set local role authenticated');
+      await trx.query("select set_config('test.viewer',$1,true)", [h.owner]);
+      const { rows } = await trx.query('select * from public.read_conversion_capi_traces($1::uuid[])', [[first.id, second.id]]);
+      assert.equal(rows.length, 2);
+      const traces = rows.find(row => row.conversion_id === first.id).capi_traces;
+      assert.equal(traces.length, 1);
+      assert.equal(traces[0].event_id, event.event_id);
+      assert.equal(traces[0].delivery_status, 'sent');
+      assert.deepEqual(traces[0].response_payload, { events_received: 1 });
+      assert.deepEqual(rows.find(row => row.conversion_id === second.id).capi_traces, []);
+    });
+  } finally {
+    globalThis.fetch = nativeFetch;
+    delete globalThis.viewContentFixture;
+    await db.close();
   }
 });
 function internalPayload(patch = {}) {
@@ -250,5 +320,5 @@ await check('an unidentified internal message creates no Contact, pixel attribut
 });
 
 assert.equal(h.externalRequests(), 0);
-console.log(JSON.stringify({ scope: 'Real CTA, signed receiver, human Lead and Purchase handlers; DB/transport mocked. SQL triggers and concurrency verified separately.',
+console.log(JSON.stringify({ scope: 'Real ViewContent/CTA and authenticated SQL trace RPC on PGlite; signed receiver, human Lead and Purchase with in-memory writer fixtures and isolated transport.',
   passed: results.length, externalRequests: h.externalRequests(), productionWrites: 0, results }, null, 2));
