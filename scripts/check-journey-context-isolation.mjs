@@ -62,4 +62,57 @@ for(const destination of ['whatsapp','atrio']){
  assert.equal(s.sent.length,1);assert.equal(s.sent[0].payload.data[0].user_data.fbc,a.fbc);
  assert.deepEqual(s.tables.conversions.slice(0,2),original,'Both source journeys stay intact');checks++;
 }
+// One phone can own separate casino accounts at two agencies of the same operator.
+for (const { playerUsername, singlePixel } of [
+  { playerUsername: 'ana_casino', singlePixel: false },
+  { playerUsername: '00000001', singlePixel: false },
+  { playerUsername: 'ana_casino', singlePixel: true },
+]) {
+  const { s, a } = fixture();
+  s.tables.conversion_journey_starts = [];
+  const directoryBot = (agencyId, managerId) => ({
+    owner_id: 55, platform: 5, channel: 'whatsapp', agency_id: agencyId, manager_id: managerId,
+  });
+  s.tables.gerencias[0].pbadmin_bots = [directoryBot(147, 635)];
+  s.tables.gerencias.push({
+    id: 2, user_id: h.owner, gerencia_id: 148, workspace_currency: 'ARS', source_type: 'pbadmin',
+    pbadmin_bots: [directoryBot(148, 636)],
+  });
+  const first = {
+    ...input('PURCHASE', aCode, 'purchase-A'),
+    player_username: playerUsername, event_time: h.now - 300,
+  };
+  Object.assign(a, {
+    estado: 'purchase', purchase_event_id: first.action_event_id, purchase_event_time: first.event_time,
+    purchase_type: 'first', purchase_status_capi: 'enviado', purchase_gerencia_id: 1,
+    purchase_agency_id: '147', purchase_player_username: playerUsername, test_event_code: '',
+    purchase_payload_raw: JSON.stringify(first),
+  });
+  const before = structuredClone(a);
+  const next = {
+    ...input('PURCHASE', '', 'purchase-B'), player_username: playerUsername,
+    agency_id: 148, manager_id: 636, amount: 1000, transaction_id: 'payment-B',
+  };
+  const ctx = {};
+  const config = { ...h.config, meta_ads_only_capi: true };
+  const pixels = singlePixel ? [config] : [config, { ...config, pixel_id: '19000002' }];
+  const response = await h.api.handlePurchase(s.db, next, landing(s), config, pixels, ctx);
+  assert.equal(response.status, 200);
+  const b = s.tables.conversions.find(row => row.id === ctx.conversionId);
+  assert.ok(b?.purchase_event_id, 'The receiving agency keeps its purchase');
+  assert.equal(b.purchase_gerencia_id, 2);
+  assert.notEqual(b.id, a.id);
+  assert.deepEqual(a, before);
+  for (const key of ['promo_code', 'fbc', 'fbp']) {
+    assert.ok(!b[key], `Agency B must not inherit ${key} from agency A`);
+  }
+  if (!singlePixel) {
+    assert.ok(!b.pixel_id && !b.meta_pixel_id, 'Multiple configured destinations require evidence for B');
+  }
+  assert.notEqual(b.from_meta_ads, true);
+  assert.notEqual(b.pixel_attribution_conversion_id, a.id);
+  assert.notEqual(b.purchase_attribution_conversion_id, a.id);
+  assert.equal(s.sent.length, 0, 'No advertising evidence for the receiving account');
+  checks++;
+}
 console.log(`PASS ${checks} actual-handler journey context scenarios`);
