@@ -91,7 +91,21 @@ function fixture(provider, { contact = true, rootUrl = false, rawOnly = false } 
     conversions_config: [config], conversions_pixel_configs: [], conversion_logs: [], conversion_inbox: [], meta_purchase_delivery_history: [], profiles: [{ id: owner, nombre: 'synthetic-client' }],
     gerencias: [], gerencia_phones: [], landings_gerencias: [], whatsapp_cloud_api_assignments: [], chatrace_client_configs: [], whatsapp_cloud_api_configs: [],
     ar_name_inferred_sex: [], ar_phone_area_codes: [], cron_config: [], conversion_log_lead_backfill_replays: [] };
-  const db = { async rpc(name, args) {
+  const db = { rpc(name, args) {
+    if (name === 'purchase_account_history') {
+      const digits = value => String(value || '').replace(/\D/g, '');
+      const actualLogin = row => {
+        const raw = String(row.purchase_player_username || '').trim();
+        return /^[+\d\s().-]+$/.test(raw) && digits(raw) === digits(row.phone) ? '' : raw;
+      };
+      const ids = tables.conversions.filter(row => {
+        const login = actualLogin(row);
+        return row.user_id === args.p_user_id && row.estado === 'purchase' &&
+          row.purchase_gerencia_id === args.p_gerencia_id && (!args.p_currency || row.currency === args.p_currency) &&
+          (login === args.p_username || (!login && digits(row.phone) === digits(args.p_phone)));
+      }).map(row => row.id);
+      return db.from('conversions').in('id', ids);
+    }
     if (name === 'purchase_ingest_event_pending') return { data: false, error: null };
     if (name === 'claim_purchase_event') {
       const key = args.p_user_id + ':' + args.p_idempotency_keys.join('|');
@@ -115,6 +129,9 @@ function fixture(provider, { contact = true, rootUrl = false, rawOnly = false } 
         for (const [key, options] of orders.toReversed()) rows.sort((a, b) => (field(a, key) > field(b, key) ? 1 : field(a, key) < field(b, key) ? -1 : 0) * (options?.ascending === false ? -1 : 1));
         rows = rows.slice(0, limit);
         if (mode === 'update') { state.updates.push({ table, value: structuredClone(value), ids: rows.map(row => row.id) }); rows.forEach(row => Object.assign(row, value)); }
+        if (mode === 'insert' && table === 'conversions' && value.id && tables[table].some(row => row.id === value.id)) {
+          return { data: null, error: { code: '23505', message: 'duplicate conversion id' }, count: 0 };
+        }
         if (mode === 'insert') { rows = (Array.isArray(value) ? value : [value]).map(row => ({ id: '19000000-0000-4000-8000-' + String(nextId++).padStart(12, '0'), created_at: new Date(now * 1000).toISOString(), ...row })); tables[table].push(...rows); }
         if (mode === 'upsert') {
           rows = tables[table].some(row => row[conflictKey] === value[conflictKey]) ? [] : [value];

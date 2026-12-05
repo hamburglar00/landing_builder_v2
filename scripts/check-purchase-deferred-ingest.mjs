@@ -53,7 +53,7 @@ function fixture({ failInsert = 0, failUpdate = 0, foreignConflict = false } = {
     } });
     return wrapped;
   };
-  state.db.rpc = async (name, args) => {
+  state.db.rpc = (name, args) => {
     if (name === 'claim_purchase_event') {
       const key = args.p_user_id + ':' + args.p_idempotency_keys.join('|');
       const previous = state.claims.get(key);
@@ -61,7 +61,7 @@ function fixture({ failInsert = 0, failUpdate = 0, foreignConflict = false } = {
         previous.claim_status = 'processing'; return { data: { ...previous, claimed: true }, error: null };
       }
     }
-    const result = await rpc(name, args);
+    const result = rpc(name, args);
     if (name === 'complete_purchase_event_claim' && !['processed', 'deduplicated', 'error'].includes(args.p_status)) {
       // The existing PostgreSQL RPC represents deferred (not completed) claims as error.
       [...state.claims.values()].find(row => row.claim_id === args.p_claim_id).claim_status = 'error';

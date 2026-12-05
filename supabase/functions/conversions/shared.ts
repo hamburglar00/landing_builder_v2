@@ -74,6 +74,7 @@ export interface ConversionRow {
   purchase_event_time: number | null;
   purchase_payload_raw: string;
   purchase_gerencia_id?: number | null;
+  purchase_journey_start_id?: string | null;
   purchase_player_username?: string;
   purchase_coelsa_id?: string;
   purchase_transaction_id?: string;
@@ -227,7 +228,7 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   };
 }
 
-type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username">;
+type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username" | "purchase_journey_start_id"> & { purchase_event_time?: number | null; created_at?: string };
 
 export function casinoAccountUsername(value: unknown, phone: string): string {
   const username = String(value ?? "").trim();
@@ -242,20 +243,19 @@ export function purchaseHistoryQuery(
   db: SupabaseClient, columns: "*" | "id" | "purchase_event_time, created_at",
   userId: string, phone: string, currency: string, account: PurchaseAccount,
 ) {
-  let query = db.from("conversions").select<string>(columns)
-    .eq("user_id", userId).eq("estado", "purchase");
+  const username = casinoAccountUsername(account.purchase_player_username, phone);
+  const gerencia = account.purchase_gerencia_id;
+  // SQL also recognizes a prior phone-only payment when this sender first identifies the casino account.
+  let query = username && gerencia
+    ? db.rpc("purchase_account_history", {
+      p_user_id: userId, p_currency: currency, p_gerencia_id: gerencia,
+      p_phone: phone, p_username: username,
+    }).select<string>(columns)
+    : db.from("conversions").select<string>(columns)
+      .eq("user_id", userId).eq("estado", "purchase").eq("phone", phone);
   if (currency) query = query.eq("currency", currency.trim().toUpperCase());
-  if (account.purchase_gerencia_id) {
-    query = query.eq("purchase_gerencia_id", account.purchase_gerencia_id);
-    const username = casinoAccountUsername(account.purchase_player_username, phone);
-    if (username) {
-      query = query.eq("purchase_player_username", username);
-      // A numeric casino login can equal another contact's placeholder.
-      if (/^[+\d\s().-]+$/.test(username)) query = query.neq("phone", sanitizePhone(username));
-      return query;
-    }
-  }
-  return query.eq("phone", phone);
+  if (gerencia) query = query.eq("purchase_gerencia_id", gerencia);
+  return query;
 }
 
 export async function findFirstPurchaseEventTime(
@@ -270,10 +270,44 @@ export async function findFirstPurchaseEventTime(
   if (!phone && !(account.purchase_gerencia_id && casinoAccountUsername(account.purchase_player_username, phone))) {
     return null;
   }
-  const base = () => purchaseHistoryQuery(
-    db, "purchase_event_time, created_at",
-    userId, phone, currency, account,
-  ).neq("id", excludeRowId);
+  const cutoff = Number(account.purchase_event_time) || Math.floor(Date.parse(account.created_at ?? "") / 1000);
+  const base = () => {
+    let query = purchaseHistoryQuery(
+      db, "purchase_event_time, created_at", userId, phone, currency, account,
+    ).neq("id", excludeRowId);
+    if (cutoff > 0 && Number.isFinite(cutoff)) {
+      const recordedBefore = new Date(cutoff * 1000).toISOString();
+      query = query.or(`purchase_event_time.lte.${cutoff},and(purchase_event_time.is.null,created_at.lte.${recordedBefore})`);
+    }
+    return query;
+  };
+  if (account.purchase_journey_start_id) {
+    // The historical root can predate the rollout and have no journey column or a legacy "repeat" label.
+    const rootId = account.purchase_journey_start_id;
+    if (rootId === excludeRowId) return null;
+    const { data: root, error } = await db.from("conversions")
+      .select("phone, purchase_player_username, purchase_gerencia_id, lead_gerencia_id, assigned_gerencia_id, contact_event_id, contact_payload_raw, purchase_event_time, created_at")
+      .eq("user_id", userId).eq("currency", currency).eq("id", rootId).eq("estado", "purchase").maybeSingle();
+    if (error) throw error;
+    const rootTime = eventTimeOfPurchase(root);
+    if (!root || !rootTime || (cutoff > 0 && rootTime > cutoff)) return null;
+    const assignedAtContact = (String(root.contact_event_id ?? "").trim() || String(root.contact_payload_raw ?? "").trim())
+      ? root.assigned_gerencia_id : null;
+    const agency = root.purchase_gerencia_id ?? assignedAtContact ?? root.lead_gerencia_id ?? root.assigned_gerencia_id;
+    if (agency && account.purchase_gerencia_id && agency !== account.purchase_gerencia_id) return null;
+    const rootPhone = sanitizePhone(root.phone);
+    const rootUser = casinoAccountUsername(root.purchase_player_username, rootPhone);
+    const currentUser = account.purchase_gerencia_id ? casinoAccountUsername(account.purchase_player_username, phone) : "";
+    if (rootUser && currentUser && rootUser !== currentUser) return null;
+    if (!rootPhone || !phone || rootPhone === sanitizePhone(phone) || (currentUser && currentUser === rootUser)) return rootTime;
+    if (!currentUser || rootUser) return null;
+    // The first payment may only name an old phone. A later confirmed payment
+    // that named this casino account establishes its link before the phone changed.
+    const { data: link, error: linkError } = await base().eq("purchase_journey_start_id", rootId)
+      .eq("purchase_player_username", currentUser).limit(1).maybeSingle();
+    if (linkError) throw linkError;
+    return link ? rootTime : null;
+  }
   const { data: first, error: firstError } = await base()
     .eq("purchase_type", "first")
     .order("created_at", { ascending: true })
@@ -287,7 +321,11 @@ export async function findFirstPurchaseEventTime(
     if (error) throw error;
     anchor = oldest;
   }
-  const found = anchor as unknown as Pick<ConversionRow, "purchase_event_time"> & { created_at?: string } | null;
+  return eventTimeOfPurchase(anchor);
+}
+
+function eventTimeOfPurchase(row: unknown): number | null {
+  const found = row as Pick<ConversionRow, "purchase_event_time"> & { created_at?: string } | null;
   const eventTime = Number(found?.purchase_event_time);
   if (Number.isFinite(eventTime) && eventTime > 0) return eventTime;
   const recordedTime = Date.parse(String(found?.created_at ?? ""));
