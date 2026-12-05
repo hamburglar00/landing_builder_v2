@@ -1996,3 +1996,9 @@ Desde la vista técnica, el cliente y el administrador pueden consultar el ident
 Si una visita tiene un ViewContent enviado y después llega un primer mensaje con el evento Meta desactivado, la fila sigue azul y «Etapa interna» muestra el mensaje recibido. Una solicitud asociada a InitiateCheckout pasa la fila a esmeralda. El estado de CAPI permite distinguir la espera, el éxito y el fallo de ese envío. Las compras y recompras conservan sus colores habituales.
 
 Al publicar, aplicar primero `20261204160520_conversion_capi_traces.sql` y comprobar con un usuario autenticado del panel que `read_conversion_capi_traces` acepta la llamada con una lista vacía y devuelve cero filas. El esquema es aditivo y admite los emisores anteriores. Después actualizar la función Edge `conversions`, Builder y Landing Clásica. Para volver a la versión anterior del código, conservar la migración y las evidencias ya registradas.
+
+### Builder · Cuenta que determina la primera compra y píxeles asignados (04/12/2026)
+
+Dentro del cliente y moneda, cada cuenta identificada del casino tiene su primera compra en su propia gerencia. Los pagos siguientes de esa cuenta cuentan como recompras, incluso cuando una promoción nueva inicia otro recorrido publicitario. Si solo llega el teléfono, se usa su historial dentro de la gerencia conocida. Los envíos históricos conservan su estado.
+
+Antes de eliminar un píxel CAPI se comprueban tanto la selección guardada en cada landing como su configuración publicada. El cliente recibe la lista de landings afectadas y puede eliminar el píxel cuando las haya actualizado. El píxel que se elige como predeterminado sirve para las próximas altas. Las landings existentes conservan la selección que guardó el cliente.
