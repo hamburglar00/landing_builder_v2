@@ -938,7 +938,17 @@ export async function deletePixelConfig(
     .eq("pixel_id", normalizedPixel);
   if (error?.code === "23503" && error.message === "pixel_in_use_by_landing") {
     // The database checks again at deletion, after the user confirms.
-    return { blockedBy: JSON.parse(error.details) as PixelLandingUsage[] };
+    try {
+      const landings: unknown = JSON.parse(error.details);
+      if (Array.isArray(landings) && landings.length > 0 &&
+          landings.every(row => typeof row?.id === "string" && typeof row?.name === "string")) {
+        return { blockedBy: landings };
+      }
+    } catch {
+      // A missing or truncated detail does not change the database's rejection.
+    }
+    const blockedBy = await fetchPixelLandingUsage(userId, normalizedPixel).catch(() => []);
+    return { blockedBy };
   }
   if (error) throw error;
   return null;

@@ -1989,9 +1989,9 @@ export default function IntegracionesMetaCapi() {
           onClose={closeBlockedPixel}
           footer={<button type="button" className="ui-button ui-button-primary" onClick={closeBlockedPixel}>Entendido</button>}
         >
-          <ul aria-label="Landings que usan el píxel" className="max-h-48 list-inside list-disc overflow-y-auto rounded-lg border border-[var(--color-border-subtle)] p-3 text-sm">
+          {blockedPixel.landings.length ? <ul aria-label="Landings que usan el píxel" className="max-h-48 list-inside list-disc overflow-y-auto rounded-lg border border-[var(--color-border-subtle)] p-3 text-sm">
             {blockedPixel.landings.map((landing) => <li className="break-words" key={landing.id}>{landing.name}</li>)}
-          </ul>
+          </ul> : <p className="text-sm">Volvé a intentarlo para consultar la lista actual de landings.</p>}
           <p className="mt-3 text-sm">Si todavía no tenés otro píxel, agregalo en Integraciones. Después abrí el editor de cada landing, seleccioná el nuevo píxel en Tracking y guardá los cambios.</p>
         </ModalShell>
       )}
