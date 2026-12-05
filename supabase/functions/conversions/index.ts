@@ -14,6 +14,7 @@ import {
   type ConversionsConfig as SharedConversionsConfig,
   casinoAccountUsername,
   findFirstPurchaseEventTime,
+  loadCompatiblePurchaseJourneyRoot,
   purchaseHistoryQuery,
   generateEventId as sharedGenerateEventId,
   normalizeCtwaClid,
@@ -24,6 +25,7 @@ import {
   resolvePurchaseCapiMinimumDecision,
   resolvePurchaseCapiRoute,
   resolveRepeatPurchaseCapiWindowDecision,
+  repeatWindowRejection,
   shouldSkipCapiForNonMetaOrigin,
   toValidEventTime,
 } from "./shared.ts";
@@ -3952,23 +3954,18 @@ async function sendToMetaCAPI(
       eventTime,
     );
     if (!windowDecision.enabled) {
-      const outsideWindow = windowDecision.reason === "outside_window";
-      const skippedMsg = outsideWindow
-        ? "REPEAT PURCHASE CAPI OMITIDO FUERA DEL PLAZO"
-        : "REPEAT PURCHASE CAPI PENDIENTE POR FECHA INVALIDA";
+      const rejection = repeatWindowRejection(windowDecision.reason);
       const { data: current } = await db.from("conversions")
         .select("observaciones").eq("id", rowId).single();
       await db.from("conversions").update({
-        purchase_status_capi: outsideWindow
-          ? "skipped_repeat_purchase_outside_window"
-          : "error",
+        purchase_status_capi: rejection.status,
         observaciones: appendObservation(
           current?.observaciones ?? "",
-          skippedMsg,
+          rejection.note,
         ),
       }).eq("id", rowId);
       await writeLog(db, row.user_id, "sendToMetaCAPI",
-        outsideWindow ? "INFO" : "ERROR", skippedMsg,
+        rejection.definitive ? "INFO" : "ERROR", rejection.note,
         JSON.stringify({
           row_id: rowId,
           pixel_id: effectiveConfig.pixel_id,
@@ -3977,7 +3974,7 @@ async function sendToMetaCAPI(
           repeat_event_time: eventTime,
           reason: windowDecision.reason,
         }), rowId);
-      return outsideWindow;
+      return rejection.definitive;
     }
   }
   const eventDisabledByPixelConfig =
@@ -6519,6 +6516,33 @@ function trustedBuyerPurchase(
       purchaseLineageMatchesAccount(row, username, gerenciaId) ? row : null;
 }
 
+// The phone lookup used for the historical counter can find someone else's
+// campaign. Only a compatible purchase and its actual root may supply ad data.
+function buyerLineageResolver(
+  db: SupabaseClient, userId: string, phone: string, currency: string,
+  account: { purchase_gerencia_id: number | null; purchase_player_username: string }, eventTime: number,
+) {
+  const username = casinoAccountUsername(account.purchase_player_username, phone);
+  const checkedRoots = new Map<string, ConversionRow | null>();
+  return async (row: ConversionRow | null): Promise<ConversionRow | null> => {
+    if (!row || row.user_id !== userId || (currency && row.currency && row.currency !== currency) ||
+        !purchaseLineageMatchesAccount(row, username, account.purchase_gerencia_id)) return null;
+    const rootId = purchaseJourneyStart(row, eventTime, true);
+    if (!rootId) return row;
+    let root = checkedRoots.get(rootId);
+    if (root === undefined) {
+      const existingRoot = row.id === rootId ? row : undefined;
+      root = await loadCompatiblePurchaseJourneyRoot(db, userId, phone, currency, rootId,
+        { ...account, purchase_event_time: eventTime }, "", existingRoot) as ConversionRow | null;
+      checkedRoots.set(rootId, root);
+    }
+    if (!root) return null;
+    const paidAgency = row.purchase_gerencia_id || promoJourneyGerenciaId(row);
+    const rootAgency = root.purchase_gerencia_id || promoJourneyGerenciaId(root);
+    return paidAgency && rootAgency && paidAgency !== rootAgency ? null : row;
+  };
+}
+
 async function findPurchasePromoRow(
   db: SupabaseClient, userId: string, promoCode: string, currency: string, gerenciaId: number | null,
 ): Promise<ConversionRow | null> {
@@ -6683,16 +6707,15 @@ async function handlePurchase(
     purchase_gerencia_id: eventGerencia.gerencia_id,
     purchase_player_username: purchasePlayerUsername,
   };
-  const accountUsername = eventGerencia.gerencia_id
-    ? casinoAccountUsername(purchasePlayerUsername, cleanPhone)
-    : "";
-  const history = cleanPhone || accountUsername
+  const accountUsername = casinoAccountUsername(purchasePlayerUsername, cleanPhone);
+  const compatibleLineage = buyerLineageResolver(db, landing.user_id, cleanPhone, preliminaryWorkspaceCurrency, purchaseAccount, purchaseEventTime);
+  const history = cleanPhone || (eventGerencia.gerencia_id && accountUsername)
     ? await latestBuyerPurchase(db, landing.user_id, cleanPhone, preliminaryWorkspaceCurrency, purchaseAccount, purchaseEventTime)
     : {any: false, latest: null};
-  const latestPurchaseRow = history.latest;
+  const latestPurchaseRow = await compatibleLineage(history.latest);
   const hasPreviousPurchase = history.any;
   const receiverLeadRow = cleanPhone
-    ? await findLatestRowForEventGerencia(
+    ? await compatibleLineage(await findLatestRowForEventGerencia(
       db,
       landing.user_id,
       cleanPhone,
@@ -6700,24 +6723,13 @@ async function handlePurchase(
       "lead",
       accountUsername,
       preliminaryWorkspaceCurrency,
-    )
-    : null;
-  const receiverPurchaseRow = cleanPhone && !eventGerencia.gerencia_id
-    ? await findLatestRowForEventGerencia(
-      db,
-      landing.user_id,
-      cleanPhone,
-      eventGerencia.gerencia_id,
-      "purchase",
-      accountUsername,
-      preliminaryWorkspaceCurrency,
-    )
+    ))
     : null;
   const receiverPurchaseLineage = eventGerencia.gerencia_id
     ? trustedBuyerPurchase(latestPurchaseRow, eventGerencia.gerencia_id, accountUsername)
-    : receiverPurchaseRow;
+    : latestPurchaseRow;
   const trustedReceiverLineage = cleanPhone
-    ? await findLatestTrustedGerenciaLineage(
+    ? await compatibleLineage(await findLatestTrustedGerenciaLineage(
       db,
       landing.user_id,
       cleanPhone,
@@ -6725,20 +6737,20 @@ async function handlePurchase(
       accountUsername,
       purchaseEventTime,
       preliminaryWorkspaceCurrency,
-    )
+    ))
     : null;
   const namedReceiverLineage = cleanPhone && (!payloadFn || !payloadLn)
-    ? await findLatestNamedTrustedGerenciaLineage(
+    ? await compatibleLineage(await findLatestNamedTrustedGerenciaLineage(
       db,
       landing.user_id,
       cleanPhone,
       eventGerencia.gerencia_id,
       accountUsername,
       preliminaryWorkspaceCurrency,
-    )
+    ))
     : null;
-  const lastPurchaseTime = latestPurchaseRow
-    ? Number(latestPurchaseRow.purchase_event_time) || Date.parse(latestPurchaseRow.created_at ?? "") / 1000
+  const lastPurchaseTime = history.latest
+    ? Number(history.latest.purchase_event_time) || Date.parse(history.latest.created_at ?? "") / 1000
     : 0;
   const receiverLeadTime = receiverLeadRow
     ? Number(receiverLeadRow.lead_event_time) || Date.parse(receiverLeadRow.created_at ?? "") / 1000
@@ -6768,7 +6780,7 @@ async function handlePurchase(
   const receiverContactTime = rawReceiverContactRow
     ? Number(rawReceiverContactRow.contact_event_time) || Date.parse(rawReceiverContactRow.created_at ?? "") / 1000
     : 0;
-  const receiverContactRow = rawReceiverContactRow && (!latestPurchaseRow || receiverContactTime > lastPurchaseTime) &&
+  const receiverContactRow = rawReceiverContactRow && (!history.latest || receiverContactTime > lastPurchaseTime) &&
       receiverContactTime <= purchaseEventTime &&
       (!eventGerencia.gerencia_id || !promoJourneyGerenciaId(rawReceiverContactRow) || promoJourneyGerenciaId(rawReceiverContactRow) === eventGerencia.gerencia_id) &&
       purchaseLineageMatchesAccount(rawReceiverContactRow, accountUsername, eventGerencia.gerencia_id)
@@ -6844,17 +6856,9 @@ async function handlePurchase(
       eventGerenciaId: eventGerencia.gerencia_id,
     });
     if (promoCoherence === "player_phone_conflict" && promoRow?.estado === "purchase" && eventGerencia.gerencia_id && accountUsername &&
-      (promoRow.purchase_gerencia_id ?? promoJourneyGerenciaId(promoRow)) === eventGerencia.gerencia_id) {
-      const rootLogin = casinoAccountUsername(promoRow.purchase_player_username, promoRow.phone);
-      if (rootLogin === accountUsername) {
-        promoCoherence = "coherent";
-      } else if (!rootLogin && promoRow.id) {
-        const link = await purchaseHistoryQuery(db, "id", landing.user_id, cleanPhone, preliminaryWorkspaceCurrency, purchaseAccount)
-          .eq("purchase_journey_start_id", promoRow.id).eq("purchase_player_username", accountUsername)
-          .lte("purchase_event_time", purchaseEventTime).limit(1).maybeSingle();
-        if (link.error) throw link.error;
-        if (link.data) promoCoherence = "coherent";
-      }
+        (promoRow.purchase_gerencia_id ?? promoJourneyGerenciaId(promoRow)) === eventGerencia.gerencia_id &&
+        purchaseJourneyStart(promoRow, purchaseEventTime, true) && await compatibleLineage(promoRow)) {
+      promoCoherence = "coherent";
     }
     if (promoCoherence === "not_found") {
       whatsappCloudApiAssignmentLineage =
@@ -6882,7 +6886,7 @@ async function handlePurchase(
       promoCoherence = "workspace_conflict";
       whatsappCloudApiAssignmentLineage = null;
     }
-    if (promoRow && canUsePromoForJourney(promoCoherence) && !purchaseLineageMatchesAccount(promoRow, accountUsername, eventGerencia.gerencia_id)) {
+    if (promoRow && canUsePromoForJourney(promoCoherence) && !await compatibleLineage(promoRow)) {
       promoCoherence = "player_account_conflict";
       whatsappCloudApiAssignmentLineage = null;
     }
@@ -8068,6 +8072,8 @@ async function handleSimplePurchase(
   );
   const history = await latestBuyerPurchase(db, landing.user_id, cleanPhone, simpleWorkspaceCurrency, purchaseAccount, purchaseEventTime);
   const isRepeatSimple = history.any;
+  const compatibleLineage = buyerLineageResolver(db, landing.user_id, cleanPhone, simpleWorkspaceCurrency, purchaseAccount, purchaseEventTime);
+  const latestPurchase = await compatibleLineage(history.latest);
 
   // Legacy payloads without action still inherit only from the real receiver
   // when agency_id/bot_phone are available.
@@ -8081,8 +8087,8 @@ async function handleSimplePurchase(
   if (simpleWorkspaceCurrency) latestAnyQuery = latestAnyQuery.eq("currency", simpleWorkspaceCurrency);
   const { data: latestAnyRow } = eventGerencia.gerencia_id ? {data: null} : await latestAnyQuery.maybeSingle();
   const accountUsername = casinoAccountUsername(purchasePlayerUsername, cleanPhone);
-  const srcRow = eventGerencia.gerencia_id
-    ? trustedBuyerPurchase(history.latest, eventGerencia.gerencia_id, accountUsername) ?? await findLatestTrustedGerenciaLineage(
+  const sourceCandidate = eventGerencia.gerencia_id
+    ? trustedBuyerPurchase(latestPurchase, eventGerencia.gerencia_id, accountUsername) ?? await findLatestTrustedGerenciaLineage(
       db,
       landing.user_id,
       cleanPhone,
@@ -8092,16 +8098,17 @@ async function handleSimplePurchase(
       simpleWorkspaceCurrency,
     )
     : (latestAnyRow as ConversionRow | null);
+  const srcRow = await compatibleLineage(sourceCandidate);
   const namedSimpleLineage =
     (!payloadFn || !payloadLn) && eventGerencia.gerencia_id
-      ? await findLatestNamedTrustedGerenciaLineage(
+      ? await compatibleLineage(await findLatestNamedTrustedGerenciaLineage(
         db,
         landing.user_id,
         cleanPhone,
         eventGerencia.gerencia_id,
         accountUsername,
         simpleWorkspaceCurrency,
-      )
+      ))
       : null;
   const simpleSourceRow = srcRow as ConversionRow | null;
   const simpleAttribution = await resolveJourneyPixelAttribution(db, {
@@ -8137,7 +8144,7 @@ async function handleSimplePurchase(
   const purchaseEventId = purchaseClaim.eventId;
 
   const newRow: Omit<ConversionRow, "id"> = {
-    purchase_journey_start_id: purchaseJourneyStart(history.latest, purchaseEventTime),
+    purchase_journey_start_id: purchaseJourneyStart(latestPurchase, purchaseEventTime),
     landing_id: srcRow?.landing_id ?? (landing.id?.trim() || null),
     user_id: landing.user_id,
     landing_name: srcRow?.landing_name || landing.name,
