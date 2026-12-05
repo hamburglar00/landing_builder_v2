@@ -73,4 +73,5 @@ test("an existing user's most recent label replaces the email received before th
   const manager = initial.key(original,"lead");
   assert.equal(initial.label(manager),"cajero@example.invalid (ID 76)");
   assert.equal(conversionManagerDirectory([later,original]).label(manager),"Pepito (ID 76)");
+  assert.equal(conversionManagerDirectory([original,later]).label(manager),"Pepito (ID 76)");
 });

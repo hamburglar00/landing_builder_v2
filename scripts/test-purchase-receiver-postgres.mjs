@@ -363,6 +363,7 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       assert.equal(enrolled.pbadmin_contact_has_ad_origin, true);
       assert.equal(enrolled.estado, before.estado, 'a delayed first message must preserve a paid row');
       assert.equal(enrolled.purchase_event_id, before.purchase_event_id);
+      assert.equal(enrolled.valor, before.valor);
       assert.equal(enrolled.purchase_status_capi, before.purchase_status_capi);
       assert.deepEqual(eventTypes(sent), hasTimestampLead ? [] : ['Lead'], preliminary);
       if (hasPurchase) {
@@ -401,15 +402,17 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     assert.equal(original.purchase_type,'first');
     assert.equal(original.purchase_pbadmin_user_name,'Pepito');
     assert.equal(original.purchase_pbadmin_journey_id,newRoot);
+    const fallbackEmail = `${'a'.repeat(64)}@${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(59)}.invalid`;
+    assert.equal(fallbackEmail.length,254);
     const verified = await pay(handlePurchase,'commercial-continued','new_login',250,
-      {...scoped,agency_id:222,pbadmin_user_name:'cajero@example.invalid'}, true);
+      {...scoped,agency_id:222,pbadmin_user_name:fallbackEmail}, true);
     assert.equal(verified.pbadmin_attribution_conversion_id,newRoot);
     assert.equal(verified.pbadmin_contact_has_ad_origin,true);
     assert.equal(verified.purchase_gerencia_id,2);
     assert.equal(verified.purchase_player_username,'new_login');
     assert.equal(verified.purchase_type,'repeat');
     assert.equal(verified.purchase_pbadmin_journey_id,newRoot);
-    assert.equal(verified.purchase_pbadmin_user_name,'cajero@example.invalid');
+    assert.equal(verified.purchase_pbadmin_user_name,fallbackEmail);
     assert.ok(!verified.promo_code && !verified.purchase_journey_start_id);
     assert.equal(verified.pixel_id,pixelId);
     assert.equal(verified.purchase_status_capi,'enviado');
@@ -480,7 +483,8 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     const commercialEvents = wireEvents.filter(event => [original.purchase_event_id, verified.purchase_event_id,
       repeat.purchase_event_id, ownJourney.purchase_event_id].includes(event.event_id));
     assert.deepEqual(commercialEvents.map(event => event.custom_data.purchase_type), ['first','repeat','repeat','first']);
-    assert.doesNotMatch(JSON.stringify(commercialEvents),/Pepito|cajero@example\.invalid|pbadmin_user_name/);
+    assert.doesNotMatch(JSON.stringify(commercialEvents),/Pepito|pbadmin_user_name/);
+    assert.ok(!JSON.stringify(commercialEvents).includes(fallbackEmail));
     assert.equal(runtime.blocked.length,0);
     assert.deepEqual(dbErrors,[]);
     console.log('PASS signed commercial origin: direct Leads, reassigned agencies, classic fallback, buyer isolation, campaigns and duplicate-free purchase delivery');
