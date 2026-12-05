@@ -7,11 +7,49 @@ const otherTenant = '10000000-0000-4000-8000-000000000002';
 const id = n => `30000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const paidEvidence = `'{"version":1,"classification":"meta_ads","method":"fbclid","observed_at":"1970-01-01T00:01:00Z"}'`;
 
+async function verifyInboxAccess(db) {
+  // Model even a legacy installation with broad table grants. The real inbox
+  // policy must protect both the attestation and the payload it attests.
+  await db.sql(`grant select, insert, update on public.conversion_inbox to anon, authenticated, service_role;
+    begin;
+    set local role service_role;
+    insert into public.conversion_inbox(id,user_id,action) values
+      ('${id(90)}','${tenant}','LEAD'), ('${id(91)}','${otherTenant}','LEAD');
+    update public.conversion_inbox set pbadmin_tracking_verified=true,payload_raw='signed fixture'
+      where id='${id(90)}';
+    commit;`);
+  for (const role of ['anon','authenticated']) {
+    const expectedRows = role === 'authenticated' ? 1 : 0;
+    await db.sql(`begin;
+      set local role ${role};
+      set local request.jwt.claim.sub = '${tenant}';
+      do $test$
+      declare changed integer;
+      begin
+        if (select count(*) from public.conversion_inbox) <> ${expectedRows}
+          or exists (select from public.conversion_inbox where user_id <> '${tenant}') then
+          raise exception 'Unexpected inbox read scope for %', current_user;
+        end if;
+        update public.conversion_inbox set payload_raw='', pbadmin_tracking_verified=false where id='${id(90)}';
+        get diagnostics changed = row_count;
+        if changed <> 0 then raise exception 'Unexpected inbox update by %', current_user; end if;
+        begin
+          insert into public.conversion_inbox(user_id, action) values ('${tenant}','LEAD');
+          raise exception 'Unexpected inbox insert by %', current_user;
+        exception when insufficient_privilege then null;
+        end;
+      end $test$;
+      commit;`);
+  }
+  const verified = await db.sql(`select count(*) from public.conversion_inbox where
+    (id='${id(90)}' and pbadmin_tracking_verified and payload_raw='signed fixture')
+    or (id='${id(91)}' and not pbadmin_tracking_verified)`);
+  assert.equal(verified.trim(), '2', 'The service retains both original receipts after panel access');
+}
+
 export async function verifyCommercialOrigin(db) {
-  await db.sql(`create schema if not exists private; create schema if not exists auth;
-    create table auth.users(id uuid primary key);
-    insert into auth.users values ('${tenant}'),('${otherTenant}');
-    create table public.conversion_inbox(id uuid primary key);
+  await db.sql(read('scripts/phase0/local-schema.sql').split('create table public.conversions (')[0]);
+  await db.sql(`insert into auth.users(id) values ('${tenant}'),('${otherTenant}');
     create table public.conversions(
       id uuid primary key, user_id uuid references auth.users(id) on delete cascade, currency text, phone text, promo_code text,
       contact_event_id text, cta_clicked_event_id text, lead_event_id text, conversation_started_event_id text,
@@ -21,7 +59,9 @@ export async function verifyCommercialOrigin(db) {
     alter role service_role bypassrls;
     grant usage on schema public to service_role,authenticated;
     grant select,update on public.conversions to service_role,authenticated;`);
+  await db.sql(read('supabase/migrations/20260326235900_conversion_inbox.sql'));
   await db.sql(read('supabase/migrations/20261205052732_pbadmin_commercial_contact_origin.sql'));
+  await verifyInboxAccess(db);
   async function campaign(n, code, currency='ARS', evidence=paidEvidence) {
     await db.sql(`insert into conversions(id,user_id,currency,phone,promo_code,contact_event_id,contact_event_time,from_meta_ads,meta_origin_evidence)
       values ('${id(n)}','${tenant}','${currency}','123','${code}','contact-${n}',60,true,${evidence})`);
@@ -96,7 +136,7 @@ export async function verifyCommercialOrigin(db) {
   }
   await db.sql(`delete from public.conversions where id='${id(7)}'`);
   assert.equal(await query(resolve(240,'ARS',4,5)),'false|-','Deleting a contact clears its commercial evidence');
-  console.log('PASS PostgreSQL: authenticated source claims, replays, concurrent ownership, signed origin and independent campaign/identity/currency/time scopes');
+  console.log('PASS PostgreSQL: service-only inbox writes, tenant-scoped reads, authenticated source claims, replays, concurrent ownership, signed origin and independent campaign/identity/currency/time scopes');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
