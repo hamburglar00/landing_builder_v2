@@ -12,7 +12,7 @@ const endpoint = "https://panel.test/api/meta/connection";
 const configId = "a0bbe72b-93bf-4dfe-90a4-09fa082ad551";
 const originalPixel = "12345001";
 
-async function mountPanel(t, viewport) {
+async function mountPanel(t, viewport, role = "client") {
   const cssPath = fileURLToPath(new URL("../app/globals.css", import.meta.url));
   const [bundle, css] = await Promise.all([
     build({
@@ -44,32 +44,95 @@ async function mountPanel(t, viewport) {
   await page.route("**/*", route => route.request().isNavigationRequest()
     ? route.fulfill({ contentType: "text/html", body: '<!doctype html><html lang="es"><main></main></html>' })
     : route.abort());
-  await page.goto("https://panel.test/dashboard/integraciones?section=meta");
-  await page.evaluate(({ configId, originalPixel }) => {
+  await page.goto(`https://panel.test/${role === "admin" ? "admin" : "dashboard"}/integraciones?section=meta`);
+  await page.evaluate(({ configId, originalPixel, role }) => {
     const rows = {
-      profiles: [{ nombre: "fixture", role: "client" }],
+      profiles: [{ nombre: "fixture", role }],
       conversions_config: [],
       conversions_pixel_configs: [{ id: configId, pixel_id: originalPixel, meta_access_token: "previous-test-credential", meta_currency: "ARS" }],
     };
+    const removal = window.pixelRemoval = { landings: [], readError: null, beforeDelete: null, queries: [], deletions: [] };
     window.database = {
       auth: {
-        getUser: async () => ({ data: { user: { id: "client" } } }),
+        getUser: async () => ({ data: { user: { id: role } } }),
         getSession: async () => ({ data: { session: { access_token: "demo" } } }),
+      },
+      async rpc(name, args) {
+        if (name !== "get_pixel_landing_usage") throw new Error("Unexpected RPC " + name);
+        removal.queries.push(args);
+        return { data: removal.landings, error: removal.readError };
       },
       from(table) {
         if (!Object.hasOwn(rows, table)) throw new Error("Unexpected table " + table);
+        let deleting = false;
+        const filters = {};
         const query = {
-          select: () => query, eq: () => query, order: () => query,
+          select: () => query, order: () => query,
+          eq(key, value) { filters[key] = value; return query; },
+          delete() { deleting = true; return query; },
           maybeSingle: async () => ({ data: rows[table][0] ?? null }),
-          then: (resolve, reject) => Promise.resolve({ data: rows[table] }).then(resolve, reject),
+          then(resolve, reject) {
+            if (!deleting) return Promise.resolve({ data: rows[table] }).then(resolve, reject);
+            if (table !== "conversions_pixel_configs") throw new Error("Unexpected delete " + table);
+            removal.deletions.push(filters);
+            if (removal.beforeDelete) return Promise.resolve({ error: removal.beforeDelete }).then(resolve, reject);
+            rows[table] = rows[table].filter(row => row.pixel_id !== filters.pixel_id);
+            return Promise.resolve({ error: null }).then(resolve, reject);
+          },
         };
         return query;
       },
     };
-  }, { configId, originalPixel });
+  }, { configId, originalPixel, role });
   await page.addStyleTag({ content: css.css });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   return page;
+}
+
+for (const role of ["client", "admin"]) {
+  test(`pixel removal in ${role} integrations shows dependencies and handles concurrent assignment`, async t => {
+    const page = await mountPanel(t, { width: 960, height: 800 }, role);
+    const remove = page.getByRole("button", { name: "Eliminar píxel " + originalPixel });
+    const blocked = page.getByRole("dialog", { name: "Este píxel está en uso" });
+    const confirmation = page.getByRole("dialog", { name: "Eliminar píxel" });
+
+    await page.evaluate(() => {
+      window.pixelRemoval.landings = [{ id: "a", name: "Campaña Norte" }, { id: "b", name: "Campaña Sur" }];
+    });
+    await remove.click();
+    await blocked.waitFor();
+    assert.deepEqual(await blocked.getByRole("listitem").allTextContents(), ["Campaña Norte", "Campaña Sur"]);
+    assert.ok(await blocked.getByText(/guardá los cambios/).isVisible());
+    assert.equal(await blocked.getByRole("button", { name: /eliminar/i }).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.pixelRemoval.queries), [{ p_user_id: role, p_pixel_id: originalPixel }]);
+    await blocked.getByRole("button", { name: "Entendido" }).click();
+
+    await page.evaluate(() => { window.pixelRemoval.landings = []; window.pixelRemoval.readError = { code: "offline" }; });
+    await remove.click();
+    await page.getByText(/No se pudo verificar qué landings/).first().waitFor();
+    assert.equal(await confirmation.count(), 0);
+
+    await page.evaluate(() => { window.pixelRemoval.readError = null; });
+    await remove.click();
+    await confirmation.getByRole("button", { name: "Cancelar" }).click();
+    assert.deepEqual(await page.evaluate(() => window.pixelRemoval.deletions), []);
+    await remove.click();
+    await confirmation.waitFor();
+    await page.evaluate(() => {
+      window.pixelRemoval.beforeDelete = {
+        code: "23503", message: "pixel_in_use_by_landing", details: JSON.stringify([{ id: "c", name: "Recién publicada" }]),
+      };
+    });
+    await confirmation.getByRole("button", { name: "Eliminar píxel" }).click();
+    await blocked.getByText("Recién publicada").waitFor();
+    await blocked.getByRole("button", { name: "Entendido" }).click();
+    await page.evaluate(() => { window.pixelRemoval.beforeDelete = null; });
+    await remove.click();
+    await confirmation.getByRole("button", { name: "Eliminar píxel" }).click();
+    await remove.waitFor({ state: "detached" });
+    assert.deepEqual(await page.evaluate(() => window.pixelRemoval.deletions),
+      Array(2).fill({ user_id: role, pixel_id: originalPixel }));
+  });
 }
 
 // Keep each response under test control so overlap between a closed modal and its successor is deterministic.

@@ -11,8 +11,10 @@ import {
   deletePixelConfig,
   fetchConversionsConfig,
   fetchPixelConfigs,
+  fetchPixelLandingUsage,
   type ConversionsConfig,
   type PixelConfig,
+  type PixelLandingUsage,
   upsertConversionsConfig,
   upsertPixelConfig,
 } from "@/lib/conversionsDb";
@@ -35,7 +37,7 @@ import type { PhoneKind } from "@/lib/landing/types";
 import type { Gerencia } from "@/lib/gerencias/types";
 import { META_CURRENCY_OPTIONS } from "@/lib/currency";
 import { DashboardSkeleton } from "@/components/ui/DashboardSkeleton";
-import { PageHeader } from "@/components/ui/PanelPrimitives";
+import { ModalShell, PageHeader } from "@/components/ui/PanelPrimitives";
 import { useAppConfirm } from "@/components/ui/AppConfirmDialog";
 import CustomSelect from "@/components/ui/CustomSelect";
 import ModalPortal from "@/components/ui/ModalPortal";
@@ -311,6 +313,8 @@ export default function IntegracionesMetaCapi() {
   const [pixelConfigs, setPixelConfigs] = useState<PixelConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [blockedPixel, setBlockedPixel] = useState<{ id: string; landings: PixelLandingUsage[] } | null>(null);
+  const closeBlockedPixel = useCallback(() => setBlockedPixel(null), []);
   const [saveMsg, setSaveMsg, saveMsgNoticeKey, saveMsgTone] = useActionResult();
 
   const [quickOpen, setQuickOpen] = useState(false);
@@ -994,26 +998,35 @@ export default function IntegracionesMetaCapi() {
   }, [userId, config, loadAll, setSaveMsg]);
 
   const handleDelete = useCallback(async (px: PixelConfig) => {
-    if (!userId || !config) return;
-    const ok = await confirmAction({
-      title: "Eliminar pixel",
-      description: `Se eliminará el pixel ${px.pixel_id} de esta configuración.`,
-      confirmLabel: "Eliminar pixel",
-      danger: true,
-    });
-    if (!ok) return;
+    if (!userId || saving) return;
     setSaving(true);
     setSaveMsg(null);
     try {
-      await deletePixelConfig(userId, px.pixel_id);
+      const landings = await fetchPixelLandingUsage(userId, px.pixel_id);
+      if (landings.length) {
+        setBlockedPixel({ id: px.pixel_id, landings });
+        return;
+      }
+      const ok = await confirmAction({
+        title: "Eliminar píxel",
+        description: `Se eliminará el píxel ${px.pixel_id} de esta configuración.`,
+        confirmLabel: "Eliminar píxel",
+        danger: true,
+      });
+      if (!ok) return;
+      const conflict = await deletePixelConfig(userId, px.pixel_id);
+      if (conflict) {
+        setBlockedPixel({ id: px.pixel_id, landings: conflict.blockedBy });
+        return;
+      }
       await loadAll(userId);
-      setSaveMsg("Pixel eliminado.", "success");
+      setSaveMsg("Píxel eliminado.", "success");
     } catch (e) {
       setSaveMsg(e instanceof Error ? e.message : "Error al eliminar");
     } finally {
       setSaving(false);
     }
-  }, [userId, config, loadAll, confirmAction, setSaveMsg]);
+  }, [userId, saving, loadAll, confirmAction, setSaveMsg]);
 
   if (loading) {
     return <DashboardSkeleton title="Cargando integraciones..." />;
@@ -1952,7 +1965,7 @@ export default function IntegracionesMetaCapi() {
                       <button type="button" onClick={() => handleEdit(px)} aria-label={`Editar píxel ${px.pixel_id}`} title="Editar píxel" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-zinc-700 text-[11px] text-zinc-300 transition hover:bg-zinc-800 sm:h-auto sm:w-auto sm:px-2 sm:py-1 sm:text-[10px]">
                         <span className="sm:hidden">✎</span><span className="hidden sm:inline">Editar</span>
                       </button>
-                      <button type="button" onClick={() => void handleDelete(px)} aria-label={`Eliminar píxel ${px.pixel_id}`} title="Eliminar píxel" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-red-700/80 text-[11px] text-red-300 transition hover:bg-red-950/30 sm:h-auto sm:w-auto sm:px-2 sm:py-1 sm:text-[10px] ui-button-danger inline-flex items-center gap-1.5">
+                      <button type="button" disabled={saving} onClick={() => void handleDelete(px)} aria-label={`Eliminar píxel ${px.pixel_id}`} title="Eliminar píxel" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-red-700/80 text-[11px] text-red-300 transition hover:bg-red-950/30 sm:h-auto sm:w-auto sm:px-2 sm:py-1 sm:text-[10px] ui-button-danger inline-flex items-center gap-1.5">
                         <TrashIcon /><span className="hidden sm:inline">Eliminar</span>
                       </button>
                     </div>
@@ -1970,6 +1983,18 @@ export default function IntegracionesMetaCapi() {
       )
       )}
 
+      {blockedPixel && (
+        <ModalShell open width="sm" title="Este píxel está en uso"
+          description={`Para eliminar el píxel ${blockedPixel.id}, primero tenés que reemplazarlo en las landings que lo usan.`}
+          onClose={closeBlockedPixel}
+          footer={<button type="button" className="ui-button ui-button-primary" onClick={closeBlockedPixel}>Entendido</button>}
+        >
+          <ul aria-label="Landings que usan el píxel" className="max-h-48 list-inside list-disc overflow-y-auto rounded-lg border border-[var(--color-border-subtle)] p-3 text-sm">
+            {blockedPixel.landings.map((landing) => <li className="break-words" key={landing.id}>{landing.name}</li>)}
+          </ul>
+          <p className="mt-3 text-sm">Si todavía no tenés otro píxel, agregalo en Integraciones. Después abrí el editor de cada landing, seleccioná el nuevo píxel en Tracking y guardá los cambios.</p>
+        </ModalShell>
+      )}
       {quickOpen && (
         <ModalPortal>
         <div className="ui-modal-backdrop z-50">
