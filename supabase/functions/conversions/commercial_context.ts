@@ -13,7 +13,7 @@ export function bindVerifiedPbadminContext(payload: Record<string, unknown>): vo
   const userId = payload.pbadmin_user_id;
   if (positiveId(administrationId) && positiveId(userId)) {
     const name = typeof payload.pbadmin_user_name === "string"
-      ? payload.pbadmin_user_name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120)
+      ? payload.pbadmin_user_name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 254)
       : "";
     verifiedOwners.set(payload, { administrationId, userId, ...(name ? { name } : {}) });
   }

@@ -63,3 +63,14 @@ test("repeated agency numbers stay scoped to their managers and test events stay
   assert.equal(directory.label(alphaManager),"Pepito (ID 76)");
   assert.equal(directory.options.length,3);
 });
+
+test("an existing user's most recent label replaces the email received before the rename", async () => {
+  const {conversionManagerDirectory} = await import("../lib/conversionManagers");
+  const original = {user_id:"alpha",currency:"ARS",pbadmin_administration_id:1,pbadmin_user_id:76,
+    pbadmin_user_name:"cajero@example.invalid",lead_event_id:"message-1",lead_event_time:100} as ConversionRow;
+  const later = {...original,lead_event_id:"message-2",lead_event_time:200,pbadmin_user_name:"Pepito"};
+  const initial = conversionManagerDirectory([original]);
+  const manager = initial.key(original,"lead");
+  assert.equal(initial.label(manager),"cajero@example.invalid (ID 76)");
+  assert.equal(conversionManagerDirectory([later,original]).label(manager),"Pepito (ID 76)");
+});

@@ -44,7 +44,7 @@ El informe distingue el gerente que captó el contacto del que informó el pago.
 | `observed_manager_id`, `mkt_pair_id` | Línea que vio el evento y tándem de WhatsApp, cuando corresponde. |
 | `pbadmin_administration_id` | ID de la administración PBAdmin. En API2 proviene de la asignación del bot. |
 | `pbadmin_user_id` | ID del usuario de PBAdmin asignado al bot. Es la identidad estable del gerente de los informes. |
-| `pbadmin_user_name` | Nombre visible opcional consultado por API2 en `users.full_name`. Builder lo usa como etiqueta. |
+| `pbadmin_user_name` | Etiqueta del gerente para Builder. API2 toma el nombre de `users.full_name` y usa el correo de la cuenta de PBAdmin cuando falta. |
 | `player_username` | Usuario de la cuenta del jugador en la gerencia de la carga, cuando API2 encuentra la credencial de esa gerencia. Emisores históricos pueden traer el teléfono. |
 | `amount`, `currency` | Importe y moneda cuando el emisor la informa. Las compras pueden resolver su moneda a partir del workspace y de la asignación. |
 | `full_name`, `is_valid_receipt` | Nombre detectado para el jugador y resultado de lectura de comprobante, cuando están disponibles. |
@@ -52,7 +52,9 @@ El informe distingue el gerente que captó el contacto del que informó el pago.
 | `dateTime`, `timestamp`, `event_time` | Hora ISO, milisegundos y segundos, respectivamente, según el contrato del emisor. Builder conserva la hora del evento al reintentar. |
 | `milestone`, `first_customer_message_action_event_id`, `occurred_at`, `observation_proof` | En `PLAYER_USERNAME`, indican `requested` o `sent`, el ID del primer mensaje, la hora y la prueba del hito. |
 
-La cabecera `X-PBAdmin-Tracking-Signature` vincula el JSON enviado con su destino en Builder. Los IDs y el nombre del gerente son datos internos de Builder. Meta recibe el evento y la clasificación configurados para el hito.
+La cabecera `X-PBAdmin-Tracking-Signature` vincula el JSON enviado con su destino en Builder. Los IDs y la etiqueta del gerente son datos internos de Builder. Meta recibe el evento y la clasificación configurados para el hito.
+
+El nombre de un usuario existente se puede cambiar en **Usuarios → Editar → Nombre visible** en Panel3. Builder recibe la etiqueta en el próximo hito firmado elegible de ese usuario. Usa la más reciente entre los eventos consultados. Los eventos anteriores conservan la etiqueta con la que se registraron. Si Builder conoce el ID pero todavía carece de etiqueta, muestra **Gerente N**.
 
 ### Ejemplo abreviado de una recarga en B
 
@@ -75,6 +77,10 @@ El primer mensaje y la primera compra se registraron en A con el código `X-123`
   "event_time": 1796303197
 }
 ```
+
+## Verificación de la consulta de compras
+
+Se midió la búsqueda del pago anterior de `20261205163041` con `EXPLAIN (ANALYZE, BUFFERS)` sobre 240.000 registros sintéticos en PostgreSQL 17.11. Se probaron la primera compra, una recompra con recorrido PBAdmin y una recompra con vínculo histórico. La consulta usó los índices existentes, leyó entre 9 y 10 bloques en caché y tardó entre 0,16 y 0,24 ms. En 50 transacciones por caso, desde el candado concedido hasta confirmar la transacción de la prueba, la mediana fue de unos 2 ms y el percentil 95 de 3,1 a 4,2 ms. La prueba cubre la búsqueda bajo el candado en una base local, sin escrituras concurrentes ni la operación completa del receptor. Se conservaron los índices actuales. [Referencia de EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html)
 
 ## Orden de publicación
 

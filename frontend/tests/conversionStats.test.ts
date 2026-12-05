@@ -291,6 +291,25 @@ test("los recorridos publicitarios usan phone + agency como identidad", async ()
   assert.equal(stats.adFirstPurchaseEventsAttributed, 1);
 });
 
+test("un Lead tardío vincula el pago de su gerente con el contacto original en el embudo", async () => {
+  const { computeCoreStats } = await import("../lib/conversionStats");
+  const paid = conversionRow("campaign-root", {
+    contact_event_id: "contact", assigned_gerencia_external_id: 147,
+    purchase_event_id: "payment", purchase_type: "first", purchase_agency_id: "147",
+    purchase_journey_start_id: "campaign-root", purchase_pbadmin_administration_id: 10,
+    purchase_pbadmin_user_id: 76, valor: 100,
+  });
+  const lateLead = { ...paid, lead_event_id: "first-message", lead_agency_id: "147",
+    pbadmin_administration_id: 10, pbadmin_user_id: 76 };
+  const otherManager = { ...lateLead, pbadmin_user_id: 98 };
+  const unlinkedPayment = { ...lateLead, purchase_journey_start_id: null };
+  for (const [row, linked] of [[paid, 0], [lateLead, 1], [otherManager, 0], [unlinkedPayment, 0]] as const) {
+    const stats = computeCoreStats([row], [], [row], 200_000);
+    assert.equal(stats.adFirstPurchaseEvents, 1);
+    assert.equal(stats.adFirstPurchaseEventsAttributed, linked);
+  }
+});
+
 test("el funnel separa tarjetas por jugador/gerencia y acota montos", async () => {
   const { buildFunnelContactsFromConversions } = await import("../lib/conversionsDb");
   const rows = [

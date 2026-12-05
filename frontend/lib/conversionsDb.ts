@@ -147,6 +147,7 @@ export interface ConversionRow extends InternalEventFields {
   purchase_pbadmin_user_id?: number | null;
   purchase_pbadmin_user_name?: string | null;
   purchase_pbadmin_journey_id?: string | null;
+  purchase_journey_start_id?: string | null;
   capi_traces?: MetaCapiTrace[];
   mkt_username_requested_at?: string | null;
   mkt_username_sent_at?: string | null;
@@ -987,7 +988,7 @@ export async function withConversionCapiTraces(rows: ConversionRow[]): Promise<C
 const CONVERSIONS_SELECT = `
   id, internal_id, landing_id, user_id, landing_name,
   pbadmin_administration_id, pbadmin_user_id, pbadmin_user_name,
-  purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_user_name, purchase_pbadmin_journey_id,
+  purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_user_name, purchase_pbadmin_journey_id, purchase_journey_start_id,
   phone, email, form_fn, form_ln, form_email, form_phone, cuit_cuil, inferred_sex, sex_source, fn, ln, ct, st, zip, country,
   fbp, fbc, from_meta_ads, meta_origin_evidence, geo_source, meta_pixel_id, pixel_id, dataset_id,
   pixel_attribution_source, pixel_attribution_conversion_id,
