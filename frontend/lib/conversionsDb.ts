@@ -915,17 +915,33 @@ export async function upsertPixelConfig(input: {
   if (error) throw error;
 }
 
+export type PixelLandingUsage = { id: string; name: string };
+
+export async function fetchPixelLandingUsage(userId: string, pixelId: string): Promise<PixelLandingUsage[]> {
+  const { data, error } = await supabase.rpc("get_pixel_landing_usage", {
+    p_user_id: userId,
+    p_pixel_id: normalizePixelId(pixelId),
+  });
+  if (error || !Array.isArray(data)) throw new Error("No se pudo verificar qué landings usan este píxel. Volvé a intentarlo.");
+  return data as PixelLandingUsage[];
+}
+
 export async function deletePixelConfig(
   userId: string,
   pixelId: string,
-): Promise<void> {
+): Promise<{ blockedBy: PixelLandingUsage[] } | null> {
   const normalizedPixel = normalizePixelId(pixelId);
   const { error } = await supabase
     .from("conversions_pixel_configs")
     .delete()
     .eq("user_id", userId)
     .eq("pixel_id", normalizedPixel);
+  if (error?.code === "23503" && error.message === "pixel_in_use_by_landing") {
+    // The database checks again at deletion, after the user confirms.
+    return { blockedBy: JSON.parse(error.details) as PixelLandingUsage[] };
+  }
   if (error) throw error;
+  return null;
 }
 
 export async function updateAllVisibleColumns(

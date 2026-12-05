@@ -11,7 +11,7 @@ const directory=process.env.META_CONNECTION_CHECK_DIR||path.join(tmpdir(),"build
 await mkdir(directory,{recursive:true});
 const stubs={
  "@/lib/supabaseClient":`const chain={select:()=>chain,eq:()=>chain,maybeSingle:async()=>({data:{nombre:'Fixture',role:'client'},error:null})};export const supabase={from:()=>chain,auth:{getUser:async()=>({data:{user:{id:'fixture'}}}),getSession:async()=>({data:{session:{access_token:'synthetic-session'}}})}};`,
- "@/lib/conversionsDb":`export const fetchConversionsConfig=async()=>({meta_currency:'ARS',meta_enabled:true,workspace_capi_enabled_ars:true});export const fetchPixelConfigs=async()=>[];export const upsertPixelConfig=async(...args)=>{window.__writes.push(args);return {}};export const upsertConversionsConfig=async()=>({});export const deletePixelConfig=async()=>{};export const setWorkspaceCapiEnabled=async()=>{};`,
+ "@/lib/conversionsDb":`export const fetchConversionsConfig=async()=>({meta_currency:'ARS',meta_enabled:true,workspace_capi_enabled_ars:true});export const fetchPixelConfigs=async()=>[];export const upsertPixelConfig=async(...args)=>{window.__writes.push(args);return {}};export const upsertConversionsConfig=async()=>({});export const fetchPixelLandingUsage=async()=>[];export const deletePixelConfig=async()=>null;export const setWorkspaceCapiEnabled=async()=>{};`,
  "@/lib/kommoDb":`export const fetchKommoClientConfig=async()=>null;export const upsertKommoClientConfig=async()=>{};`,
  "@/lib/chatraceDb":`export const fetchChatraceClientConfig=async()=>null;export const upsertChatraceClientConfig=async()=>{};`,
  "@/lib/gerencias/gerenciasDb":`export const fetchGerencias=async()=>[];export const fetchGerenciasForAdmin=async()=>[];`,
