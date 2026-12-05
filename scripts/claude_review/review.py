@@ -185,7 +185,7 @@ def native_code_patch(event, workspace):
     return False
 
 
-def handle(db, workspace, event, reviewer=run_review):
+def handle(db, workspace, event, reviewer=None):
     name = event.get("hook_event_name")
     if name not in {"UserPromptSubmit", "PostToolUse", "Stop"}:
         return {}
@@ -208,6 +208,9 @@ def handle(db, workspace, event, reviewer=run_review):
                               WHERE state IN ('ready','prompted','preparing')""",
                            (*key, int(time.time())))
         return {}
+    if reviewer is None:
+        def reviewer(packet):
+            return run_review(packet, folders=workspace.readable_folders(packet))
     return stop(db, key, reviewer, workspace.manifest)
 
 

@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -54,6 +55,7 @@ class ClaudeClientTests(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("--tools") + 1], "")
                 self.assertIn("--strict-mcp-config", cmd)
                 self.assertIn("mcp__*", cmd)
+                self.assertNotIn("--add-dir", cmd)
                 options["stdout"].write(b'{"subtype":"success","result":"ok"}')
                 proc = start.return_value
                 proc.returncode = 0
@@ -61,6 +63,39 @@ class ClaudeClientTests(unittest.TestCase):
             start.side_effect = launch
             self.assertEqual(client.run_review("private packet"), "ok")
             start.return_value.communicate.assert_called_once_with(input=b"private packet", timeout=300)
+
+    def test_workspace_folders_are_readable_but_nothing_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            with patch.object(client, "find_claude", return_value=Path("claude.exe")), \
+                    patch.object(client.subprocess, "Popen") as start:
+                def launch(cmd, **options):
+                    self.assertEqual(list(Path(options["cwd"]).iterdir()), [])
+                    self.assertNotIn("private packet", cmd)
+                    self.assertIn("--restricted", cmd)
+                    self.assertEqual(cmd[cmd.index("--tools") + 1], "Read,Grep,Glob")
+                    self.assertIn("mcp__*", cmd)
+                    self.assertNotIn("--permission-mode", cmd)
+                    # The missing folder is skipped; the variadic list ends at the next option.
+                    position = cmd.index("--add-dir")
+                    self.assertEqual(cmd[position + 1], str(project))
+                    self.assertTrue(cmd[position + 2].startswith("--"))
+                    settings = json.loads(cmd[cmd.index("--settings") + 1])["permissions"]
+                    for rule in ("Read(**/.env*)", "Read(**/.git/**)", "Read(**/auth.json)", "Read(**/*.pem)"):
+                        self.assertIn(rule, settings["deny"])
+                    self.assertEqual(settings["disableBypassPermissionsMode"], "disable")
+                    prompt = cmd[cmd.index("--system-prompt") + 1]
+                    self.assertIn(f"- Builder: {project}", prompt)
+                    self.assertIn("tenés 5 minutos", prompt)
+                    self.assertNotIn("Ausente", prompt)
+                    options["stdout"].write(b'{"subtype":"success","result":"ok"}')
+                    proc = start.return_value
+                    proc.returncode = 0
+                    return proc
+                start.side_effect = launch
+                folders = [("Builder", project), ("Ausente", project / "missing")]
+                self.assertEqual(client.run_review("private packet", folders=folders), "ok")
+                start.return_value.communicate.assert_called_once_with(input=b"private packet", timeout=300)
 
     def test_timeout_terminates_child(self):
         with patch.object(client, "find_claude", return_value=Path("claude.exe")), \

@@ -94,6 +94,27 @@ class Workspace:
         cwd = Path(cwd)
         return cwd == self.root or self._locate(cwd) is not None
 
+    def readable_folders(self, packet: str) -> list[tuple[str, Path]]:
+        """Folders the reviewer may read: every project, plus each checkout a diff came from."""
+        folders = [(name, public) for name, (public, _) in self.projects.items()]
+        try:
+            document = json.loads(packet)
+        except (ValueError, TypeError):
+            return folders
+        entries = document.get("projects") if isinstance(document, dict) else None
+        known = {path.resolve() for _, path in folders}
+        for entry in entries if isinstance(entries, list) else []:
+            name = entry.get("project") if isinstance(entry, dict) else None
+            root = entry.get("root") if isinstance(entry, dict) else None
+            if not isinstance(name, str) or not isinstance(root, str):
+                continue
+            # The stored packet is re-checked: only a real checkout of that same project.
+            located = self._locate(Path(root))
+            if located and located[0] == name and located[1] not in known:
+                known.add(located[1])
+                folders.append((f"{name} (copia donde se verificó el diff)", located[1]))
+        return folders
+
     def packet(self, cwd: Path, spec: dict) -> tuple[str, str]:
         cwd = Path(cwd)
         active = None if cwd == self.root else self._locate(cwd)
@@ -132,8 +153,10 @@ class Workspace:
             total += len(changes.encode("utf-8"))
             if total > MAX_PATCH:
                 raise ValueError("El conjunto de cambios de la tarea supera el límite.")
-            selected[name] = (changes, fingerprint)
-        projects = [{"project": name, "changes": selected[name][0]} for name in sorted(selected)]
+            selected[name] = (changes, fingerprint, resolved[1])
+        # root tells the reviewer which checkout to read: the one the diff was verified in.
+        projects = [{"project": name, "root": str(selected[name][2]), "changes": selected[name][0]}
+                    for name in sorted(selected)]
         document = json.dumps({**meta, "projects": projects}, ensure_ascii=False)
         keys = [[name, selected[name][1]] for name in sorted(selected)]
         digest = hashlib.sha256(json.dumps(keys, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()

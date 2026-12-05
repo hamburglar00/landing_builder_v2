@@ -116,6 +116,22 @@ class WorkspaceTests(unittest.TestCase):
             self.assertIn("own change", packet)
             self.assertNotIn("different unrelated checkout", packet)
 
+    def test_reviewer_reads_every_project_plus_the_checkout_of_each_diff(self):
+        a = self.change(self.builder, "value = 3")
+        packed, _ = self.workspace.packet(self.builder, {**self.meta, "projects": [
+            {"project": "Builder", "patch": a},
+        ]})
+        self.assertEqual(Path(json.loads(packed)["projects"][0]["root"]), self.builder)
+        folders = self.workspace.readable_folders(packed)
+        self.assertEqual([path for _, path in folders], [self.public, self.atrio, self.builder])
+        self.assertEqual([name for name, _ in folders[:2]], ["Builder", "Atrio"])
+        # A forged root, another project's folder or a malformed packet never widens access.
+        for root in (str(self.temp), str(self.atrio), str(self.atrio / ".git"), "relative"):
+            forged = json.dumps({"projects": [{"project": "Builder", "root": root}]})
+            self.assertEqual(self.workspace.readable_folders(forged), folders[:2], root)
+        for invalid in ("", "not json", "[]", '{"projects": 3}', '{"projects": [1]}'):
+            self.assertEqual(self.workspace.readable_folders(invalid), folders[:2], invalid)
+
     def test_reject_invalid_metadata_foreign_root_and_mismatched_checkouts(self):
         a = self.change(self.builder, "value = 2")
         entry = {"project": "Builder", "patch": a}

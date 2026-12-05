@@ -77,6 +77,18 @@ class ReviewHookTests(unittest.TestCase):
         return self.db.execute("SELECT state,packet,result FROM turns WHERE session=? AND turn=?",
                                (session, turn)).fetchone()
 
+    def test_default_reviewer_reads_the_workspace_folders(self):
+        self.workspace.readable_folders.return_value = [("Builder", self.root)]
+        self.prepare(self.spec())
+        with patch.object(review, "run_review", return_value="informe con contexto") as run:
+            result = review.handle(self.db, self.workspace, self.payload("Stop"))
+        run.assert_called_once()
+        packet = run.call_args.args[0]
+        self.assertIn("flag = True", packet)
+        self.assertEqual(run.call_args.kwargs, {"folders": [("Builder", self.root)]})
+        self.workspace.readable_folders.assert_called_once_with(packet)
+        self.assertIn("informe con contexto", result["reason"])
+
     def test_question_skips_review_despite_foreign_edits_and_prompt_history(self):
         self.write("someone_else.py", "FOREIGN_EDIT\n")
         self.write("foreign-new.py", "FOREIGN_NEW\n")

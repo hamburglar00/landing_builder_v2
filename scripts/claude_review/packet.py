@@ -27,6 +27,7 @@ LOCAL_NAMES = {
     "credentials", "credentials.json", "auth.json", "settings.local.json",
     "id_rsa", "id_ed25519", "secrets.json", "secrets.yaml", "secrets.yml",
 }
+PRIVATE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore")
 SECRET = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
     r"\b(?:gh[pousr]_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,}|"
@@ -86,7 +87,7 @@ def _safe_path(root, name):
         key = part.casefold()
         if (not part or part in {".", ".."} or part.endswith((".", " ")) or
             re.search(r'[<>:"\\|?*\x00-\x1f]', part) or key in LOCAL_DIRS | LOCAL_NAMES or
-            key.startswith(".env") or key.endswith((".pem", ".key", ".p12", ".pfx", ".keystore")) or
+            key.startswith(".env") or key.endswith(PRIVATE_SUFFIXES) or
             re.fullmatch(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?", key)):
             raise ValueError("El paquete contiene una ruta privada o no válida.")
         if key == ".codex" and parts[position + 1:] not in (["config.toml"], ["hooks.json"]):
