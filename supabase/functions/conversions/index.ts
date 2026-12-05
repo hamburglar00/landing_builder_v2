@@ -6759,11 +6759,12 @@ async function commercialPurchaseFields(
   const identity = {pbadmin_administration_id: args.p_administration_id, pbadmin_user_id: args.p_pbadmin_user_id,
     ...(verifiedPbadminContext(p)?.name ? {pbadmin_user_name: verifiedPbadminContext(p)?.name} : {}),
     ...purchaseSenderFields(p), pbadmin_contact_has_ad_origin: origin.has_ad_origin};
-  const expected = await verifiedCommercialPurchaseJourney(db,p,tenant,phone,currency,time,expectedSource);
-  const candidateId = expectedSource ? expected.purchase_pbadmin_journey_id : origin.candidate_conversion_id;
-  if (!allowCandidate || !origin.has_ad_origin || !candidateId ||
+  if (!allowCandidate || !origin.has_ad_origin ||
       norm(p.pixel_id || p.meta_pixel_id || p.fbc || p.fbp || p.ctwa_clid || p.dataset_id) ||
       isClickToWhatsAppSource(p.source_platform) || metaOriginPatch(p).from_meta_ads) return identity;
+  const expected = await verifiedCommercialPurchaseJourney(db,p,tenant,phone,currency,time,expectedSource);
+  const candidateId = expectedSource ? expected.purchase_pbadmin_journey_id : origin.candidate_conversion_id;
+  if (!candidateId) return identity;
 
   const candidate = await db.from("conversions").select(
     "id,phone,currency,promo_code,contact_event_id,contact_payload_raw,pixel_id,meta_pixel_id,pixel_attribution_source,pixel_attribution_conversion_id,fbp,fbc,from_meta_ads,meta_origin_evidence,source_platform,ctwa_clid,dataset_id,pbadmin_attribution_conversion_id,event_source_url,landing,landing_name,landing_resolution,facebook,portofolio,cp,campana,conjunto,anuncio,utm_campaign"
@@ -7326,15 +7327,17 @@ async function handlePurchase(
     }
   }
 
+  const directJourneyRoot = (source: ConversionRow | null) => {
+    if (promoCodeIsFull && canUsePromoForJourney(promoCoherence)) return promoRow?.id;
+    return source?.purchase_pbadmin_journey_id ?? (promoCode ? undefined : source?.id);
+  };
   const commercialFields = async (currency: string, directSource: ConversionRow | null, conflict: boolean) => {
     const repeatedPromo = promoCodeIsFull && promoCoherence === "gerencia_conflict" ? promoRow?.id : undefined;
     const allow = Boolean(eventGerencia.gerencia_id) && !conflict && !hasDirectCommercialJourney(directSource) &&
       (!promoCode || Boolean(repeatedPromo));
     const fields = await commercialPurchaseFields(db,p,landing.user_id,cleanPhone,currency,purchaseEventTime,config,pixelConfigs,allow,repeatedPromo);
     if (conflict || fields.purchase_pbadmin_journey_id) return fields;
-    const directRoot = promoCodeIsFull && canUsePromoForJourney(promoCoherence)
-      ? promoRow?.id : directSource?.purchase_pbadmin_journey_id ?? (promoCode ? undefined : directSource?.id);
-    return {...fields, ...await verifiedCommercialPurchaseJourney(db,p,landing.user_id,cleanPhone,currency,purchaseEventTime,directRoot ?? undefined)};
+    return {...fields, ...await verifiedCommercialPurchaseJourney(db,p,landing.user_id,cleanPhone,currency,purchaseEventTime,directJourneyRoot(directSource))};
   };
 
   // 3) Update the coherent promo row or the latest Lead of the real receiver.
@@ -7503,9 +7506,9 @@ async function handlePurchase(
         purchaseWorkspaceGuard.observation,
       );
     }
-    const directRoot = canUsePromoForJourney(promoCoherence) ? promoRow?.id : (promoCode ? undefined : targetId);
     Object.assign(updates, purchaseSenderFields(p), await verifiedCommercialPurchaseJourney(
-      db,p,landing.user_id,cleanPhone,purchaseCurrency,purchaseEventTime,purchaseWorkspaceGuard.conflict ? undefined : directRoot,
+      db,p,landing.user_id,cleanPhone,purchaseCurrency,purchaseEventTime,
+      purchaseWorkspaceGuard.conflict ? undefined : directJourneyRoot(existingRow ?? receiverAttributionSource),
     ));
     // Two independent payments can select the same open campaign row.
     // Re-evaluate the loser with its original payment claim.

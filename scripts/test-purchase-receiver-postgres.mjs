@@ -432,6 +432,11 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     assert.equal(unknownPromo.pbadmin_contact_has_ad_origin,true);
     assert.equal(unknownPromo.pbadmin_attribution_conversion_id,null);
     assert.ok(!unknownPromo.fbc);
+    const prefix = await pay(handlePurchase,'commercial-prefix-only','new_login',180,
+      {...scoped,agency_id:333,promo_code:'SOCIAL'}, true);
+    assert.equal(prefix.purchase_pbadmin_journey_id,null);
+    assert.equal(prefix.pbadmin_attribution_conversion_id,null);
+    assert.notEqual(prefix.promo_code,'SOCIAL-acquired01');
     await recordLead(secondRoot,'SOCIAL-newpromo01',150);
     const ambiguous = await pay(handlePurchase,'commercial-now-ambiguous','new_login',120,
       {...scoped,agency_id:222}, true);
