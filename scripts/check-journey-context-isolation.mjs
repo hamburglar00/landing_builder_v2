@@ -161,6 +161,7 @@ for (const simple of [false, true]) {
   s.tables.conversions.push(campaign);
   const attributed = await pay(s, "ana", "promo-B", { promo: bCode });
   assert.equal(attributed.id, campaign.id);
+  assert.equal(attributed.purchase_starts_legacy_journey, false);
   assert.equal(attributed.purchase_type, "repeat", "New advertising attribution does not restart an identified account's history");
   assert.equal(attributed.fbc, campaign.fbc);
   assert.equal(s.sent.length, 1);
@@ -171,6 +172,27 @@ for (const simple of [false, true]) {
   assert.ok(!conflicting.fbc && !conflicting.promo_code, "Known account cannot inherit another account's used promo");
   assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), original);
   checks += 2;
+}
+for (const promo of [aCode, ""]) {
+  const { s, a } = fixture();
+  const prior = { ...a, id: "19000000-0000-4000-8000-000000000088", estado: "purchase",
+    purchase_event_id: "older-payment", purchase_type: "first", purchase_gerencia_id: 1, promo_code: bCode,
+    purchase_event_time: h.now - 700, created_at: new Date((h.now - 780) * 1000).toISOString() };
+  s.tables.conversions.push(prior);
+  const payment = await pay(s, "00000001", "legacy-new-promo", { promo });
+  assert.equal(payment.id, a.id);
+  assert.equal(payment.purchase_type, "first", "An identifiable new campaign preserves the legacy journey rule");
+  assert.equal(payment.purchase_starts_legacy_journey, true);
+  checks++;
+}
+{
+  const { s, a } = fixture();
+  a.promo_code = "";
+  const payment = await pay(s, "00000001", "legacy-ordinary-lead");
+  assert.equal(payment.id, a.id);
+  assert.equal(payment.purchase_type, "first");
+  assert.equal(payment.purchase_starts_legacy_journey, false, "An ordinary lead cannot bypass serialized purchase history");
+  checks++;
 }
 async function retry(s) {
   const before = s.sent.length;
@@ -203,10 +225,34 @@ async function retry(s) {
 }
 {
   const { s } = fixture();
-  const [one, two] = await Promise.all(["race-1", "race-2"].map(id => pay(s, "ana", id, { promo: aCode })));
-  assert.notEqual(one.id, two.id, "Concurrent writes to the same Lead retain both payments");
-  assert.deepEqual([one.purchase_type, two.purchase_type].sort(), ["first", "repeat"]);
-  assert.equal(new Set(s.sent.map(receipt => receipt.payload.data[0].event_id)).size, 2);
+  const payments = await Promise.all(["race-1", "race-2", "race-3"].map(id => pay(s, "ana", id, { promo: aCode })));
+  assert.equal(new Set(payments.map(row => row.id)).size, 3, "Concurrent payments targeting the same lead all survive");
+  assert.deepEqual(payments.map(row => row.purchase_type).sort(), ["first", "repeat", "repeat"]);
+  assert.equal(new Set(s.sent.map(receipt => receipt.payload.data[0].event_id)).size, 3);
+  assert.equal(s.claims.size, 3);
+  checks++;
+}
+{
+  const { s, a } = fixture();
+  Object.assign(a, { estado: "purchase", purchase_event_id: "historical-first", purchase_type: "first",
+    purchase_player_username: "previous-account", purchase_gerencia_id: 1, purchase_event_time: h.now - 200 });
+  const original = structuredClone(a);
+  const legacy = await pay(s, "different-username-without-an-agency", "legacy-phone-scope", { simple: true, agency: "" });
+  assert.equal(legacy.purchase_gerencia_id, null);
+  assert.equal(legacy.purchase_type, "repeat", "Without a verified agency the legacy counter still uses phone and workspace");
+  assert.equal(legacy.fbc, a.fbc, "The historical phone fallback still supplies its established journey when the receiver is unknown");
+  assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), original);
+  checks++;
+}
+for (const [stored, suggested, expected] of [["repeat", "first", "repeat"], ["first", "repeat", "first"], [null, "repeat", "repeat"]]) {
+  const { s, a } = fixture();
+  const cfg = { ...h.config, repeat_purchase_capi_window_days: null };
+  Object.assign(a, { estado: "purchase", purchase_type: stored, purchase_event_id: "scope", purchase_event_time: h.now - 100 });
+  const ok = await h.api.sendToMetaCAPI(s.db, cfg, [], a, a.id, "Purchase", a.purchase_event_id,
+    a.purchase_event_time, { value: 1000, currency: "ARS", purchase_type: suggested });
+  assert.equal(ok, true);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].payload.data[0].custom_data.purchase_type, expected, "The committed type takes precedence; old unclassified rows use the caller's suggestion");
   checks++;
 }
 console.log(`PASS ${checks} actual-handler journey context scenarios`);
