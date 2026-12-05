@@ -24,6 +24,8 @@ export interface PurchasePixelCandidate {
   currency?: unknown;
   pbadmin_administration_id?: unknown;
   pbadmin_user_id?: unknown;
+  purchase_pbadmin_administration_id?: unknown;
+  purchase_pbadmin_user_id?: unknown;
   pbadmin_attribution_conversion_id?: unknown;
   assigned_gerencia_id?: unknown;
   lead_gerencia_id?: unknown;
@@ -53,6 +55,7 @@ export interface PurchasePixelCandidate {
 
 export interface PurchasePixelAttributionInput {
   eventTime?: unknown;
+  usePurchaseSender?: boolean;
   identityContext?: PurchasePixelCandidate | null;
   inboundPixelId?: unknown;
   currentRow?: PurchasePixelCandidate | null;
@@ -64,6 +67,7 @@ export interface PurchasePixelAttributionInput {
 
 export interface ResolvePurchasePixelAttributionInput {
   eventTime?: unknown;
+  usePurchaseSender?: boolean;
   userId: string;
   identityContext?: PurchasePixelCandidate | null;
   inboundPixelId?: unknown;
@@ -210,6 +214,20 @@ export function choosePurchasePixelAttribution(
   const current = input.identityContext ?? input.currentRow;
   if (!matchesCommercialScope(current, input.currentRow)) return null;
   if (journeyCaptureIsAfterEvent(input.currentRow, input.eventTime)) return null;
+
+  const row = input.currentRow;
+  if (input.usePurchaseSender && row?.purchase_pbadmin_administration_id && row.purchase_pbadmin_user_id &&
+      !matchesCommercialScope({
+        pbadmin_administration_id: row.purchase_pbadmin_administration_id,
+        pbadmin_user_id: row.purchase_pbadmin_user_id,
+      }, row)) {
+    // A later Lead may have claimed this Contact. Reuse the destination saved
+    // for the payment, but never infer it from the new owner's campaign.
+    const source = row.pixel_attribution_source ? candidateTrustSource(row) : null;
+    const pixelId = normalizePixelId(row.pixel_id);
+    if (!source || !configured.has(pixelId)) return null;
+    return { pixelId, source, sourceConversionId: normalizeText(row.pixel_attribution_conversion_id) || null };
+  }
 
   const promoRoots = input.promoRoots ?? [];
   const foreignRoots = promoRoots.filter(root => !matchesCommercialScope(current, root));
@@ -369,6 +387,7 @@ export async function resolvePurchasePixelAttribution(
 
   return choosePurchasePixelAttribution({
     eventTime: input.eventTime,
+    usePurchaseSender: input.usePurchaseSender,
     identityContext: input.identityContext ? { ...input.currentRow, ...input.identityContext } : input.currentRow,
     inboundPixelId: input.inboundPixelId,
     currentRow,

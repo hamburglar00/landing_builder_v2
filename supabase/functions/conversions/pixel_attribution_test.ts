@@ -231,3 +231,26 @@ Deno.test("stored attribution keeps the original root conversion", () => {
     "the Contact root must survive across repeat purchases",
   );
 });
+
+Deno.test("a delayed Lead from another PBAdmin customer preserves the payment's original pixel", () => {
+  const row = {
+    id: "paid-contact",
+    pbadmin_administration_id: 12,
+    pbadmin_user_id: 32,
+    purchase_pbadmin_administration_id: 12,
+    purchase_pbadmin_user_id: 31,
+    pixel_id: PIXEL_A,
+    pixel_attribution_source: "contact_context",
+    pixel_attribution_conversion_id: "paid-contact",
+  };
+  const purchase = { usePurchaseSender: true, currentRow: row, configuredPixelIds: [PIXEL_A, PIXEL_B] };
+  const saved = choosePurchasePixelAttribution(purchase);
+  assert(saved?.pixelId === PIXEL_A, "the payment keeps its saved destination");
+  assert(saved?.sourceConversionId === row.id, "the payment keeps its saved source");
+  assert(choosePurchasePixelAttribution({...purchase, configuredPixelIds:[PIXEL_B]}) === null);
+  assert(choosePurchasePixelAttribution({
+    ...purchase,
+    currentRow: {...row, pixel_attribution_source: ""},
+    promoRoots: [{ ...row, pixel_id: PIXEL_B, contact_event_id:"new-owner" }],
+  }) === null, "no campaign fallback from the later Lead");
+});

@@ -10,6 +10,7 @@ import { handlerRuntime } from './phase0/handler-runtime.mjs';
 import { handlerSchema } from './phase0/handler-schema.mjs';
 import { localApi } from './phase0/local-api.mjs';
 import { localDatabase, read, root } from './phase0/local-runtime.mjs';
+import { verifySignedLeadRedelivery } from './phase0/pbadmin-lead-redelivery.mjs';
 
 const { createClient } = createRequire(join(root, 'frontend/package.json'))('@supabase/supabase-js');
 const owner = '19000000-0000-4000-8000-000000000001';
@@ -27,8 +28,10 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
   ddl.push(`alter table public.conversions drop column purchase_starts_legacy_journey, drop column purchase_journey_start_id,
     drop column conversation_started_event_id, drop column meta_origin_evidence,
     drop column pbadmin_administration_id, drop column pbadmin_user_id, drop column pbadmin_contact_has_ad_origin,
-    drop column pbadmin_attribution_conversion_id;
+    drop column pbadmin_attribution_conversion_id,
+    drop column purchase_pbadmin_administration_id, drop column purchase_pbadmin_user_id;
     alter table public.gerencias add column nombre text;
+    alter table public.gerencia_phones add foreign key (gerencia_id) references public.gerencias(id) on delete cascade;
     -- Production uses integer (20260731120000); the generic fixture infers numeric.
     alter table public.conversions alter column purchase_gerencia_id type integer using purchase_gerencia_id::integer;
     alter table public.conversion_inbox drop column if exists pbadmin_tracking_verified;`);
@@ -41,6 +44,7 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     '20261205012707_serialize_phone_purchase_fallback.sql',
     '20261205043657_classify_purchases_by_promotion_journey.sql',
     '20261205052732_pbadmin_commercial_contact_origin.sql',
+    '20261205055634_protect_pbadmin_purchase_sender.sql',
   ]) ddl.push(read('supabase/migrations/' + file));
   await db.sql(ddl.join('\n'));
   const now = Math.floor(Date.now() / 1000);
@@ -57,16 +61,27 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
   try {
     const entry = 'supabase/functions/conversions/index.ts';
     const extraExports = '\nexport {handleLead,handlePurchase,handleSimplePurchase,completePurchaseEventClaim,bindVerifiedPbadminContext,buyerLineageResolver,recoverCommercialLeadInbox};';
-    runtime = await handlerRuntime(api, { sourceOverrides: new Map([[join(root, entry), read(entry) + extraExports]]) });
+    const pbadminTrackingSecret = crypto.randomUUID();
+    runtime = await handlerRuntime(api, { pbadminTrackingSecret, sourceOverrides: new Map([[join(root, entry), read(entry) + extraExports]]) });
     const { handleLead, handlePurchase, handleSimplePurchase, completePurchaseEventClaim, bindVerifiedPbadminContext } = runtime.modules.conversions;
     const dbErrors = [];
     let failCommercialRegistration = false;
+    let delayedOrigin;
     const client = createClient(api.url, api.jwt, {
       auth: { persistSession: false }, global: { async fetch(input, init) {
         const url = new URL(input);
         assert.equal(url.origin, api.url);
         assert.ok(url.pathname.startsWith('/rest/v1/'));
         url.pathname = url.pathname.slice('/rest/v1'.length);
+        if (delayedOrigin && url.pathname === '/rpc/record_pbadmin_contact_journey') {
+          delayedOrigin.started.resolve();
+          await delayedOrigin.release.promise;
+        }
+        if (delayedOrigin && url.pathname === '/landings' && url.searchParams.get('select') === 'id,pixel_id' &&
+            url.searchParams.has('id')) {
+          delayedOrigin.pixelRead.resolve();
+          return Response.json({message:'synthetic CAPI pixel lookup failed'}, {status:400});
+        }
         if (failCommercialRegistration && url.pathname === '/rpc/record_pbadmin_contact_journey') {
           failCommercialRegistration = false;
           return Response.json({message:'synthetic transient failure'},{status:503});
@@ -135,6 +150,8 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     assert.equal(runtime.blocked.length, 0);
     assert.deepEqual(dbErrors, []);
 
+    await verifySignedLeadRedelivery({ db, client, runtime, owner, landingId, pixelId, pbadminTrackingSecret });
+
     // Exercise the real handlers, SQL identity checks and PostgREST together.
     // The HTTP signature and durable-replay protocol have their own transport tests.
     const acquiredPhone = '00000999';
@@ -154,6 +171,47 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       bindVerifiedPbadminContext(lead);
       const leadConfig = {...config, send_lead_capi:true};
       const beforeSend = runtime.sent.length;
+      if (delayedOrigin) {
+        failCommercialRegistration = delayedOrigin.fail;
+        let finished = false;
+        const delivery = handleLead(client,lead,landing,leadConfig,[leadConfig],{}).then(
+          () => { throw new Error('Expected the existing CAPI failure'); },
+          error => { finished = true; return error; },
+        );
+        let finishedBeforeRegistration;
+        let deadline;
+        try {
+          await Promise.race([
+            Promise.all([delayedOrigin.started.promise, delayedOrigin.pixelRead.promise]),
+            delivery.then(error => { throw new Error('Lead failed before the test reached both requests: ' + error.message); }),
+            new Promise((_, reject) => {
+              deadline = setTimeout(() => reject(new Error('The test could not observe both the origin and CAPI requests')), 5000);
+            }),
+          ]);
+          await new Promise(resolve => setImmediate(resolve));
+          finishedBeforeRegistration = finished;
+        } finally {
+          clearTimeout(deadline);
+          delayedOrigin.release.resolve();
+        }
+        assert.equal((await delivery).message,'synthetic CAPI pixel lookup failed');
+        assert.equal(finishedBeforeRegistration,false,'a CAPI exception must wait for the in-flight acquisition RPC');
+        assert.equal(runtime.sent.length,beforeSend);
+        const receipt = await client.from('conversion_inbox').insert({user_id:owner,action:'LEAD',
+          action_event_id:lead.action_event_id,phone:lead.phone,promo_code:code,payload_raw:JSON.stringify(lead),
+          pbadmin_tracking_verified:true,status:'received'}).select('id,status,response_body').single();
+        assert.ifError(receipt.error);
+        delayedOrigin = null;
+        await runtime.modules.conversions.recoverCommercialLeadInbox(client,lead,owner,receipt.data);
+        const recovered = await client.from('conversion_inbox').select('status,http_status').eq('id',receipt.data.id).single();
+        assert.ifError(recovered.error);
+        assert.deepEqual(recovered.data,{status:'received',http_status:null},'acquisition recovery cannot complete an interrupted CAPI delivery');
+        assert.equal(runtime.sent.length,beforeSend);
+        const saved = await client.from('conversions').select('pbadmin_contact_has_ad_origin').eq('id',id).single();
+        assert.ifError(saved.error);
+        assert.equal(saved.data.pbadmin_contact_has_ad_origin,true);
+        return;
+      }
       failCommercialRegistration = testRecovery;
       const status = await handleLead(client,lead,landing,leadConfig,[leadConfig],{});
       const message = await status.text();
@@ -225,6 +283,77 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     const oldRoot = await client.from('conversions').select('pbadmin_user_id').eq('id',journeyId).single();
     assert.ifError(oldRoot.error);
     assert.equal(oldRoot.data.pbadmin_user_id,null);
+
+    // A payment or a first message resolved only by the bot/time window may
+    // advance this row, but cannot claim who acquired the original Contact.
+    for (const [index, preliminary] of ['purchase', 'timestamp'].entries()) {
+      const contactId = '19000000-0000-4000-8000-00000000004' + index;
+      const contactPhone = '0000008' + index;
+      const contactCode = 'NEWCAMPAIGN-proof0' + index;
+      const botPhone = '0000077' + index;
+      const contact = await client.from('conversions').insert({
+        id: contactId, user_id: owner, landing_id: landingId, phone: contactPhone,
+        currency: 'ARS', estado: 'contact', promo_code: contactCode, contact_event_id: 'contact-' + index,
+        contact_event_time: now - 600, created_at: new Date((now-600)*1000).toISOString(),
+        assigned_gerencia_id: 1, telefono_asignado: botPhone, pixel_id: pixelId, meta_pixel_id: pixelId,
+        from_meta_ads: true, fbc: 'fb.1.' + ((now-600)*1000) + '.SyntheticPaid',
+        meta_origin_evidence: {version:1,classification:'meta_ads',method:'fbc',parameters:['fbc'],values:{},
+          observed_at:new Date((now-600)*1000).toISOString()},
+      });
+      assert.ifError(contact.error);
+      const incoming = {phone:contactPhone, agency_id:147, manager_id:555, ...ids, currency:'ARS'};
+      if (preliminary === 'purchase') {
+        const paid = await pay(handlePurchase, 'paid-before-first-message', 'cuenta', 200,
+          {...incoming, promo_code:contactCode}, true);
+        assert.equal(paid.id, contactId);
+      } else {
+        const unscoped = {...incoming, action:'FIRST_CUSTOMER_MESSAGE', bot_phone:botPhone,
+          dateTime:new Date((now-598)*1000).toISOString(), event_time:now-598, action_event_id:'no-code-before-exact'};
+        bindVerifiedPbadminContext(unscoped);
+        const ctx = {};
+        const response = await handleLead(client, unscoped, landing, config, [config], ctx);
+        assert.equal(response.status, 200, await response.text());
+        assert.equal(ctx.conversionId, contactId);
+      }
+      const readContact = async () => {
+        const {data,error} = await client.from('conversions').select('*').eq('id',contactId).single();
+        assert.ifError(error);
+        return data;
+      };
+      const before = await readContact();
+      assert.equal(before.pbadmin_user_id, null, preliminary + ' must not claim an unowned Contact');
+      assert.equal(before.pbadmin_administration_id, null);
+      assert.equal(before.pbadmin_contact_has_ad_origin, null);
+      const correct = {...incoming, pbadmin_user_id:98, action:'FIRST_CUSTOMER_MESSAGE',
+        promo_code:contactCode, event_time:now-250, action_event_id:'signed-exact-' + index};
+      bindVerifiedPbadminContext(correct);
+      const sent = runtime.sent.length;
+      const lead = await handleLead(client, correct, landing, config, [config], {});
+      assert.equal(lead.status, 200, await lead.text());
+      const enrolled = await readContact();
+      assert.equal(enrolled.pbadmin_user_id, 98, 'the exact signed first message can establish its own acquisition');
+      assert.equal(enrolled.pbadmin_administration_id, ids.pbadmin_administration_id);
+      assert.equal(enrolled.pbadmin_contact_has_ad_origin, true);
+      assert.equal(enrolled.estado, before.estado, 'a delayed first message must preserve a paid row');
+      assert.equal(enrolled.purchase_event_id, before.purchase_event_id);
+      assert.equal(enrolled.purchase_status_capi, before.purchase_status_capi);
+      if (preliminary === 'purchase') {
+        assert.equal(enrolled.purchase_pbadmin_user_id, ids.pbadmin_user_id);
+        assert.equal(enrolled.purchase_pbadmin_administration_id, ids.pbadmin_administration_id);
+        for (const key of ['pixel_id', 'pixel_attribution_conversion_id', 'purchase_player_username',
+          'purchase_payload_raw', 'purchase_event_time', 'purchase_type', 'purchase_journey_start_id']) {
+          assert.equal(enrolled[key], before[key], 'preserve the original payment ' + key);
+        }
+        const priorPurchase = await runtime.modules.conversions.buyerLineageResolver(
+          client, owner, contactPhone, 'ARS', {purchase_gerencia_id:1,purchase_player_username:'cuenta'}, now, correct,
+        )(enrolled);
+        assert.equal(priorPurchase, null, 'the Contact owner cannot inherit another customer’s purchase lineage');
+      }
+      if (preliminary === 'timestamp') {
+        assert.equal(enrolled.lead_event_id, before.lead_event_id);
+        assert.equal(runtime.sent.length, sent, 'do not send the previously recorded Lead again');
+      }
+    }
     const scoped = {...ids, phone:acquiredPhone};
     const verified = await pay(handlePurchase,'commercial-continued','new_login',250,{...scoped,agency_id:222}, true);
     assert.equal(verified.pbadmin_attribution_conversion_id,newRoot);
@@ -279,6 +408,10 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       assert.equal(Boolean(resolved),compatible,'intermediate history must verify the actual root owner in PostgreSQL');
     }
     await recordLead('19000000-0000-4000-8000-000000000035','SOCIAL-recovery01',40,true);
+    for (const [suffix, fail] of [['36',false], ['37',true]]) {
+      delayedOrigin = { fail, started:Promise.withResolvers(), release:Promise.withResolvers(), pixelRead:Promise.withResolvers() };
+      await recordLead('19000000-0000-4000-8000-0000000000'+suffix,'SOCIAL-delayed'+suffix,30);
+    }
     const wireEvents=runtime.sent.flatMap(request=>request.events);
     for(const type of ['Lead','Purchase']) assert.ok(wireEvents.some(event=>event.event_name===type),type+' reached the transport');
     assert.doesNotMatch(JSON.stringify(wireEvents),/pbadmin_(administration|user)_id/);
