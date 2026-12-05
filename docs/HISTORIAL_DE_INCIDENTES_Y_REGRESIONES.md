@@ -39,6 +39,8 @@ Se comprobaron las asignaciones de las 40 landings productivas. Las 40 tenían u
 
 También se reprodujo una compra que llegó tarde con hora anterior a la primera registrada. Con plazo CAPI configurado aparecía como un error de fecha y volvía a la cola. El envío inicial y el reintento ahora la identifican como anterior al plazo. Con plazo ilimitado se evalúan las demás condiciones y se conserva la hora original del pago. El caso se verifica con `node scripts/check-purchase-window-order.mjs`. Los envíos históricos conservan su estado.
 
+**Contexto comercial, implementación local del 05/12/2026.** API2 identifica en los mensajes nuevos la administración y el cliente de PBAdmin que tenía asignado el bot. Builder puede así reconocer a un contacto adquirido por publicidad si cambia de bot o de gerencia. El código de promoción, por sí solo, no prueba que hubo un anuncio. La continuidad de una campaña requiere evidencia del origen y un destino CAPI compatible. Las 63 omisiones auditadas son anteriores a estos datos y permanecen con el resultado documentado.
+
 ## Atrio — silencio tras una captura del casino y respuesta adicional al reclamar un bono
 
 **04/12/2026.** El 02/12 a las 00:41, dos imágenes en la misma conversación recibieron el acuse de lectura. API2 identificó ambas como capturas del casino (`casino_game_detected`). Su respuesta histórica pedía datos para retirar y el filtro de Atrio la omitió. El siguiente adjunto de esa conversación sí se procesó como comprobante. La corrección local muestra una indicación para enviar el comprobante correcto cuando el bot vinculado es Full Carga y permite el aviso de comprobante inválido. En el Inbox se consulta la referencia extraída del adjunto para acompañar sus estados.
