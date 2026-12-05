@@ -379,7 +379,7 @@ export default function GerenciasPerformancePanel({
     const managerAvailability = new Map<string, {samples: number; active: number}>();
     if (managerDirectory) for (const item of availabilityRows) {
       if (selectedGlobalLabelSet && !selectedGlobalLabelSet.has(item.label)) continue;
-      const key = managerDirectory.agencyOwner(String(item.gerenciaExternalId ?? ""));
+      const key = managerDirectory.availabilityOwner(item.gerenciaId);
       const total = managerAvailability.get(key) ?? {samples: 0, active: 0};
       total.samples += item.sampleCount;
       total.active += item.activeSampleCount;

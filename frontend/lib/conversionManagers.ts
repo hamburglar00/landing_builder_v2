@@ -18,30 +18,38 @@ function agency(row: ConversionRow, stage: Stage) {
 export function conversionManagerDirectory(rows: readonly ConversionRow[]) {
   const names = new Map<string, {label: string; observed: number}>();
   const agencies = new Map<string, Set<string>>();
-  const inventory = new Map<string, Set<string>>();
+  const managersByAgencyOption = new Map<string, Set<string>>();
+  const managersByAgencyRecord = new Map<number, Set<string>>();
+
+  function addManager<T>(map: Map<T, Set<string>>, id: T, key: string) {
+    const owners = map.get(id) ?? new Set<string>();
+    owners.add(key);
+    map.set(id, owners);
+  }
+
   function remember(row: ConversionRow, stage: "lead" | "purchase") {
     const purchase = stage === "purchase";
     const user = purchase ? row.purchase_pbadmin_user_id : row.pbadmin_user_id;
     const admin = purchase ? row.purchase_pbadmin_administration_id : row.pbadmin_administration_id;
     const key = managerKey(row.user_id, admin, user);
     if (!key) return;
-    const name = purchase ? row.purchase_pbadmin_user_name : row.pbadmin_user_name;
+    const name = (purchase ? row.purchase_pbadmin_user_name : row.pbadmin_user_name)?.trim();
     const observed = Number(purchase ? row.purchase_event_time : row.lead_event_time) || 0;
     const known = names.get(key);
     if (!known || (name && observed >= known.observed)) {
-      names.set(key, {label: name?.trim() ? `${name.trim()} (ID ${user})` : `Gerente ${user}`, observed: name ? observed : -1});
+      names.set(key, {label: name ? `${name} (ID ${user})` : `Gerente ${user}`, observed: name ? observed : -1});
     }
+    const agencyRecord = purchase ? row.purchase_gerencia_id : row.lead_gerencia_id;
+    if (agencyRecord != null) addManager(managersByAgencyRecord, agencyRecord, key);
     const id = agency(row, stage);
     if (!id) return;
-    const scoped = JSON.stringify([row.user_id, row.currency, id]);
-    const knownOwners = agencies.get(scoped) ?? new Set<string>();
-    knownOwners.add(key);
-    agencies.set(scoped, knownOwners);
-    const visibleOwners = inventory.get(id) ?? new Set<string>();
-    visibleOwners.add(key);
-    inventory.set(id, visibleOwners);
+    addManager(agencies, JSON.stringify([row.user_id, row.currency, id]), key);
+    addManager(managersByAgencyOption, id, key);
+    const label = (purchase ? row.purchase_gerencia_label : row.lead_gerencia_label)?.trim();
+    if (label) addManager(managersByAgencyOption, label, key);
   }
   for (const row of rows) {
+    if (String(row.test_event_code ?? "").trim()) continue;
     if (row.lead_event_id || row.conversation_started_event_id) remember(row, "lead");
     if (row.purchase_event_id || row.purchase_confirmed_event_id) remember(row, "purchase");
   }
@@ -65,8 +73,13 @@ export function conversionManagerDirectory(rows: readonly ConversionRow[]) {
     key, label, matchesStart,
     options: [...[...names.keys()].map(value => ({value, label: label(value)}))
       .sort((a, b) => a.label.localeCompare(b.label, "es")), {value: UNKNOWN_MANAGER, label: UNKNOWN_MANAGER_LABEL}],
-    agencyOwner(id: string) {
-      const owners = inventory.get(id.match(/\(ID\s+(\d+)\)/i)?.[1] ?? id);
+    matchesAgency(value: string, id: string) {
+      if (value === ALL_MANAGERS) return true;
+      const owners = managersByAgencyOption.get(id);
+      return value === UNKNOWN_MANAGER ? !owners?.size : owners?.has(value) === true;
+    },
+    availabilityOwner(recordId: number | null) {
+      const owners = recordId === null ? undefined : managersByAgencyRecord.get(recordId);
       return owners?.size === 1 ? [...owners][0] : UNKNOWN_MANAGER;
     },
     scope(row: ConversionRow, value: string, gerenciaByPhone: Record<string, string[]>) {

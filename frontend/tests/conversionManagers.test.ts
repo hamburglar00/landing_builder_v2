@@ -26,9 +26,9 @@ test("manager reporting follows the recorded sender and preserves a commercial j
   const directory = conversionManagerDirectory([first, repeat, next, otherSender, standaloneContact]);
   const pepito = directory.key(first, "lead");
   assert.equal(directory.label(pepito), "Pepito (ID 76)");
-  assert.equal(directory.agencyOwner("101"), pepito);
-  assert.equal(directory.agencyOwner("102"), pepito);
-  assert.notEqual(directory.agencyOwner("103"), pepito);
+  assert.ok(directory.matchesAgency(pepito, "101"));
+  assert.ok(directory.matchesAgency(pepito, "102"));
+  assert.ok(!directory.matchesAgency(pepito, "103"));
   assert.ok(directory.scope(standaloneContact, pepito, {})?.contact_event_id);
   assert.equal(directory.scope(otherSender, pepito, {}), null);
   assert.equal(directory.key({...repeat, purchase_pbadmin_user_id:null}, "purchase"), UNKNOWN_MANAGER);
@@ -37,4 +37,29 @@ test("manager reporting follows the recorded sender and preserves a commercial j
   const stats = computeStatisticsPurchasePlayers([first, repeat, next]);
   assert.equal(stats.firstPlayers,2);
   assert.equal(stats.repeatEventsFromFirst,1);
+});
+
+test("repeated agency numbers stay scoped to their managers and test events stay out of the directory", async () => {
+  const {conversionManagerDirectory, UNKNOWN_MANAGER} = await import("../lib/conversionManagers");
+  const alpha = {user_id:"alpha", currency:"ARS", pbadmin_administration_id:1, pbadmin_user_id:76,
+    pbadmin_user_name:"Pepito", lead_event_id:"lead", lead_agency_id:"101", lead_gerencia_id:1001,
+    lead_gerencia_label:"Norte (ID 101)"} as ConversionRow;
+  const beta = {...alpha,user_id:"beta",pbadmin_user_name:"María",lead_gerencia_id:1002,
+    lead_gerencia_label:"Sur (ID 101)"};
+  const testOnly = {...alpha,pbadmin_user_id:80,pbadmin_user_name:"Prueba",lead_agency_id:"333",
+    lead_gerencia_id:9000,test_event_code:" TEST "};
+  const blankName = {...alpha,pbadmin_user_name:"  ",lead_event_time:1000};
+  const directory = conversionManagerDirectory([alpha, beta, testOnly, blankName]);
+  const alphaManager = directory.key(alpha,"lead");
+  const betaManager = directory.key(beta,"lead");
+  assert.notEqual(alphaManager,betaManager);
+  assert.ok(directory.matchesAgency(alphaManager,"101") && directory.matchesAgency(betaManager,"101"));
+  assert.ok(directory.matchesAgency(alphaManager,"Norte (ID 101)"));
+  assert.ok(!directory.matchesAgency(alphaManager,"Sur (ID 101)"));
+  assert.ok(directory.matchesAgency(betaManager,"Sur (ID 101)"));
+  assert.equal(directory.availabilityOwner(1001),alphaManager);
+  assert.equal(directory.availabilityOwner(1002),betaManager);
+  assert.equal(directory.availabilityOwner(9000),UNKNOWN_MANAGER);
+  assert.equal(directory.label(alphaManager),"Pepito (ID 76)");
+  assert.equal(directory.options.length,3);
 });

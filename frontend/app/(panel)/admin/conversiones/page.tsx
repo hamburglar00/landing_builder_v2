@@ -451,7 +451,8 @@ export default function AdminConversionesPage() {
   );
   const [managerFilter, setManagerFilter] = useState(ALL_MANAGERS);
   const [draftManagerFilter, setDraftManagerFilter] = useState(ALL_MANAGERS);
-  const managerDirectory = useMemo(() => conversionManagerDirectory(scopedConversions), [scopedConversions]);
+  const liveConversions = useMemo(() => scopedConversions.filter(row => !String(row.test_event_code ?? "").trim()), [scopedConversions]);
+  const managerDirectory = useMemo(() => conversionManagerDirectory(liveConversions), [liveConversions]);
   const managerConversions = useMemo(() => managerFilter === ALL_MANAGERS ? scopedConversions :
     scopedConversions.flatMap(row => {
       const scoped = managerDirectory.scope(row, managerFilter, gerenciaByPhone);
@@ -525,7 +526,7 @@ export default function AdminConversionesPage() {
   }, [statsAllConversions, scopedJourneyStarts]);
   const statsGerenciaOptions = useMemo(() => {
     const set = new Set<string>();
-    for (const r of scopedConversions) {
+    for (const r of liveConversions) {
       const labels = getConversionGerenciaLabels(r, gerenciaByPhone);
       for (const label of labels) set.add(label);
     }
@@ -534,7 +535,7 @@ export default function AdminConversionesPage() {
       for (const label of labels) set.add(label);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
-  }, [scopedConversions, scopedJourneyStarts, gerenciaByPhone]);
+  }, [liveConversions, scopedJourneyStarts, gerenciaByPhone]);
   const statsSourcePlatformOptions = useMemo(() => {
     if (tab === "estadisticas" && statisticsChannel === "atrio") return ["landing"];
     const set = new Set<string>();
@@ -1365,7 +1366,7 @@ export default function AdminConversionesPage() {
             onChange: (value) => {
               setDraftManagerFilter(value);
               setDraftGerenciaFilter(draftGerenciaFilter.filter(id =>
-                value === ALL_MANAGERS || managerDirectory.agencyOwner(id) === value));
+                managerDirectory.matchesAgency(value, id)));
             },
           }}
           landingOriginOnly={tab === "estadisticas" && statisticsChannel === "atrio"}
@@ -1387,7 +1388,7 @@ export default function AdminConversionesPage() {
           options={{
             landings: statsLandingOptions,
             pixels: draftStatsPixelOptions,
-            gerencias: statsGerenciaOptions.map((value) => ({ value, label: value })).filter(option => draftManagerFilter === ALL_MANAGERS || managerDirectory.agencyOwner(option.value) === draftManagerFilter),
+            gerencias: statsGerenciaOptions.map((value) => ({ value, label: value })).filter(option => managerDirectory.matchesAgency(draftManagerFilter, option.value)),
             phones: statsTelefonoOptions,
             sourcePlatforms: statsSourcePlatformOptions,
             sexes: statsSexoOptions,
