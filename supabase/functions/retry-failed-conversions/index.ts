@@ -32,6 +32,7 @@ import { workspaceCapiEnabled, WORKSPACE_CAPI_DISABLED_STATUS } from "../convers
 import { resolvePurchaseEventSourceUrl, sourceUrlFromPayload } from "../conversions/purchase_source_url.ts";
 import { landingCtaCapiEnabled, capiEventStorage, frozenLandingCtaEvent } from "../conversions/landing_cta_event.ts";
 import { hasActivePurchaseIngestEvent } from "../conversions/purchase_ingest.ts";
+import { pbadminReplayTenantHeader } from "../conversions/commercial_context.ts";
 import { logRetryQueueSelectionFailure } from "./queue_diagnostics.ts";
 import { metaOriginPatch } from "../conversions/meta_origin.ts";
 
@@ -171,7 +172,7 @@ Deno.serve(async (req) => {
     const { data: rows, error } = await db
       .from("conversions")
       .select(
-        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
+        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
       )
       .eq("estado", "purchase")
       .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES)
@@ -1047,7 +1048,7 @@ Deno.serve(async (req) => {
     for (let pass = 0; pass < 20; pass++) {
       const { data: deferredRows } = await db
         .from("conversion_inbox")
-        .select("id, user_id, landing_name, payload_raw, created_at")
+        .select("id, user_id, landing_name, payload_raw, created_at, pbadmin_tracking_verified")
         .eq("status", "deferred")
         .eq("action", "LEAD")
         .lte("created_at", cutoffIso)
@@ -1107,7 +1108,8 @@ Deno.serve(async (req) => {
         try {
           const replayRes = await fetch(replayUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceRoleKey}` },
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceRoleKey}`,
+              ...(row.pbadmin_tracking_verified === true ? { [pbadminReplayTenantHeader]: row.user_id } : {}) },
             body: JSON.stringify(payload),
           });
 
@@ -1176,13 +1178,14 @@ Deno.serve(async (req) => {
         }
 
         let payload: Record<string, unknown> = {};
+        let pbadminTrackingVerified = false;
         if (row.purchase_ingest_job_id) {
           // Only the server-written FK authorizes this full-payload lookup.
           // Do not repair historical raw text or fall back to truncated JSON.
           try {
             const { data: receipt, error: receiptError } = await db
               .from("purchase_ingest_jobs")
-              .select("payload")
+              .select("payload, request_context")
               .eq("id", row.purchase_ingest_job_id)
               .eq("user_id", row.user_id)
               .maybeSingle();
@@ -1190,6 +1193,7 @@ Deno.serve(async (req) => {
               throw new Error("purchase_deferred_receipt_unavailable");
             }
             payload = receipt.payload as Record<string, unknown>;
+            pbadminTrackingVerified = receipt.request_context?.pbadmin_tracking_verified === true;
           } catch {
             unavailablePurchaseReceipts.add(String(row.id));
             deferredPurchasesFailed++;
@@ -1218,7 +1222,8 @@ Deno.serve(async (req) => {
         try {
           const replayRes = await fetch(replayUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceRoleKey}` },
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${serviceRoleKey}`,
+              ...(pbadminTrackingVerified ? { [pbadminReplayTenantHeader]: row.user_id } : {}) },
             body: JSON.stringify(payload),
           });
 
@@ -2228,6 +2233,7 @@ type DeferredInboxRow = {
   payload_raw: string;
   created_at: string;
   purchase_ingest_job_id?: string | null;
+  pbadmin_tracking_verified?: boolean;
 };
 
 type DuplicateLeadLogRow = {

@@ -75,6 +75,9 @@ export interface ConversionRow {
   purchase_payload_raw: string;
   purchase_gerencia_id?: number | null;
   purchase_journey_start_id?: string | null;
+  pbadmin_administration_id?: number | null;
+  pbadmin_user_id?: number | null;
+  pbadmin_attribution_conversion_id?: string | null;
   purchase_player_username?: string;
   purchase_coelsa_id?: string;
   purchase_transaction_id?: string;
@@ -283,7 +286,8 @@ function purchaseHistoryBefore(db: SupabaseClient, userId: string, phone: string
 type PurchaseJourneyRoot = Pick<ConversionRow,
   "id" | "user_id" | "estado" | "currency" | "promo_code" | "phone" | "purchase_player_username" |
   "purchase_event_id" | "purchase_journey_start_id" | "purchase_gerencia_id" | "lead_gerencia_id" |
-  "assigned_gerencia_id" | "contact_event_id" | "contact_payload_raw" | "purchase_event_time"
+  "assigned_gerencia_id" | "contact_event_id" | "contact_payload_raw" | "purchase_event_time" |
+  "pbadmin_administration_id" | "pbadmin_user_id" | "pbadmin_attribution_conversion_id"
 > & { created_at?: string };
 
 export async function loadCompatiblePurchaseJourneyRoot(
@@ -294,7 +298,7 @@ export async function loadCompatiblePurchaseJourneyRoot(
   let root = candidateRoot?.id === rootId ? candidateRoot : null;
   if (!root) {
     const { data, error } = await db.from("conversions")
-      .select("id,user_id,estado,currency,promo_code,phone,purchase_player_username,purchase_event_id,purchase_journey_start_id,purchase_gerencia_id,lead_gerencia_id,assigned_gerencia_id,contact_event_id,contact_payload_raw,purchase_event_time,created_at")
+      .select("id,user_id,estado,currency,promo_code,phone,purchase_player_username,purchase_event_id,purchase_journey_start_id,purchase_gerencia_id,lead_gerencia_id,assigned_gerencia_id,contact_event_id,contact_payload_raw,purchase_event_time,created_at,pbadmin_administration_id,pbadmin_user_id,pbadmin_attribution_conversion_id")
       .eq("user_id", userId).eq("currency", currency).eq("id", rootId).eq("estado", "purchase").maybeSingle();
     if (error) throw error;
     root = data;

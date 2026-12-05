@@ -22,6 +22,7 @@ export type PurchaseIngestContext = {
   userId: string;
   idempotencyKey: string;
   leaseToken: string;
+  pbadminTrackingVerified?: true;
 };
 
 export type PurchaseIngestProcessor = (
@@ -73,6 +74,7 @@ export async function enqueuePurchaseIngestJob(
       requestId: string;
       receivedAt: string;
       idempotencyKeys: string[];
+      pbadminTrackingVerified?: true;
     };
   },
 ): Promise<PurchaseIngestReceipt> {
@@ -93,6 +95,7 @@ export async function enqueuePurchaseIngestJob(
     request_id: context.requestId,
     received_at: context.receivedAt,
     idempotency_keys: [...new Set(context.idempotencyKeys)],
+    ...(context.pbadminTrackingVerified === true ? { pbadmin_tracking_verified: true } : {}),
   };
   checkedJson(input.payload, MAX_PAYLOAD_BYTES);
   checkedJson(requestContext, MAX_CONTEXT_BYTES);
@@ -161,6 +164,7 @@ function requestForJob(job: JsonObject): {
       userId: job.user_id,
       idempotencyKey: job.idempotency_key,
       leaseToken: job.lease_token,
+      ...(requestContext.pbadmin_tracking_verified === true ? { pbadminTrackingVerified: true as const } : {}),
     },
   };
 }

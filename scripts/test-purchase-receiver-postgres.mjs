@@ -25,8 +25,13 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
   // The general handler fixture infers optional columns from TypeScript.
   // Let the actual migrations define these fields and the journey foreign key.
   ddl.push(`alter table public.conversions drop column purchase_starts_legacy_journey, drop column purchase_journey_start_id,
-    drop column conversation_started_event_id, drop column meta_origin_evidence;
-    alter table public.gerencias add column nombre text;`);
+    drop column conversation_started_event_id, drop column meta_origin_evidence,
+    drop column pbadmin_administration_id, drop column pbadmin_user_id, drop column pbadmin_contact_has_ad_origin,
+    drop column pbadmin_attribution_conversion_id;
+    alter table public.gerencias add column nombre text;
+    -- Production uses integer (20260731120000); the generic fixture infers numeric.
+    alter table public.conversions alter column purchase_gerencia_id type integer using purchase_gerencia_id::integer;
+    alter table public.conversion_inbox drop column if exists pbadmin_tracking_verified;`);
   for (const file of [
     '20260610203000_conversions_main_promo_unique.sql',
     '20261114185220_internal_journey_and_meta_origin_evidence.sql',
@@ -35,6 +40,7 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     '20261205010809_scope_purchase_to_player_agency.sql',
     '20261205012707_serialize_phone_purchase_fallback.sql',
     '20261205043657_classify_purchases_by_promotion_journey.sql',
+    '20261205052732_pbadmin_commercial_contact_origin.sql',
   ]) ddl.push(read('supabase/migrations/' + file));
   await db.sql(ddl.join('\n'));
   const now = Math.floor(Date.now() / 1000);
@@ -50,16 +56,21 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
   let runtime;
   try {
     const entry = 'supabase/functions/conversions/index.ts';
-    const extraExports = '\nexport {handlePurchase,handleSimplePurchase,completePurchaseEventClaim};';
+    const extraExports = '\nexport {handleLead,handlePurchase,handleSimplePurchase,completePurchaseEventClaim,bindVerifiedPbadminContext,buyerLineageResolver,recoverCommercialLeadInbox};';
     runtime = await handlerRuntime(api, { sourceOverrides: new Map([[join(root, entry), read(entry) + extraExports]]) });
-    const { handlePurchase, handleSimplePurchase, completePurchaseEventClaim } = runtime.modules.conversions;
+    const { handleLead, handlePurchase, handleSimplePurchase, completePurchaseEventClaim, bindVerifiedPbadminContext } = runtime.modules.conversions;
     const dbErrors = [];
+    let failCommercialRegistration = false;
     const client = createClient(api.url, api.jwt, {
       auth: { persistSession: false }, global: { async fetch(input, init) {
         const url = new URL(input);
         assert.equal(url.origin, api.url);
         assert.ok(url.pathname.startsWith('/rest/v1/'));
         url.pathname = url.pathname.slice('/rest/v1'.length);
+        if (failCommercialRegistration && url.pathname === '/rpc/record_pbadmin_contact_journey') {
+          failCommercialRegistration = false;
+          return Response.json({message:'synthetic transient failure'},{status:503});
+        }
         const response = await fetch(url, init);
         if (!response.ok) {
           const error = await response.clone().json();
@@ -77,10 +88,11 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       send_purchase_capi: true, send_first_purchase_capi: true, send_repeat_purchase_capi: true,
       include_purchase_type_capi: true, repeat_purchase_capi_window_days: 30, meta_ads_only_capi: true,
       send_geo_capi: false, geo_use_ipapi: false };
-    async function pay(handler, operation, login, secondsAgo, info) {
+    async function pay(handler, operation, login, secondsAgo, info, verified = false) {
       const ctx = {};
       const input = { action: 'PURCHASE', phone, player_username: login, amount: 1000, currency: 'ARS',
         action_event_id: operation, transaction_id: operation, event_time: now-secondsAgo, ...info };
+      if (verified) bindVerifiedPbadminContext(input);
       const response = await handler(client, input, landing, config, [config], ctx);
       assert.equal(response.status, 200, operation + ': ' + await response.text() + ' ' + JSON.stringify(dbErrors));
       await completePurchaseEventClaim(client, ctx, 'processed');
@@ -122,6 +134,157 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     assert.ifError(claimError); assert.equal(count, 3);
     assert.equal(runtime.blocked.length, 0);
     assert.deepEqual(dbErrors, []);
+
+    // Exercise the real handlers, SQL identity checks and PostgREST together.
+    // The HTTP signature and durable-replay protocol have their own transport tests.
+    const acquiredPhone = '00000999';
+    const ids = {pbadmin_administration_id: 25, pbadmin_user_id: 76};
+    const newRoot = '19000000-0000-4000-8000-000000000011';
+    const secondRoot = '19000000-0000-4000-8000-000000000012';
+    await db.sql(`insert into public.gerencias(id,user_id,gerencia_id,workspace_currency) values
+      (2,'${owner}',222,'ARS'),(3,'${owner}',333,'ARS'),(4,'${owner}',444,'ARS'),(5,'${owner}',555,'ARS');`);
+    async function recordLead(id, code, secondsAgo, testRecovery = false) {
+      await db.sql(`insert into public.conversions(id,user_id,landing_id,phone,currency,estado,promo_code,contact_event_id,
+        contact_event_time,assigned_gerencia_id,meta_pixel_id,pixel_id,fbc,from_meta_ads,meta_origin_evidence,test_event_code)
+        values ('${id}','${owner}','${landingId}','${acquiredPhone}','ARS','contact','${code}','contact-${id}',
+          ${now-secondsAgo-30},1,'${pixelId}','${pixelId}','fb.1.${(now-secondsAgo-30)*1000}.SyntheticPaid',true,
+          '{"version":1,"classification":"meta_ads","method":"fbc","parameters":["fbc"],"values":{},"observed_at":"${new Date((now-secondsAgo-30)*1000).toISOString()}"}','')`);
+      const lead = { action:'FIRST_CUSTOMER_MESSAGE', phone:acquiredPhone, agency_id:147, manager_id:555,
+        ...ids, event_time:now-secondsAgo, action_event_id:'lead-'+id, promo_code:code };
+      bindVerifiedPbadminContext(lead);
+      const leadConfig = {...config, send_lead_capi:true};
+      const beforeSend = runtime.sent.length;
+      failCommercialRegistration = testRecovery;
+      const status = await handleLead(client,lead,landing,leadConfig,[leadConfig],{});
+      const message = await status.text();
+      if (testRecovery) {
+        assert.equal(status.status,503,message);
+        assert.equal(runtime.sent.length,beforeSend+1,'the original Lead still reached Meta');
+        assert.equal(failCommercialRegistration,false);
+        const stored=await client.from('conversion_inbox').insert({user_id:owner,action:'LEAD',
+          action_event_id:lead.action_event_id,phone:lead.phone,promo_code:code,payload_raw:JSON.stringify(lead),
+          pbadmin_tracking_verified:true,status:'error',http_status:503,response_body:message,conversion_id:id}).select('id,status,response_body').single();
+        assert.ifError(stored.error);
+        const recover=runtime.modules.conversions.recoverCommercialLeadInbox;
+        assert.equal(await recover(client,{...lead},owner,stored.data),null,'unsigned retries cannot recover a commercial origin');
+        const changed={...lead,pbadmin_user_id:77};
+        bindVerifiedPbadminContext(changed);
+        assert.equal(await recover(client,changed,owner,stored.data),null,'another customer cannot recover this lead');
+        const fixed=await recover(client,lead,owner,stored.data);
+        assert.equal(fixed?.status,200);
+        assert.equal(runtime.sent.length,beforeSend+1,'recovery must never resend the Lead');
+        const receipt=await client.from('conversion_inbox').select('status,http_status,conversion_id').eq('id',stored.data.id).single();
+        assert.ifError(receipt.error);
+        assert.deepEqual(receipt.data,{status:'processed',http_status:200,conversion_id:id});
+      } else {
+        assert.equal(status.status,200,message);
+      }
+      const {data, error} = await client.from('conversions').select('pbadmin_administration_id,pbadmin_user_id,pbadmin_contact_has_ad_origin')
+        .eq('id',id).single();
+      assert.ifError(error);
+      assert.deepEqual(data,{...ids,pbadmin_contact_has_ad_origin:true});
+    }
+    await recordLead(newRoot,'SOCIAL-acquired01',600);
+    const replay = {action:'FIRST_CUSTOMER_MESSAGE',phone:acquiredPhone,agency_id:147,manager_id:555,...ids,
+      event_time:now-600,action_event_id:'lead-'+newRoot,promo_code:'SOCIAL-acquired01'};
+    bindVerifiedPbadminContext(replay);
+    const sentBeforeReplay=runtime.sent.length;
+    const replayResult=await handleLead(client,replay,landing,config,[config],{});
+    assert.equal(replayResult.status,200,await replayResult.text());
+    assert.equal(runtime.sent.length,sentBeforeReplay);
+    // The same tenant, agency, phone and promo do not entitle a *different*
+    // PBAdmin customer to read or mutate this customer's authenticated Lead.
+    const beforeConflict = await client.from('conversions').select('*').eq('id',newRoot).single();
+    assert.ifError(beforeConflict.error);
+    const foreignFirst = {action:'FIRST_CUSTOMER_MESSAGE',...ids,pbadmin_user_id:78, phone:acquiredPhone,
+      agency_id:147, manager_id:666, event_time:now-550, action_event_id:'foreign-lead', promo_code:'SOCIAL-acquired01'};
+    bindVerifiedPbadminContext(foreignFirst);
+    const foreignLeadCtx={};
+    const foreignLead = await handleLead(client,foreignFirst,landing,config,[config],foreignLeadCtx);
+    assert.equal(foreignLead.status,200,await foreignLead.text());
+    assert.notEqual(foreignLeadCtx.conversionId,newRoot);
+    const otherCustomerLead = await client.from('conversions').select('*').eq('id',foreignLeadCtx.conversionId).single();
+    assert.ifError(otherCustomerLead.error);
+    assert.equal(otherCustomerLead.data.pbadmin_user_id,78);
+    assert.ok(!otherCustomerLead.data.fbc && !otherCustomerLead.data.promo_code);
+    const afterConflict = await client.from('conversions').select('*').eq('id',newRoot).single();
+    assert.ifError(afterConflict.error); assert.deepEqual(afterConflict.data,beforeConflict.data);
+    const unpromoted = {...foreignFirst,pbadmin_user_id:79,action_event_id:'first-no-promo-owner-79',promo_code:''};
+    bindVerifiedPbadminContext(unpromoted);
+    const unpromotedCtx={};
+    const unpromotedResponse=await handleLead(client,unpromoted,landing,config,[config],unpromotedCtx);
+    assert.equal(unpromotedResponse.status,200,await unpromotedResponse.text());
+    const noPromo=await client.from('conversions').select('pbadmin_user_id,fbc').eq('id',unpromotedCtx.conversionId).single();
+    assert.ifError(noPromo.error); assert.equal(noPromo.data.pbadmin_user_id,79);
+    assert.ok(!noPromo.data.fbc,'the 24h phone-only fallback must also respect the commercial owner');
+    // A signed payment can still use its own old campaign. Only a signed
+    // first message can enroll the campaign as a PBAdmin acquisition.
+    const oldPurchase = await pay(handlePurchase,'commercial-old-unowned','ana',280,{...ids,agency_id:147,promo_code:promo},true);
+    assert.equal(oldPurchase.pbadmin_contact_has_ad_origin,false);
+    assert.equal(oldPurchase.pbadmin_attribution_conversion_id,null);
+    const oldRoot = await client.from('conversions').select('pbadmin_user_id').eq('id',journeyId).single();
+    assert.ifError(oldRoot.error);
+    assert.equal(oldRoot.data.pbadmin_user_id,null);
+    const scoped = {...ids, phone:acquiredPhone};
+    const verified = await pay(handlePurchase,'commercial-continued','new_login',250,{...scoped,agency_id:222}, true);
+    assert.equal(verified.pbadmin_attribution_conversion_id,newRoot);
+    assert.equal(verified.pbadmin_contact_has_ad_origin,true);
+    assert.equal(verified.purchase_gerencia_id,2);
+    assert.equal(verified.purchase_player_username,'new_login');
+    assert.equal(verified.purchase_type,'first');
+    assert.ok(!verified.promo_code && !verified.purchase_journey_start_id);
+    assert.equal(verified.pixel_id,pixelId);
+    assert.equal(verified.purchase_status_capi,'enviado');
+    const repeat = await pay(handleSimplePurchase,'commercial-repeat','new_login',225,{...scoped,agency_id:222}, true);
+    assert.equal(repeat.purchase_type,'repeat');
+    assert.equal(repeat.pbadmin_attribution_conversion_id,newRoot);
+    assert.equal(repeat.purchase_status_capi,'enviado');
+    const explicit = await pay(handlePurchase,'commercial-old-promo','new_login',210,
+      {...scoped,agency_id:444,promo_code:'SOCIAL-acquired01'}, true);
+    assert.equal(explicit.pbadmin_attribution_conversion_id,newRoot);
+    assert.ok(!explicit.promo_code && !explicit.purchase_journey_start_id);
+    const unsigned = await pay(handlePurchase,'commercial-unsigned','new_login',200,{...scoped,agency_id:222});
+    assert.equal(unsigned.pbadmin_contact_has_ad_origin,null);
+    assert.equal(unsigned.pbadmin_attribution_conversion_id,null);
+    assert.ok(!unsigned.fbc);
+    const foreign = await pay(handlePurchase,'commercial-foreign','new_login',190,
+      {...scoped,pbadmin_user_id:77,agency_id:222}, true);
+    assert.equal(foreign.pbadmin_contact_has_ad_origin,false);
+    assert.equal(foreign.pbadmin_attribution_conversion_id,null);
+    assert.ok(!foreign.fbc);
+    const unknownPromo = await pay(handlePurchase,'commercial-unknown-promo','new_login',185,
+      {...scoped,agency_id:333,promo_code:'OTHER-unmatched'}, true);
+    assert.equal(unknownPromo.pbadmin_contact_has_ad_origin,true);
+    assert.equal(unknownPromo.pbadmin_attribution_conversion_id,null);
+    assert.ok(!unknownPromo.fbc);
+    await recordLead(secondRoot,'SOCIAL-newpromo01',150);
+    const ambiguous = await pay(handlePurchase,'commercial-now-ambiguous','new_login',120,
+      {...scoped,agency_id:222}, true);
+    assert.equal(ambiguous.pbadmin_contact_has_ad_origin,true);
+    assert.equal(ambiguous.pbadmin_attribution_conversion_id,null);
+    assert.ok(!ambiguous.fbc);
+    const ownJourney = await pay(handlePurchase,'commercial-explicit-new','first_login',70,
+      {...scoped,agency_id:147,promo_code:'SOCIAL-newpromo01'}, true);
+    assert.equal(ownJourney.id,secondRoot);
+    assert.equal(ownJourney.purchase_type,'first');
+    assert.equal(ownJourney.purchase_journey_start_id,secondRoot);
+    assert.equal(ownJourney.pbadmin_contact_has_ad_origin,true);
+    assert.equal(ownJourney.purchase_status_capi,'enviado');
+    const {buyerLineageResolver} = runtime.modules.conversions;
+    const candidate = {...ownJourney, id:'19000000-0000-4000-8000-000000000030', pbadmin_user_id:null, pbadmin_administration_id:null};
+    for(const [payload,compatible] of [[foreignFirst,false],[replay,true]]) {
+      const lookup = buyerLineageResolver(client,owner,acquiredPhone,'ARS',
+        {purchase_gerencia_id:1,purchase_player_username:'first_login'},now,payload);
+      const resolved = await lookup(candidate);
+      assert.equal(Boolean(resolved),compatible,'intermediate history must verify the actual root owner in PostgreSQL');
+    }
+    await recordLead('19000000-0000-4000-8000-000000000035','SOCIAL-recovery01',40,true);
+    const wireEvents=runtime.sent.flatMap(request=>request.events);
+    for(const type of ['Lead','Purchase']) assert.ok(wireEvents.some(event=>event.event_name===type),type+' reached the transport');
+    assert.doesNotMatch(JSON.stringify(wireEvents),/pbadmin_(administration|user)_id/);
+    assert.equal(runtime.blocked.length,0);
+    assert.deepEqual(dbErrors,[]);
+    console.log('PASS signed commercial origin: direct Leads, reassigned agencies, classic fallback, buyer isolation, campaigns and duplicate-free purchase delivery');
     console.log('PASS purchase handlers through PostgREST: verified first, late repeat, missing agency with conflicting casino username, three completed claims');
   } finally {
     if (runtime) await runtime.close();
