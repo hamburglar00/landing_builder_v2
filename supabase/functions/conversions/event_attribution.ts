@@ -2,6 +2,8 @@ export type PromoGerenciaCoherence =
   | "coherent"
   | "unverifiable"
   | "not_found"
+  | "workspace_conflict"
+  | "assignment_after_purchase"
   | "player_account_conflict"
   | "player_phone_conflict"
   | "gerencia_conflict";
@@ -186,28 +188,31 @@ export function choosePurchaseJourney(input: {
   receiverLeadIsEligible?: boolean;
   receiverLeadHasTrustedPromo?: boolean;
   receiverContactId?: string | null;
+  receiverContactHasTrustedPromo?: boolean;
   hasPreviousPurchase: boolean;
-  accountIdentified?: boolean;
+  newAssignmentJourney?: boolean;
 }): PurchaseJourneyDecision {
   const historicalType = input.hasPreviousPurchase ? "repeat" : "first";
   if (input.promoRowId && canUsePromoForJourney(input.promoCoherence)) {
     if (input.promoRowAlreadyPurchased) {
-      const purchaseType = input.accountIdentified ? historicalType : "repeat";
+      const purchaseType = "repeat";
       return {
         targetId: null,
         purchaseType,
-        matchMethod: purchaseType === "first" ? "created_first" : "created_repeat",
+        matchMethod: "created_repeat",
       };
     }
     return {
       targetId: input.promoRowId,
-      purchaseType: input.accountIdentified ? historicalType : "first",
+      purchaseType: "first",
       matchMethod: "promo_code",
     };
   }
 
+  if (input.newAssignmentJourney) return { targetId: null, purchaseType: "first", matchMethod: "created_first" };
+
   if (input.receiverLeadId && input.receiverLeadIsEligible) {
-    const purchaseType = !input.accountIdentified && input.receiverLeadHasTrustedPromo
+    const purchaseType = input.receiverLeadHasTrustedPromo
       ? "first"
       : historicalType;
     return {
@@ -220,7 +225,7 @@ export function choosePurchaseJourney(input: {
   if (input.receiverContactId) {
     return {
       targetId: input.receiverContactId,
-      purchaseType: historicalType,
+      purchaseType: input.receiverContactHasTrustedPromo ? "first" : historicalType,
       matchMethod: "receiver_contact",
     };
   }

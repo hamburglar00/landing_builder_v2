@@ -117,9 +117,9 @@ for (const { playerUsername, singlePixel } of [
   checks++;
 }
 // Exercise both receiver formats with shared phones, new campaigns and older accounts.
-async function pay(s, player, id, { simple = false, promo = "", phone = "00000001", agency = 147, config = h.config } = {}) {
+async function pay(s, player, id, { simple = false, promo = "", phone = "00000001", agency = 147, config = h.config, time = h.now - 100 } = {}) {
   const ctx = {};
-  const payload = { ...input("PURCHASE", promo, id), agency_id: agency, phone, player_username: player, amount: 1000, transaction_id: id };
+  const payload = { ...input("PURCHASE", promo, id), event_time: time, dateTime: new Date(time * 1000).toISOString(), agency_id: agency, phone, player_username: player, amount: 1000, transaction_id: id };
   const handler = simple ? h.api.handleSimplePurchase : h.api.handlePurchase;
   const res = await handler(s.db, payload, landing(s), config, [config], ctx);
   assert.equal(res.status, 200, await res.text());
@@ -161,11 +161,12 @@ for (const simple of [false, true]) {
   s.tables.conversions.push(campaign);
   const attributed = await pay(s, "ana", "promo-B", { promo: bCode });
   assert.equal(attributed.id, campaign.id);
-  assert.equal(attributed.purchase_starts_legacy_journey, false);
-  assert.equal(attributed.purchase_type, "repeat", "New advertising attribution does not restart an identified account's history");
+  assert.equal(attributed.purchase_starts_legacy_journey, true);
+  assert.equal(attributed.purchase_journey_start_id, campaign.id);
+  assert.equal(attributed.purchase_type, "first", "The new campaign owns its own first even for an established casino account");
   assert.equal(attributed.fbc, campaign.fbc);
   assert.equal(s.sent.length, 1);
-  assert.equal(s.sent[0].payload.data[0].custom_data.purchase_type, "repeat");
+  assert.equal(s.sent[0].payload.data[0].custom_data.purchase_type, "first");
   assert.equal(s.sent[0].payload.data[0].user_data.fbc, campaign.fbc);
   const conflicting = await pay(s, "otra_ana", "wrong-owner-promo", { promo: aCode });
   assert.equal(conflicting.purchase_type, "first");
@@ -223,6 +224,135 @@ for (const scenario of ["open-lead", "created-first", "created-repeat", "simple"
     result.purchase_status_capi = "error";
     assert.equal((await retry(s)).custom_data.purchase_type, "repeat", "The retry uses the same phone scope");
   }
+  checks++;
+}
+for (const simple of [false, true]) {
+  const {s, a} = fixture();
+  const previous = await pay(s, undefined, "phone-first", {promo: aCode, time: h.now-200});
+  const result = await pay(s, "known-later", "identified-after-phone", {simple});
+  assert.equal(result.purchase_type, "repeat");
+  assert.equal(result.purchase_journey_start_id, previous.id);
+  assert.equal(result.purchase_status_capi, "enviado");
+  assert.equal(s.sent.at(-1).payload.data[0].custom_data.purchase_type, "repeat");
+  assert.equal(a.purchase_player_username, "");
+  result.purchase_status_capi = "error";
+  assert.equal((await retry(s)).custom_data.purchase_type, "repeat");
+  checks++;
+}
+{
+  const {s, a} = fixture();
+  await pay(s, "ana", "paid-at-A", {promo:aCode, time:h.now-440});
+  const b = { ...structuredClone(a), id: "19000000-0000-4000-8000-000000000077", estado: "contact", promo_code:bCode,
+    contact_event_id: "cta-B", contact_event_time:h.now-320, purchase_type:null, purchase_event_id:"", purchase_event_time:null,
+    purchase_journey_start_id:null, purchase_player_username:"", purchase_gerencia_id:null, lead_event_id:"", lead_event_time:null,
+    created_at:new Date((h.now-320)*1000).toISOString(), fbc:`fb.1.${(h.now-320)*1000}.CampaignB` };
+  s.tables.conversions.push(b);
+  const concurrent = await Promise.all(["paid-at-B", "second-at-B"].map(id=>pay(s, "ana", id, {promo:bCode,time:h.now-200})));
+  assert.deepEqual(concurrent.map(row=>row.purchase_type).sort(),["first","repeat"]);
+  for (const row of concurrent) assert.equal(row.purchase_journey_start_id,b.id);
+  const againA = await pay(s, "ana", "back-to-A", {promo:aCode,time:h.now-250});
+  assert.equal(againA.purchase_type,"repeat");
+  assert.equal(againA.purchase_journey_start_id,a.id);
+  assert.equal(againA.fbc,a.fbc);
+  againA.created_at = new Date((h.now + 1)*1000).toISOString();
+  const current = await pay(s, "ana", "no-code-follows-B", {time:h.now-90});
+  assert.equal(current.purchase_journey_start_id,b.id,"An older payment delivered late cannot displace the more recent B journey");
+  assert.equal(current.fbc,b.fbc);
+  checks += 3;
+}
+// A historical root can have its agency only in its acquisition evidence.
+{
+  const {s, a} = fixture();
+  s.tables.conversions_pixel_configs.push({...h.config,is_default:true});
+  Object.assign(a, {estado:"purchase", purchase_type:"repeat", purchase_event_id:"legacy-original-payment", purchase_event_time:h.now-300,
+    purchase_player_username:"ana", purchase_gerencia_id:null, lead_gerencia_id:9, purchase_status_capi:"enviado"});
+  const derived = { ...a, id:"19000000-0000-4000-8000-000000000089", contact_event_id:"", lead_event_id:"", registration_event_id:"",
+    created_at:new Date((h.now - 60 * 86400)*1000).toISOString(), purchase_event_time:h.now-60*86400 };
+  s.tables.conversions.unshift(derived);
+  const repeat = await pay(s,"ana","old-root-reused",{promo:aCode});
+  assert.equal(repeat.purchase_type,"repeat");
+  assert.equal(repeat.purchase_journey_start_id,a.id,"Original CTA is the root even if it was historically called repeat");
+  assert.equal(repeat.purchase_status_capi,"enviado");
+  repeat.purchase_status_capi="error";
+  assert.equal((await retry(s)).custom_data.purchase_type,"repeat");
+  const sends=s.sent.length;
+  a.assigned_gerencia_id=8;
+  repeat.purchase_status_capi="error";
+  const res=await h.handlers["retry-failed-conversions"](new Request("https://database.example.invalid/retry",{
+    method:"POST",body:JSON.stringify({cron_secret:"synthetic-cron"}),headers:{"Content-Type":"application/json"},
+  }));
+  assert.equal(res.status,200);
+  assert.equal(s.sent.length,sends,"A root owned by a different agency cannot validate the repeat window");
+  checks+=2;
+}
+{
+  const {s, a} = fixture();
+  await pay(s,undefined,"old-phone",{promo:aCode,time:h.now-300});
+  await pay(s,"linked-login","account-on-old-phone",{time:h.now-200});
+  for(const promo of ["",aCode]){
+    const third=await pay(s,"linked-login","changed-phone-"+(promo||"implicit"),{phone:"00000003",promo});
+    assert.equal(third.purchase_type,"repeat");
+    assert.equal(third.purchase_journey_start_id,a.id);
+    assert.equal(third.purchase_status_capi,"enviado","A confirmed same-account payment links the old phone to the campaign");
+    third.purchase_status_capi="error";
+    assert.equal((await retry(s)).custom_data.purchase_type,"repeat");
+  }
+  checks+=2;
+}
+{
+  const {s, a}=fixture();
+  const id="19000000-0000-4000-8000-000000000090";
+  await pay(s,"ana","pre-cloud-payment",{promo:aCode,time:h.now-310});
+  s.tables.whatsapp_cloud_api_configs.push({id:"config-B",user_id:h.owner,workspace_currency:"ARS",phone_number_id:"business-B"});
+  s.tables.whatsapp_cloud_api_contacts=[{id:"contact-B",user_id:h.owner,wa_id:a.phone,profile_name:"Ana",first_message_at:new Date((h.now-260)*1000).toISOString()}];
+  s.tables.whatsapp_cloud_api_assignments.push({id,user_id:h.owner,promo_code:bCode,config_id:"config-B",contact_id:"contact-B",
+    assigned_phone:"00000002", assigned_gerencia_id:1, created_at:new Date((h.now-250)*1000).toISOString()});
+  const early=await pay(s,"ana","before-assignment",{promo:bCode,time:h.now-275});
+  assert.notEqual(early.purchase_journey_start_id,id,"A future assignment cannot justify an earlier payment");
+  assert.equal(early.promo_code,aCode);
+  const payments=await Promise.all(["first-cloud","second-cloud"].map(op=>pay(s,"ana",op,{promo:bCode})));
+  assert.deepEqual(payments.map(row=>row.purchase_type).sort(),["first","repeat"]);
+  assert.equal(new Set(payments.map(row=>row.id)).size,2);
+  assert.equal(s.tables.whatsapp_cloud_api_assignments[0].conversion_id,id);
+  assert.equal(s.tables.conversions.find(row=>row.id===id).purchase_type,"first");
+  for(const row of payments) {
+    assert.equal(row.promo_code,bCode);
+    assert.equal(row.purchase_journey_start_id,id);
+  }
+  checks++;
+}
+{
+  const {s,a}=fixture();
+  await pay(s,"ana","deleted-root",{promo:aCode,time:h.now-340});
+  const intermediate=await pay(s,"ana","surviving-repeat",{promo:aCode,time:h.now-200});
+  s.tables.conversions=s.tables.conversions.filter(row=>row.id!==a.id);
+  intermediate.purchase_journey_start_id=null;
+  const next=await pay(s,"ana","after-purge",{time:h.now-80});
+  assert.equal(next.purchase_type,"repeat");
+  assert.equal(next.purchase_journey_start_id,null,"A copy of a campaign code does not recreate a deleted root");
+  checks++;
+}
+{
+  const {s,a}=fixture();
+  await pay(s,"ana","previous-campaign",{promo:aCode,time:h.now-400});
+  const contact={...a,id:"19000000-0000-4000-8000-000000000070",promo_code:bCode,estado:"contact",source_platform:"whatsapp_cloud_api",
+    contact_event_id:"wa-new-cta",contact_event_time:h.now-250,lead_event_id:"",purchase_event_id:"",purchase_event_time:null,purchase_journey_start_id:null,
+    purchase_gerencia_id:null,purchase_type:null,created_at:new Date((h.now-250)*1000).toISOString()};
+  s.tables.conversions.push(contact);
+  const paid=await pay(s,"ana","no-code-cloud-contact",{time:h.now-100});
+  assert.equal(paid.id,contact.id);
+  assert.equal(paid.purchase_type,"first");
+  assert.equal(paid.purchase_journey_start_id,contact.id,"A verified new receiver Contact starts its own journey without an intervening Lead");
+  checks++;
+}
+for(const simple of [true,false]){
+  const {s,a}=fixture();
+  a.currency="USD";
+  const local=await pay(s,"ana","other-workspace",{simple});
+  assert.equal(local.currency,"ARS");
+  assert.equal(local.purchase_type,"first");
+  assert.notEqual(local.id,a.id);
+  assert.ok(!local.purchase_journey_start_id && !local.fbc,"A receiver's lookup cannot use a Lead from another currency");
   checks++;
 }
 async function retry(s) {
