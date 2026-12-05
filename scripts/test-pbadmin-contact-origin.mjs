@@ -61,6 +61,7 @@ export async function verifyCommercialOrigin(db) {
     grant select,update on public.conversions to service_role,authenticated;`);
   await db.sql(read('supabase/migrations/20260326235900_conversion_inbox.sql'));
   await db.sql(read('supabase/migrations/20261205052732_pbadmin_commercial_contact_origin.sql'));
+  await db.sql(read('supabase/migrations/20261205055634_protect_pbadmin_purchase_sender.sql'));
   await verifyInboxAccess(db);
   async function campaign(n, code, currency='ARS', evidence=paidEvidence) {
     await db.sql(`insert into conversions(id,user_id,currency,phone,promo_code,contact_event_id,contact_event_time,from_meta_ads,meta_origin_evidence)
@@ -85,6 +86,11 @@ export async function verifyCommercialOrigin(db) {
     commit;`);
   assert.notEqual(denied.code,0);
   assert.match(denied.stderr,/PBAdmin tracking context is server-managed/);
+  const deniedSender = await db.concurrentSql(`begin; set local role authenticated;
+    update public.conversions set purchase_pbadmin_administration_id=1,purchase_pbadmin_user_id=2 where id='${id(1)}';
+    commit;`);
+  assert.notEqual(deniedSender.code,0);
+  assert.match(deniedSender.stderr,/PBAdmin tracking context is server-managed/);
   const allowed = await db.concurrentSql(`begin; set local role authenticated;
     update public.conversions set lead_event_id='signed-later' where id='${id(1)}'; commit;`);
   assert.equal(allowed.code,0,allowed.stderr);
