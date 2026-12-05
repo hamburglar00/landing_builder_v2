@@ -41,6 +41,8 @@ También se reprodujo una compra que llegó tarde con hora anterior a la primera
 
 **Contexto comercial, implementación local del 05/12/2026.** API2 identifica en los mensajes nuevos la administración y el cliente de PBAdmin que tenía asignado el bot. Builder puede así reconocer a un contacto adquirido por publicidad si cambia de bot o de gerencia. El código de promoción, por sí solo, no prueba que hubo un anuncio. La continuidad de una campaña requiere evidencia del origen y un destino CAPI compatible. Las 63 omisiones auditadas son anteriores a estos datos y permanecen con el resultado documentado.
 
+**Desempeño por gerente, implementación local del 05/12/2026.** En un recorrido publicitario verificado, un pago de un jugador que sigue con el mismo gerente de PBAdmin cuenta como recompra aunque la carga ocurra en otra gerencia. Un código nuevo y verificado inicia otro recorrido. La clasificación guardada alimenta los informes y CAPI. Los informes pueden agrupar por gerente y conservar la gerencia de cada operación. [Decisión, ejemplos y contrato JSON](PBADMIN_RECORRIDOS_Y_CAPI.md)
+
 ## Atrio — silencio tras una captura del casino y respuesta adicional al reclamar un bono
 
 **04/12/2026.** El 02/12 a las 00:41, dos imágenes en la misma conversación recibieron el acuse de lectura. API2 identificó ambas como capturas del casino (`casino_game_detected`). Su respuesta histórica pedía datos para retirar y el filtro de Atrio la omitió. El siguiente adjunto de esa conversación sí se procesó como comprobante. La corrección local muestra una indicación para enviar el comprobante correcto cuando el bot vinculado es Full Carga y permite el aviso de comprobante inválido. En el Inbox se consulta la referencia extraída del adjunto para acompañar sus estados.

@@ -2015,6 +2015,8 @@ Antes de eliminar un píxel CAPI se comprueban tanto la selección guardada en c
 
 ### Builder · Origen publicitario del contacto en PBAdmin (05/12/2026)
 
+Los ejemplos, la clasificación compartida con CAPI y el contrato de los campos de API2 están registrados en [Recorridos de WhatsApp y desempeño por gerente](PBADMIN_RECORRIDOS_Y_CAPI.md).
+
 API2 puede agregar dos identificadores numéricos al JSON que envía a Builder. `pbadmin_administration_id` identifica la administración del bot y `pbadmin_user_id` al cliente de PBAdmin que lo tiene asignado. El mensaje conserva `manager_id`, `agency_id`, `phone` y `player_username` con su significado habitual. Los dos identificadores se toman para el evento y quedan fijados para sus reintentos. El correo del cliente puede cambiar sin afectar su historial.
 
 Builder vincula el primer mensaje firmado con el contacto de la promoción y guarda la evidencia de adquisición por anuncio para el mismo cliente de Builder, administración, cliente de PBAdmin y teléfono. Una compra que trae un código heredado puede seguir su circuito habitual, pero por sí sola no acredita quién adquirió el contacto. Si cambia el bot o la gerencia, la cuenta del casino se evalúa en su propia gerencia. Para atribuir una carga a una campaña se comprueba el recorrido de esa carga. Si falta un recorrido directo, se admite una única campaña compatible de la misma moneda, con evidencia anterior a la operación y con su píxel configurado. Con dos campañas posibles se conserva el origen conocido del contacto y se deja la campaña sin asignar. Una promoción nueva con evidencia propia abre su propio recorrido.
