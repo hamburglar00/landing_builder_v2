@@ -6992,9 +6992,7 @@ async function handlePurchase(
       purchase_event_id: purchaseEventId,
       purchase_event_time: purchaseEventTime,
       purchase_payload_raw: purchasePayloadRaw,
-      purchase_player_username: purchasePlayerUsername ||
-        norm(existingRow?.registration_player_username) ||
-        norm(existingRow?.lead_player_username),
+      purchase_player_username: purchasePlayerUsername,
       purchase_atrio_id: inboundAtrioId,
       purchase_atrio_players_id: inboundAtrioPlayersId,
       purchase_coelsa_id: coelsaId,
@@ -7326,9 +7324,7 @@ async function handlePurchase(
       purchase_event_id: purchaseEventId,
       purchase_event_time: purchaseEventTime,
       purchase_payload_raw: purchasePayloadRaw,
-      purchase_player_username: purchasePlayerUsername ||
-        norm(firstSource?.registration_player_username) ||
-        norm(firstSource?.lead_player_username),
+      purchase_player_username: purchasePlayerUsername,
       purchase_atrio_id: inboundAtrioId,
       purchase_atrio_players_id: inboundAtrioPlayersId,
       purchase_coelsa_id: coelsaId,
@@ -7631,9 +7627,7 @@ async function handlePurchase(
     purchase_event_id: purchaseEventId,
     purchase_event_time: purchaseEventTime,
     purchase_payload_raw: purchasePayloadRaw,
-    purchase_player_username: purchasePlayerUsername ||
-      norm(repeatSourceRow?.registration_player_username) ||
-      norm(repeatSourceRow?.lead_player_username),
+    purchase_player_username: purchasePlayerUsername,
     purchase_atrio_id: inboundAtrioId,
     purchase_atrio_players_id: inboundAtrioPlayersId,
     purchase_coelsa_id: coelsaId,
@@ -8061,9 +8055,7 @@ async function handleSimplePurchase(
     purchase_event_id: purchaseEventId,
     purchase_event_time: purchaseEventTime,
     purchase_payload_raw: purchasePayloadRaw,
-    purchase_player_username: purchasePlayerUsername ||
-      norm(srcRow?.registration_player_username) ||
-      norm(srcRow?.lead_player_username),
+    purchase_player_username: purchasePlayerUsername,
     purchase_atrio_id: inboundAtrioId,
     purchase_atrio_players_id: inboundAtrioPlayersId,
     purchase_coelsa_id: coelsaId,

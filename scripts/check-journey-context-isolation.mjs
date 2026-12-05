@@ -194,6 +194,37 @@ for (const promo of [aCode, ""]) {
   assert.equal(payment.purchase_starts_legacy_journey, false, "An ordinary lead cannot bypass serialized purchase history");
   checks++;
 }
+for (const scenario of ["open-lead", "created-first", "created-repeat", "simple"]) {
+  const { s, a } = fixture();
+  const priorPurchase = scenario === "created-repeat" || scenario === "simple";
+  Object.assign(a, { lead_player_username: "name-from-lead", registration_player_username: "name-from-registration" });
+  if (priorPurchase) Object.assign(a, {
+    estado: "purchase", purchase_type: "first", purchase_event_id: "older-payment", purchase_event_time: h.now - 300,
+    purchase_gerencia_id: 1, purchase_player_username: "name-on-older-payment", purchase_status_capi: "enviado",
+  });
+  if (scenario === "created-first") a.estado = "contact";
+  const original = structuredClone(a);
+  const result = await pay(s, undefined, "unnamed-payment", { simple: scenario === "simple", promo: scenario === "open-lead" ? aCode : "" });
+  assert.equal(result.purchase_type, priorPurchase ? "repeat" : "first");
+  assert.equal(result.purchase_player_username, "", scenario + ": the payment did not identify a casino account");
+  assert.equal(JSON.parse(result.purchase_payload_raw).player_username, undefined);
+  assert.equal(result.purchase_attribution_conversion_id, a.id, "The source journey was found");
+  if (scenario === "open-lead") {
+    assert.equal(result.id, a.id);
+    assert.equal(result.lead_player_username, original.lead_player_username);
+    assert.equal(result.registration_player_username, original.registration_player_username);
+    assert.equal(result.purchase_starts_legacy_journey, true);
+  } else {
+    assert.notEqual(result.id, a.id);
+    assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), original);
+  }
+  if (priorPurchase) {
+    assert.equal(result.purchase_status_capi, "enviado", "Phone history anchors the first attempt even when the registration name differs");
+    result.purchase_status_capi = "error";
+    assert.equal((await retry(s)).custom_data.purchase_type, "repeat", "The retry uses the same phone scope");
+  }
+  checks++;
+}
 async function retry(s) {
   const before = s.sent.length;
   const res = await h.handlers["retry-failed-conversions"](new Request("https://database.example.invalid/retry", {
