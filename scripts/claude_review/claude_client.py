@@ -22,7 +22,8 @@ READ_TOOLS = "Read,Grep,Glob"
 READ_SETTINGS = {"permissions": {
     "deny": ([f"Read(**/{name}/**)" for name in sorted(LOCAL_DIRS)] +
              [f"Read(**/{name})" for name in sorted(LOCAL_NAMES)] +
-             ["Read(**/.env)", "Read(**/.env*)"] +
+             ["Read(**/.env)", "Read(**/.env*)", "Read(**/.codex/sessions/**)",
+              "Read(**/.claude/projects/**)", "Read(**/files/**)"] +
              [f"Read(**/*{suffix})" for suffix in PRIVATE_SUFFIXES]),
     "disableBypassPermissionsMode": "disable",
 }}
@@ -145,6 +146,11 @@ def _parse_result(stdout, stderr, code):
         raise _failure(data, result, code)
     if len(result) > 20000 or data.get("stop_reason") == "max_tokens":
         raise ReviewUnavailable("El informe de Claude superó el límite de salida.")
+    usage = data.get("modelUsage")
+    if isinstance(usage, dict):
+        models = sorted(name for name in usage if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}", name))
+        if models:
+            result += "\n\n**Modelos registrados por Claude Code** " + ", ".join(models)
     return result
 
 

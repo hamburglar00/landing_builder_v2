@@ -14,6 +14,20 @@ class ClaudeClientTests(unittest.TestCase):
         raw = json.dumps({"subtype": "success", "result": "  informe\n", "session_id": "metadata"})
         self.assertEqual(client._parse_result(raw, "ignored", 0), "informe")
 
+    def test_records_model_ids_from_usage_without_saving_session_metadata(self):
+        raw = json.dumps({
+            "subtype": "success", "result": "informe", "session_id": "private-session",
+            "modelUsage": {"claude-fable-5-2": {"outputTokens": 10}, "wrong\ntext": {}},
+        })
+        self.assertEqual(client._parse_result(raw, "", 0),
+                         "informe\n\n**Modelos registrados por Claude Code** claude-fable-5-2")
+
+    def test_read_rules_exclude_workspace_environment_and_runtime_files(self):
+        blocked = client.READ_SETTINGS["permissions"]["deny"]
+        self.assertTrue({"Read(**/env.dev)", "Read(**/files/**)", "Read(**/*.log)",
+                         "Read(**/.claude/projects/**)", "Read(**/.codex/sessions/**)"}
+                        .issubset(blocked))
+
     def test_rate_limit_keeps_only_the_reset(self):
         raw = json.dumps({"subtype": "success", "is_error": True,
                           "result": "You've hit your limit · resets 3pm (America/Argentina/Buenos_Aires) [private]"})

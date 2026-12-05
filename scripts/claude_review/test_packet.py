@@ -139,6 +139,14 @@ class ReviewPacketTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "estado local"):
                     self.packet(commits=[self.git("rev-parse", "HEAD").strip()])
 
+    def test_private_environment_and_runtime_files_are_excluded(self):
+        for name in ("apps/api/env.dev", "apps/api/logs/example.txt", "apps/api/example.log",
+                     "apps/api/subscription_proofs/example.txt"):
+            with self.subTest(name=name):
+                self.write(name, "synthetic fixture\n")
+                with self.assertRaisesRegex(ValueError, "ruta privada"):
+                    self.packet(patch=self.addition(name))
+
     def test_project_agent_configuration_remains_reviewable_in_subpackages(self):
         for name in ("apps/ui/.codex/hooks.json", "apps/ui/.claude/skills/sample/SKILL.md"):
             with self.subTest(name=name):

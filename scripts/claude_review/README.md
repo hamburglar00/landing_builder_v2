@@ -59,3 +59,5 @@ python -B -m unittest discover -s .\landing-builder\scripts\claude_review -p "te
 ```
 
 Después de confiar en las entradas, abrí **Estadísticas de hooks → Historial de ejecuciones** debajo de un turno nuevo en VS Code. En una consulta, Stop termina enseguida. En un turno de código, el primer Stop que recibe el informe puede figurar como **Bloqueado** mientras Codex evalúa los hallazgos. El siguiente Stop cierra el turno. La ejecución y el resultado de la revisión son comprobaciones distintas.
+
+El informe guardado incluye los identificadores de los modelos que Claude Code reporta para esa ejecución. Las reglas de lectura también excluyen `env.dev`, los archivos operativos en `files/`, los logs y el historial de sesiones de los agentes.

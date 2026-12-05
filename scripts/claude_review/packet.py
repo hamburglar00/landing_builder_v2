@@ -21,13 +21,15 @@ LOCAL_DIRS = {
     ".git", ".ssh", ".aws", ".gnupg", ".vercel", ".next", "node_modules",
     "output", "coverage", "__pycache__", ".venv", ".wrangler", ".terraform",
     ".local", ".cache", ".tmp", ".temp", "tmp", "temp",
+    "logs", "backups", "dumps", "subscription_proofs",
 }
 LOCAL_NAMES = {
     ".gitconfig", ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc",
     "credentials", "credentials.json", "auth.json", "settings.local.json",
     "id_rsa", "id_ed25519", "secrets.json", "secrets.yaml", "secrets.yml",
+    "env.dev",
 }
-PRIVATE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore")
+PRIVATE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".log")
 SECRET = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|"
     r"\b(?:gh[pousr]_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{30,}|"
