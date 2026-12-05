@@ -104,6 +104,7 @@ export interface ConversionRow {
   utm_campaign: string;
   telefono_asignado: string;
   assigned_gerencia_id?: number | null;
+  lead_gerencia_id?: number | null;
   assigned_gerencia_external_id?: number | null;
   assigned_gerencia_name?: string | null;
   assigned_gerencia_label?: string | null;
@@ -228,6 +229,16 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   };
 }
 
+export function repeatWindowRejection(reason: RepeatPurchaseCapiWindowDecision["reason"]) {
+  if (reason === "outside_window") {
+    return { status: "skipped_repeat_purchase_outside_window", note: "REPEAT PURCHASE CAPI OMITIDO FUERA DEL PLAZO", definitive: true };
+  }
+  if (reason === "event_before_first") {
+    return { status: "skipped_repeat_purchase_before_first", note: "REPEAT PURCHASE CAPI OMITIDO: LA HORA DE LA CARGA ES ANTERIOR A LA PRIMERA COMPRA REGISTRADA", definitive: true };
+  }
+  return { status: "error", note: "REPEAT PURCHASE CAPI PENDIENTE POR FECHA INVALIDA", definitive: false };
+}
+
 type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username" | "purchase_journey_start_id"> & { purchase_event_time?: number | null; created_at?: string };
 
 export function casinoAccountUsername(value: unknown, phone: string): string {
@@ -258,56 +269,68 @@ export function purchaseHistoryQuery(
   return query;
 }
 
-export async function findFirstPurchaseEventTime(
-  db: SupabaseClient,
-  userId: string,
-  phone: string,
-  currency: string,
-  excludeRowId: string,
-  account: PurchaseAccount = {},
-): Promise<number | null> {
-  if (!userId || !currency) return null;
-  if (!phone && !(account.purchase_gerencia_id && casinoAccountUsername(account.purchase_player_username, phone))) {
-    return null;
-  }
+function purchaseHistoryBefore(db: SupabaseClient, userId: string, phone: string, currency: string, account: PurchaseAccount, excludeRowId: string) {
   const cutoff = Number(account.purchase_event_time) || Math.floor(Date.parse(account.created_at ?? "") / 1000);
-  const base = () => {
-    let query = purchaseHistoryQuery(
-      db, "purchase_event_time, created_at", userId, phone, currency, account,
-    ).neq("id", excludeRowId);
-    if (cutoff > 0 && Number.isFinite(cutoff)) {
-      const recordedBefore = new Date(cutoff * 1000).toISOString();
-      query = query.or(`purchase_event_time.lte.${cutoff},and(purchase_event_time.is.null,created_at.lte.${recordedBefore})`);
-    }
-    return query;
-  };
-  if (account.purchase_journey_start_id) {
-    // The historical root can predate the rollout and have no journey column or a legacy "repeat" label.
-    const rootId = account.purchase_journey_start_id;
-    if (rootId === excludeRowId) return null;
-    const { data: root, error } = await db.from("conversions")
-      .select("phone, purchase_player_username, purchase_gerencia_id, lead_gerencia_id, assigned_gerencia_id, contact_event_id, contact_payload_raw, purchase_event_time, created_at")
+  let query = purchaseHistoryQuery(db, "purchase_event_time, created_at", userId, phone, currency, account);
+  if (excludeRowId) query = query.neq("id", excludeRowId);
+  if (cutoff > 0 && Number.isFinite(cutoff)) {
+    const recordedBefore = new Date(cutoff * 1000).toISOString();
+    query = query.or(`purchase_event_time.lte.${cutoff},and(purchase_event_time.is.null,created_at.lte.${recordedBefore})`);
+  }
+  return query;
+}
+
+type PurchaseJourneyRoot = Pick<ConversionRow,
+  "id" | "user_id" | "estado" | "currency" | "promo_code" | "phone" | "purchase_player_username" |
+  "purchase_event_id" | "purchase_journey_start_id" | "purchase_gerencia_id" | "lead_gerencia_id" |
+  "assigned_gerencia_id" | "contact_event_id" | "contact_payload_raw" | "purchase_event_time"
+> & { created_at?: string };
+
+export async function loadCompatiblePurchaseJourneyRoot(
+  db: SupabaseClient, userId: string, phone: string, currency: string, rootId: string,
+  account: PurchaseAccount, excludeRowId = "", candidateRoot?: PurchaseJourneyRoot | null,
+): Promise<PurchaseJourneyRoot | null> {
+  if (!rootId || !userId || !currency || rootId === excludeRowId) return null;
+  let root = candidateRoot?.id === rootId ? candidateRoot : null;
+  if (!root) {
+    const { data, error } = await db.from("conversions")
+      .select("id,user_id,estado,currency,promo_code,phone,purchase_player_username,purchase_event_id,purchase_journey_start_id,purchase_gerencia_id,lead_gerencia_id,assigned_gerencia_id,contact_event_id,contact_payload_raw,purchase_event_time,created_at")
       .eq("user_id", userId).eq("currency", currency).eq("id", rootId).eq("estado", "purchase").maybeSingle();
     if (error) throw error;
-    const rootTime = eventTimeOfPurchase(root);
-    if (!root || !rootTime || (cutoff > 0 && rootTime > cutoff)) return null;
-    const assignedAtContact = (String(root.contact_event_id ?? "").trim() || String(root.contact_payload_raw ?? "").trim())
-      ? root.assigned_gerencia_id : null;
-    const agency = root.purchase_gerencia_id ?? assignedAtContact ?? root.lead_gerencia_id ?? root.assigned_gerencia_id;
-    if (agency && account.purchase_gerencia_id && agency !== account.purchase_gerencia_id) return null;
-    const rootPhone = sanitizePhone(root.phone);
-    const rootUser = casinoAccountUsername(root.purchase_player_username, rootPhone);
-    const currentUser = account.purchase_gerencia_id ? casinoAccountUsername(account.purchase_player_username, phone) : "";
-    if (rootUser && currentUser && rootUser !== currentUser) return null;
-    if (!rootPhone || !phone || rootPhone === sanitizePhone(phone) || (currentUser && currentUser === rootUser)) return rootTime;
-    if (!currentUser || rootUser) return null;
-    // The first payment may only name an old phone. A later confirmed payment
-    // that named this casino account establishes its link before the phone changed.
-    const { data: link, error: linkError } = await base().eq("purchase_journey_start_id", rootId)
-      .eq("purchase_player_username", currentUser).limit(1).maybeSingle();
-    if (linkError) throw linkError;
-    return link ? rootTime : null;
+    root = data;
   }
+  if (!root || root.user_id !== userId || root.currency !== currency || root.estado !== "purchase" ||
+      !root.purchase_event_id || !/^[A-Za-z0-9]+-[A-Za-z0-9]+$/.test(root.promo_code) ||
+      (root.purchase_journey_start_id && root.purchase_journey_start_id !== rootId)) return null;
+  const assignedAtContact = (String(root.contact_event_id ?? "").trim() || String(root.contact_payload_raw ?? "").trim())
+    ? root.assigned_gerencia_id : null;
+  const agency = root.purchase_gerencia_id ?? assignedAtContact ?? root.lead_gerencia_id ?? root.assigned_gerencia_id;
+  if (agency && account.purchase_gerencia_id && agency !== account.purchase_gerencia_id) return null;
+  const rootPhone = sanitizePhone(root.phone);
+  const rootUser = casinoAccountUsername(root.purchase_player_username, rootPhone);
+  const currentUser = casinoAccountUsername(account.purchase_player_username, phone);
+  if (rootUser && currentUser && rootUser !== currentUser) return null;
+  if (!rootPhone || !phone || rootPhone === sanitizePhone(phone)) return root;
+  if (!account.purchase_gerencia_id || !currentUser) return null;
+  if (rootUser) return rootUser === currentUser ? root : null;
+  // The first payment can name an old phone. A subsequent payment with the
+  // same login and an already-established link must predate this payment.
+  const { data: link, error } = await purchaseHistoryBefore(db, userId, phone, currency, account, excludeRowId)
+    .eq("purchase_journey_start_id", rootId).eq("purchase_player_username", currentUser).limit(1).maybeSingle();
+  if (error) throw error;
+  return link ? root : null;
+}
+
+export async function findFirstPurchaseEventTime(
+  db: SupabaseClient, userId: string, phone: string, currency: string, excludeRowId: string, account: PurchaseAccount = {},
+): Promise<number | null> {
+  if (!userId || !currency) return null;
+  if (!phone && !(account.purchase_gerencia_id && casinoAccountUsername(account.purchase_player_username, phone))) return null;
+  if (account.purchase_journey_start_id) {
+    const root = await loadCompatiblePurchaseJourneyRoot(db, userId, phone, currency, account.purchase_journey_start_id, account, excludeRowId);
+    return eventTimeOfPurchase(root);
+  }
+  const base = () => purchaseHistoryBefore(db, userId, phone, currency, account, excludeRowId);
   const { data: first, error: firstError } = await base()
     .eq("purchase_type", "first")
     .order("created_at", { ascending: true })
@@ -321,7 +344,20 @@ export async function findFirstPurchaseEventTime(
     if (error) throw error;
     anchor = oldest;
   }
-  return eventTimeOfPurchase(anchor);
+  const known = eventTimeOfPurchase(anchor);
+  const cutoff = eventTimeOfPurchase(account);
+  if (known !== null || cutoff === null) return known;
+  // No payment at or before this event. Only read dates here: an already
+  // recorded later payment can explain a window exclusion but cannot supply attribution.
+  const history = () => purchaseHistoryQuery(db, "purchase_event_time, created_at", userId, phone, currency, account).neq("id", excludeRowId);
+  const [dated, legacy] = await Promise.all([
+    history().gt("purchase_event_time", cutoff).order("purchase_event_time", { ascending: true }).limit(1).maybeSingle(),
+    history().is("purchase_event_time", null).gt("created_at", new Date(cutoff * 1000).toISOString())
+      .order("created_at", { ascending: true }).limit(1).maybeSingle(),
+  ]);
+  if (dated.error || legacy.error) throw dated.error ?? legacy.error;
+  const dates = [eventTimeOfPurchase(dated.data), eventTimeOfPurchase(legacy.data)].filter((time): time is number => time !== null);
+  return dates.length ? Math.min(...dates) : null;
 }
 
 function eventTimeOfPurchase(row: unknown): number | null {

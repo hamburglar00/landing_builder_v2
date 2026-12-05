@@ -21,6 +21,7 @@ import {
   resolvePurchaseCapiMinimumDecision,
   resolvePurchaseCapiRoute,
   resolveRepeatPurchaseCapiWindowDecision,
+  repeatWindowRejection,
   resolvePurchaseRetryIdentity,
   shouldSkipCapiForNonMetaOrigin,
 } from "../conversions/shared.ts";
@@ -652,18 +653,13 @@ Deno.serve(async (req) => {
           originalEventTime,
         );
         if (!windowDecision.enabled) {
-          const outsideWindow = windowDecision.reason === "outside_window";
-          const note = outsideWindow
-            ? "REPEAT PURCHASE CAPI OMITIDO FUERA DEL PLAZO"
-            : "REPEAT PURCHASE CAPI PENDIENTE POR FECHA INVALIDA";
+          const rejection = repeatWindowRejection(windowDecision.reason);
           await db.from("conversions").update({
-            purchase_status_capi: outsideWindow
-              ? "skipped_repeat_purchase_outside_window"
-              : "error",
-            observaciones: appendObs(row.observaciones ?? "", note),
+            purchase_status_capi: rejection.status,
+            observaciones: appendObs(row.observaciones ?? "", rejection.note),
           }).eq("id", row.id);
           await writeConversionLog(db, row.user_id, row.id,
-            outsideWindow ? "INFO" : "ERROR", note,
+            rejection.definitive ? "INFO" : "ERROR", rejection.note,
             JSON.stringify({
               pixel_id: selected?.pixel_id ?? cfg.pixel_id,
               window_days: repeatWindowDays,

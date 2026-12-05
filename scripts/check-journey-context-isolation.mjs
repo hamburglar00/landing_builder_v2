@@ -393,17 +393,48 @@ async function retry(s) {
   assert.equal(s.claims.size, 3);
   checks++;
 }
-{
-  const { s, a } = fixture();
-  Object.assign(a, { estado: "purchase", purchase_event_id: "historical-first", purchase_type: "first",
-    purchase_player_username: "previous-account", purchase_gerencia_id: 1, purchase_event_time: h.now - 200 });
-  const original = structuredClone(a);
-  const legacy = await pay(s, "different-username-without-an-agency", "legacy-phone-scope", { simple: true, agency: "" });
-  assert.equal(legacy.purchase_gerencia_id, null);
-  assert.equal(legacy.purchase_type, "repeat", "Without a verified agency the legacy counter still uses phone and workspace");
-  assert.equal(legacy.fbc, a.fbc, "The historical phone fallback still supplies its established journey when the receiver is unknown");
-  assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), original);
-  checks++;
+// Legacy counting can use the phone even when the receiver cannot prove an agency.
+// Attribution must independently verify the actual root, including through a derived row.
+for (const simple of [false, true]) {
+  for (const conflict of ["direct username", "root username", "root phone", "root agency", "compatible"]) {
+    const {s, a} = fixture();
+    Object.assign(a, {estado:"purchase", purchase_event_id:"historical-first", purchase_type:"first",
+      purchase_player_username: conflict.includes("username") ? "other-login" : "",
+      phone: conflict === "root phone" ? "00000003" : "00000001",
+      purchase_gerencia_id: conflict === "root agency" ? 2 : 1, purchase_event_time:h.now-300,
+      pixel_id:"19000002", meta_pixel_id:"19000002", purchase_status_capi:"enviado"});
+    const saved=structuredClone(a);
+    if (conflict !== "direct username") {
+      s.tables.conversions.push({...a,id:"19000000-0000-4000-8000-000000000082",phone:"00000001",
+        purchase_gerencia_id:1,purchase_player_username:"",purchase_journey_start_id:a.id,
+        purchase_type:"repeat",contact_event_id:"",lead_event_id:"",registration_event_id:"",
+        purchase_event_time:h.now-180,created_at:new Date((h.now-180)*1000).toISOString()});
+    }
+    const id="without-agency-"+conflict;
+    const options={simple,agency:""};
+    const purchased=await pay(s,"current-login",id,options);
+    assert.equal(purchased.purchase_gerencia_id,null);
+    assert.equal(purchased.purchase_type,"repeat","The old phone/workspace counter still counts the payment");
+    if (conflict === "compatible") {
+      assert.equal(purchased.purchase_journey_start_id,a.id,"An established matching phone keeps its compatible journey");
+      assert.equal(purchased.fbc,a.fbc);
+    } else {
+      assert.equal(purchased.purchase_journey_start_id,null,conflict);
+      assert.notEqual(purchased.meta_pixel_id,a.meta_pixel_id);
+      assert.notEqual(purchased.pixel_attribution_conversion_id,a.id);
+      assert.ok(!purchased.fbc && !purchased.fbp && !purchased.promo_code && !purchased.from_meta_ads,conflict);
+      assert.equal(s.sent.length,0);
+      purchased.purchase_status_capi="error";
+      const retried=await h.handlers["retry-failed-conversions"](new Request("https://database.example.invalid/retry",{
+        method:"POST",body:JSON.stringify({cron_secret:"synthetic-cron"}),headers:{"Content-Type":"application/json"},
+      }));
+      assert.equal(retried.status,200);
+      assert.equal(s.sent.length,0,"A CAPI retry cannot resurrect the rejected advertising context");
+      assert.equal(s.tables.conversions.filter(row=>row.purchase_event_id===purchased.purchase_event_id).length,1);
+      assert.deepEqual(s.tables.conversions.find(row=>row.id===a.id),saved);
+    }
+    checks++;
+  }
 }
 for (const [stored, suggested, expected] of [["repeat", "first", "repeat"], ["first", "repeat", "first"], [null, "repeat", "repeat"]]) {
   const { s, a } = fixture();
