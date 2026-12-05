@@ -166,6 +166,23 @@ test("the reference period has 51 first-load players and 16 repeated players, no
   assert.deepEqual(result, { firstPlayers: 51, repeatPlayers: 16, repeatPlayersFromFirst: 16, repeatEventsFromFirst: 38 });
   assert.equal(statisticsRate(result.repeatPlayersFromFirst, result.firstPlayers), "31.4%");
 });
+
+test("two promotions for one casino account count as two first-purchase journeys and one player", () => {
+  const account = { purchase_player_username: "player", purchase_gerencia_id: 8, assigned_gerencia_id: 8 };
+  const rows = ["A", "B"].map((promo, n) => contact(promo, "whatsapp", {
+    ...account, promo_code: `promo-${promo}`, lead_event_id: `lead-${promo}`, lead_event_time: time + n + 1,
+    purchase_event_id: `paid-${promo}`, purchase_event_time: time + n + 3, purchase_type: "first",
+    observaciones: "REPEAT", // Historical notes can disagree with the recorded purchase type.
+  }));
+  rows.push(row("again", { ...account, promo_code: "promo-A", purchase_attribution_conversion_id: "A",
+    purchase_event_id: "paid-A-again", purchase_event_time: time + 7, purchase_type: "repeat" }));
+  const journeys = computeChannelFunnel(rows, "whatsapp");
+  assert.equal(journeys.firstPurchases, 2);
+  assert.equal(journeys.repeats, 1);
+  assert.deepEqual(computeStatisticsPurchasePlayers(rows), {
+    firstPlayers: 1, repeatPlayers: 1, repeatPlayersFromFirst: 1, repeatEventsFromFirst: 1,
+  });
+});
 test("player progression excludes unrelated agencies, prior repeats and first loads outside the period", () => {
   const rows = [row("first", { purchase_event_id: "first", purchase_type: "first", purchase_event_time: time, purchase_player_username: "one", purchase_agency_id: "10" }),
     row("earlier", { purchase_event_id: "earlier", purchase_type: "repeat", purchase_event_time: time - 1, purchase_player_username: "one", purchase_agency_id: "10" }),
