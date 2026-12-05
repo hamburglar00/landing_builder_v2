@@ -126,12 +126,32 @@ for (const role of ["client", "admin"]) {
     await confirmation.getByRole("button", { name: "Eliminar píxel" }).click();
     await blocked.getByText("Recién publicada").waitFor();
     await blocked.getByRole("button", { name: "Entendido" }).click();
+    for (const details of [null, "truncated"]) {
+      await page.evaluate(() => { window.pixelRemoval.landings = []; });
+      await remove.click();
+      await confirmation.waitFor();
+      await page.evaluate(details => {
+        window.pixelRemoval.landings = [{ id: "c", name: "Recién publicada" }];
+        window.pixelRemoval.beforeDelete.details = details;
+      }, details);
+      await confirmation.getByRole("button", { name: "Eliminar píxel" }).click();
+      await blocked.getByText("Recién publicada").waitFor();
+      await blocked.getByRole("button", { name: "Entendido" }).click();
+    }
+    await page.evaluate(() => { window.pixelRemoval.landings = []; });
+    await remove.click();
+    await confirmation.waitFor();
+    await page.evaluate(() => { window.pixelRemoval.readError = { code: "offline" }; });
+    await confirmation.getByRole("button", { name: "Eliminar píxel" }).click();
+    await blocked.getByText(/consultar la lista actual/).waitFor();
+    await blocked.getByRole("button", { name: "Entendido" }).click();
+    await page.evaluate(() => { window.pixelRemoval.readError = null; });
     await page.evaluate(() => { window.pixelRemoval.beforeDelete = null; });
     await remove.click();
     await confirmation.getByRole("button", { name: "Eliminar píxel" }).click();
     await remove.waitFor({ state: "detached" });
     assert.deepEqual(await page.evaluate(() => window.pixelRemoval.deletions),
-      Array(2).fill({ user_id: role, pixel_id: originalPixel }));
+      Array(5).fill({ user_id: role, pixel_id: originalPixel }));
   });
 }
 
