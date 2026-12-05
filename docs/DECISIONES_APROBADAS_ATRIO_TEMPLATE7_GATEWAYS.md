@@ -4,6 +4,14 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## 04/12 — Salir del casino y volver desde la app instalada
+
+En Rey de Ases, Ases del Norte, Ganamos NET y Ganamos+, la misma regla rige para cuentas que entraron por landing y por gerencia.
+
+- **Salir del casino** cierra la sesión del casino. El jugador puede cerrar la app y, al abrirla desde el ícono en ese dispositivo, volver a su misma cuenta y a su chat mientras conserve un acceso válido. La cuenta se autentica de nuevo con el casino cuando corresponde.
+- **Olvidar mi cuenta en este dispositivo** elimina el acceso recordado. La próxima apertura pide las credenciales. Un regreso desde el historial, una recarga o un enlace anterior no deben recuperar esa cuenta automáticamente.
+- **Atrás** desde un juego devuelve al lobby con la sesión vigente. Inmediatamente después de salir, Atrás o recargar mantienen la salida. Abrir la app en un teléfono compartido nunca debe cambiar de una cuenta activa a otra que se usó antes.
+
 ## 04/12 — Reclamos de promociones, comprobantes y retiros en el chat
 
 Al tocar «Reclamar» en una promoción, el reclamo queda en la conversación para el asesor. Atrio omite el envío de ese mensaje automático al bot de PBAdmin. Una consulta que el jugador escribe sobre un bono sigue el circuito habitual.
