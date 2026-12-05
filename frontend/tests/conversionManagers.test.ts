@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type {ConversionRow} from "../lib/conversionsDb";
+
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://example.supabase.co";
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
+test("manager reporting follows the recorded sender and preserves a commercial journey across gerencias", async () => {
+  const {conversionManagerDirectory, UNKNOWN_MANAGER} = await import("../lib/conversionManagers");
+  const {adJourneyKey} = await import("../lib/conversionStats");
+  const {computeStatisticsPurchasePlayers} = await import("../lib/conversionJourneyStats");
+  const base = {user_id: "builder-a", currency: "ARS", phone:"54900000000",
+    created_at:"2026-12-05T09:00:00Z", assigned_gerencia_external_id:101};
+  const first = {...base, id:"journey-a", estado:"purchase", promo_code:"X-123", contact_event_id:"cta",
+    lead_event_id:"lead", lead_agency_id:"101", pbadmin_administration_id:1, pbadmin_user_id:76,
+    pbadmin_user_name:"Pepito", purchase_event_id:"first", purchase_type:"first", purchase_event_time:1796461201,
+    purchase_agency_id:"101", purchase_pbadmin_journey_id:"journey-a",
+    purchase_pbadmin_administration_id:1, purchase_pbadmin_user_id:76, purchase_pbadmin_user_name:"Pepito"} as ConversionRow;
+  const repeat = {...base, id:"repeat-in-b", estado:"purchase", purchase_agency_id:"102",
+    purchase_event_id:"repeat", purchase_type:"repeat", purchase_event_time:1796461202,
+    purchase_pbadmin_journey_id:"journey-a", purchase_pbadmin_administration_id:1, purchase_pbadmin_user_id:76} as ConversionRow;
+  const next = {...first, id:"journey-b", promo_code:"Y-456", purchase_event_id:"next", purchase_pbadmin_journey_id:"journey-b"};
+  const otherSender = {...repeat, id:"other", purchase_event_id:"other", purchase_pbadmin_user_id:88,
+    purchase_pbadmin_user_name:"Otro", purchase_agency_id:"103", purchase_pbadmin_journey_id:null};
+  const standaloneContact = {...base, id:"contact", estado:"contact", contact_event_id:"cta-only"} as ConversionRow;
+  const directory = conversionManagerDirectory([first, repeat, next, otherSender, standaloneContact]);
+  const pepito = directory.key(first, "lead");
+  assert.equal(directory.label(pepito), "Pepito (ID 76)");
+  assert.equal(directory.agencyOwner("101"), pepito);
+  assert.equal(directory.agencyOwner("102"), pepito);
+  assert.notEqual(directory.agencyOwner("103"), pepito);
+  assert.ok(directory.scope(standaloneContact, pepito, {})?.contact_event_id);
+  assert.equal(directory.scope(otherSender, pepito, {}), null);
+  assert.equal(directory.key({...repeat, purchase_pbadmin_user_id:null}, "purchase"), UNKNOWN_MANAGER);
+  assert.equal(adJourneyKey(first,"lead"),adJourneyKey(repeat,"purchase"));
+  assert.notEqual(adJourneyKey(first,"lead"),adJourneyKey(next,"purchase"));
+  const stats = computeStatisticsPurchasePlayers([first, repeat, next]);
+  assert.equal(stats.firstPlayers,2);
+  assert.equal(stats.repeatEventsFromFirst,1);
+});

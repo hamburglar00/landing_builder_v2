@@ -10,6 +10,7 @@ import {
   type GerenciaAvailabilitySummary,
 } from "@/lib/conversionsDb";
 import { computeStatsTruthMetrics } from "@/lib/conversionStats";
+import { UNKNOWN_MANAGER, type ConversionManagerDirectory } from "@/lib/conversionManagers";
 import { formatCurrencyAmount, type ReportingCurrency } from "@/lib/currency";
 import CustomSelect from "@/components/ui/CustomSelect";
 
@@ -20,6 +21,7 @@ type Props = {
   activePhonesByGerenciaLabel?: Record<string, string[]>;
   landingOptions?: LandingPerformanceFilterOption[];
   globalRows?: ConversionRow[];
+  managerDirectory?: ConversionManagerDirectory;
   globalRange?: FetchDateRange | null;
   globalGerenciaLabels?: string[];
   globalRefreshing?: boolean;
@@ -38,6 +40,7 @@ export type LandingPerformanceFilterOption = {
 };
 
 type Row = {
+  key: string;
   label: string;
   contactos: number;
   pctInicioConversacion: number;
@@ -196,6 +199,7 @@ export default function GerenciasPerformancePanel({
   fetchConversionsForMonth,
   fetchAvailabilityForMonth,
   gerenciaByPhone,
+  managerDirectory,
   landingOptions = [],
   globalRows,
   globalRange,
@@ -221,7 +225,12 @@ export default function GerenciasPerformancePanel({
   const [metaAdsOnly, setMetaAdsOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
-  const costStorageKey = `gerencias-performance-costs:v2:${storageKey}:${currency}`;
+  const groupedByManager = Boolean(managerDirectory);
+  const groupLabel = groupedByManager ? "Gerente" : "Gerencia (ID)";
+  const reportLabel = groupedByManager ? "Desempeño por Gerente" : "Desempeño por Gerencias";
+  const costStorageKey = groupedByManager
+    ? `pbadmin-manager-performance-costs:v1:${storageKey}:${currency}`
+    : `gerencias-performance-costs:v2:${storageKey}:${currency}`;
   const monthSelectOptions = useMemo(() => monthOptions(), []);
   const selectedLanding = useMemo(
     () => landingOptions.find((option) => option.id === landingFilter) ?? null,
@@ -241,7 +250,7 @@ export default function GerenciasPerformancePanel({
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(costStorageKey) ??
-        (currency === "ARS"
+        (!groupedByManager && currency === "ARS"
           ? window.localStorage.getItem(`gerencias-performance-costs:v1:${storageKey}`)
           : null);
       setCostByGerencia(raw ? JSON.parse(raw) as Record<string, string> : {});
@@ -250,7 +259,7 @@ export default function GerenciasPerformancePanel({
     } finally {
       setCostStorageReadyKey(costStorageKey);
     }
-  }, [costStorageKey, currency, storageKey]);
+  }, [costStorageKey, currency, storageKey, groupedByManager]);
 
   useEffect(() => {
     if (costStorageReadyKey !== costStorageKey) return;
@@ -293,16 +302,16 @@ export default function GerenciasPerformancePanel({
       ? new Set(globalGerenciaLabels)
       : null;
     const allLabels = new Set<string>();
-    if (selectedGlobalLabelSet) {
+    if (!managerDirectory && selectedGlobalLabelSet) {
       for (const label of selectedGlobalLabelSet) allLabels.add(label);
-    } else if (!useGlobalFilters && selectedLandingLabelSet) {
+    } else if (!managerDirectory && !useGlobalFilters && selectedLandingLabelSet) {
       for (const label of selectedLandingLabelSet) allLabels.add(label);
-    } else {
+    } else if (!managerDirectory) {
       for (const labels of Object.values(gerenciaByPhone)) {
         for (const label of labels) allLabels.add(label);
       }
     }
-    for (const row of availabilityRows) {
+    for (const row of managerDirectory ? [] : availabilityRows) {
       if (selectedGlobalLabelSet) {
         if (selectedGlobalLabelSet.has(row.label)) allLabels.add(row.label);
       } else if (!selectedLandingLabelSet || selectedLandingLabelSet.has(row.label)) {
@@ -330,7 +339,7 @@ export default function GerenciasPerformancePanel({
         )
       )
     ));
-    for (const row of cleanRows) {
+    for (const row of managerDirectory ? [] : cleanRows) {
       const labels = getConversionGerenciaLabels(row, gerenciaByPhone);
       if (labels.length === 0) continue;
       const targetLabels = selectedGlobalLabelSet
@@ -353,6 +362,29 @@ export default function GerenciasPerformancePanel({
       }
     }
 
+    if (managerDirectory) {
+      for (const row of cleanRows) {
+        const keys = new Set((["contact", "lead", "registration", "purchase"] as const)
+          .map(stage => managerDirectory.key(row, stage)));
+        for (const key of keys) {
+          const scoped = managerDirectory.scope(row, key, gerenciaByPhone);
+          if (!scoped) continue;
+          allLabels.add(key);
+          const bucket = rowsByGerencia.get(key) ?? [];
+          bucket.push(scoped);
+          rowsByGerencia.set(key, bucket);
+        }
+      }
+    }
+    const managerAvailability = new Map<string, {samples: number; active: number}>();
+    if (managerDirectory) for (const item of availabilityRows) {
+      if (selectedGlobalLabelSet && !selectedGlobalLabelSet.has(item.label)) continue;
+      const key = managerDirectory.agencyOwner(String(item.gerenciaExternalId ?? ""));
+      const total = managerAvailability.get(key) ?? {samples: 0, active: 0};
+      total.samples += item.sampleCount;
+      total.active += item.activeSampleCount;
+      managerAvailability.set(key, total);
+    }
     return Array.from(allLabels)
       .sort((a, b) => a.localeCompare(b, "es"))
       .map((label) => {
@@ -369,21 +401,23 @@ export default function GerenciasPerformancePanel({
         const cargas = truth.totalPurchases;
         const montoCargado = truth.totalRevenue;
         const availability = findAvailabilityForLabel(label, availabilityByLabel, availabilityById);
+        const total = managerAvailability.get(label);
         return {
-          label,
+          key: label,
+          label: managerDirectory?.label(label) ?? label,
           contactos,
           pctInicioConversacion: contactos > 0 ? (mensajes / contactos) * 100 : 0,
           mensajes,
           cargas,
           montoCargado,
-          disponibilidad: availability?.availabilityPct ?? null,
+          disponibilidad: managerDirectory ? (total?.samples ? total.active / total.samples * 100 : null) : availability?.availabilityPct ?? null,
           pctCarga: mensajes > 0 ? (truth.firstLoadPurchasersLinkedToLead / mensajes) * 100 : 0,
           pctRecarga: truth.firstLoadPurchasersLinkedToLead > 0
             ? (truth.repeatFromFirstInRange / truth.firstLoadPurchasersLinkedToLead) * 100
             : 0,
         };
       });
-  }, [availabilityRows, gerenciaByPhone, globalGerenciaLabels, globalRows, metaAdsOnly, premiumThreshold, rows, selectedLanding, selectedLandingLabelSet, useGlobalFilters]);
+  }, [availabilityRows, gerenciaByPhone, globalGerenciaLabels, globalRows, managerDirectory, metaAdsOnly, premiumThreshold, rows, selectedLanding, selectedLandingLabelSet, useGlobalFilters]);
 
   const effectiveLoading = loading || globalRefreshing;
 
@@ -396,7 +430,7 @@ export default function GerenciasPerformancePanel({
   const totals = useMemo(() => {
     return visiblePerformanceRows.reduce(
       (acc, row) => {
-        const cost = parseAmount(costByGerencia[`${month}::${row.label}`] ?? "");
+        const cost = parseAmount(costByGerencia[`${month}::${row.key}`] ?? "");
         const gasto = row.mensajes * cost;
         return {
           contactos: acc.contactos + row.contactos,
@@ -432,13 +466,14 @@ export default function GerenciasPerformancePanel({
     setCostByGerencia((prev) => {
       const next = { ...prev };
       for (const row of visiblePerformanceRows) {
-        next[`${month}::${row.label}`] = globalCost;
+        if (row.key === UNKNOWN_MANAGER) continue;
+        next[`${month}::${row.key}`] = globalCost;
       }
       return next;
     });
   };
 
-  const getCost = useCallback((row: Row) => parseAmount(costByGerencia[`${month}::${row.label}`] ?? ""), [costByGerencia, month]);
+  const getCost = useCallback((row: Row) => parseAmount(costByGerencia[`${month}::${row.key}`] ?? ""), [costByGerencia, month]);
   const getGasto = useCallback((row: Row) => row.mensajes * getCost(row), [getCost]);
   const getRoas = useCallback((row: Row) => {
     const gasto = getGasto(row);
@@ -486,7 +521,7 @@ export default function GerenciasPerformancePanel({
     try {
       const { jsPDF } = await import("jspdf");
       const periodLabel = useGlobalFilters ? formatRangeLabel(globalRange) : monthLabel(month);
-      const visibleTitle = `Desempeno por Gerencias - ${periodLabel}`;
+      const visibleTitle = `${reportLabel} - ${periodLabel}`;
       const reportTitle = `${visibleTitle} - ${currency}`;
       const landingLabel = useGlobalFilters ? "Filtro global" : selectedLanding?.name || "Todas las landings";
       const filters = [
@@ -500,7 +535,7 @@ export default function GerenciasPerformancePanel({
       ];
 
       const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
-      doc.setProperties({ title: reportTitle, subject: "Reporte de desempeno por gerencias" });
+      doc.setProperties({ title: reportTitle, subject: reportLabel });
 
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
@@ -531,7 +566,7 @@ export default function GerenciasPerformancePanel({
       };
 
       const columns = [
-        { key: "label", label: "Gerencia (ID)", width: showRoas ? 36 : 42, align: "left" as const },
+        { key: "label", label: groupLabel, width: showRoas ? 36 : 42, align: "left" as const },
         { key: "disponibilidad", label: "Disponibilidad", width: showRoas ? 22 : 25, align: "center" as const },
         { key: "contactos", label: "Contactos", width: showRoas ? 17 : 20, align: "center" as const },
         { key: "inicio", label: "% inicio conversación", width: showRoas ? 23 : 26, align: "center" as const },
@@ -768,7 +803,7 @@ export default function GerenciasPerformancePanel({
   return (
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 sm:p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h3 className="w-full shrink-0 text-sm font-semibold text-zinc-100 md:w-auto md:mr-1">Desempeño por Gerencias</h3>
+        <h3 className="w-full shrink-0 text-sm font-semibold text-zinc-100 md:w-auto md:mr-1">{reportLabel}</h3>
         {!useGlobalFilters && (
           <>
         <CustomSelect
@@ -810,8 +845,8 @@ export default function GerenciasPerformancePanel({
         <input
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Buscar gerencia o ID..."
-          aria-label="Buscar gerencia por nombre o ID"
+          placeholder={managerDirectory ? "Buscar gerente o ID..." : "Buscar gerencia o ID..."}
+          aria-label={managerDirectory ? "Buscar gerente por nombre o ID" : "Buscar gerencia por nombre o ID"}
           className="h-8 w-full min-w-0 shrink-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 text-xs text-zinc-100 placeholder:text-zinc-500 md:ml-auto md:w-[190px] lg:w-[205px]"
         />
         <button
@@ -853,7 +888,7 @@ export default function GerenciasPerformancePanel({
             </colgroup>
             <thead className="bg-zinc-800/95">
               <tr>
-                <th className="px-1.5 py-2"><SortHeader sort="label">Gerencia (ID)</SortHeader></th>
+                <th className="px-1.5 py-2"><SortHeader sort="label">{groupLabel}</SortHeader></th>
                 <th className="px-1.5 py-2">
                   <SortHeader sort="disponibilidad">Disponibilidad</SortHeader>
                 </th>
@@ -894,18 +929,20 @@ export default function GerenciasPerformancePanel({
               {visiblePerformanceRows.length === 0 ? (
                 <tr>
                   <td colSpan={columnCount} className="px-3 py-8 text-center text-zinc-500">
-                    {searchTerm.trim()
-                      ? "No hay gerencias que coincidan con la busqueda."
-                      : "No hay gerencias configuradas para comparar."}
+                    {managerDirectory
+                      ? "No hay resultados por gerente."
+                      : searchTerm.trim()
+                        ? "No hay gerencias que coincidan con la busqueda."
+                        : "No hay gerencias configuradas para comparar."}
                   </td>
                 </tr>
               ) : sortedRows.map((row) => {
-                const costKey = `${month}::${row.label}`;
+                const costKey = `${month}::${row.key}`;
                 const costRaw = costByGerencia[costKey] ?? "";
                 const gasto = getGasto(row);
                 const roas = getRoas(row);
                 return (
-                  <tr key={row.label} className="bg-zinc-950/40">
+                  <tr key={row.key} className="bg-zinc-950/40">
                     <td className="px-1.5 py-2 text-center font-medium text-zinc-100" title={row.label}>
                       <div className="truncate">{row.label}</div>
                     </td>
@@ -923,7 +960,7 @@ export default function GerenciasPerformancePanel({
                     <td className="px-1.5 py-2 text-center text-zinc-200">{formatPercent(row.pctCarga)}</td>
                     <td className="px-1.5 py-2 text-center text-zinc-200">{formatPercent(row.pctRecarga)}</td>
                     <td className="px-1.5 py-2 text-center">
-                      <input
+                      {row.key === UNKNOWN_MANAGER ? "–" : <input
                         value={costRaw}
                         onChange={(e) => {
                           const value = e.target.value;
@@ -932,7 +969,7 @@ export default function GerenciasPerformancePanel({
                         inputMode="decimal"
                         placeholder="0"
                         className="h-7 w-16 rounded border border-zinc-700 bg-zinc-900 px-1.5 text-center text-[10px] text-zinc-100"
-                      />
+                      />}
                     </td>
                     <td className="px-1.5 py-2 text-center font-semibold text-emerald-300">{formatCurrencyAmount(gasto, currency)}</td>
                     {showRoas && (

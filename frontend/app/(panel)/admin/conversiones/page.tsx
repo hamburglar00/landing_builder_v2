@@ -35,6 +35,7 @@ import { generateDemoConversions } from "@/lib/demoData";
 import { DashboardSkeleton, PanelSkeleton } from "@/components/ui/DashboardSkeleton";
 import { PageHeader } from "@/components/ui/PanelPrimitives";
 import { useAppConfirm } from "@/components/ui/AppConfirmDialog";
+import { ALL_MANAGERS, conversionManagerDirectory } from "@/lib/conversionManagers";
 import type { LandingPerformanceFilterOption } from "@/components/conversiones/GerenciasPerformancePanel";
 import DateRangeFilter, {
   type DateRange,
@@ -448,19 +449,27 @@ export default function AdminConversionesPage() {
       : rawJourneyStarts.filter((row) => normalizeCurrencyCode(row.workspace_currency) === currencyScope),
     [rawJourneyStarts, currencyScope],
   );
-  const activeConversions = useMemo(() => filterConversionsByActivityRange(scopedConversions, dateRange), [scopedConversions, dateRange]);
+  const [managerFilter, setManagerFilter] = useState(ALL_MANAGERS);
+  const [draftManagerFilter, setDraftManagerFilter] = useState(ALL_MANAGERS);
+  const managerDirectory = useMemo(() => conversionManagerDirectory(scopedConversions), [scopedConversions]);
+  const managerConversions = useMemo(() => managerFilter === ALL_MANAGERS ? scopedConversions :
+    scopedConversions.flatMap(row => {
+      const scoped = managerDirectory.scope(row, managerFilter, gerenciaByPhone);
+      return scoped ? [scoped] : [];
+    }), [scopedConversions, managerFilter, managerDirectory, gerenciaByPhone]);
+  const activeConversions = useMemo(() => filterConversionsByActivityRange(managerConversions, dateRange), [managerConversions, dateRange]);
   const activeFunnel = useMemo(
     () => buildFunnelContactsFromConversions(activeConversions),
     [activeConversions],
   );
   const premiumThreshold = getPremiumThreshold(config, reportingCurrency);
   const statsConversions = useMemo(
-    () => scopeStatisticsStages(scopedConversions.filter((r) => !String(r.test_event_code ?? "").trim()), dateRange),
-    [scopedConversions, dateRange],
+    () => scopeStatisticsStages(managerConversions.filter((r) => !String(r.test_event_code ?? "").trim()), dateRange),
+    [managerConversions, dateRange],
   );
   const statsAllConversions = useMemo(
-    () => scopedConversions.filter((r) => !String(r.test_event_code ?? "").trim()),
-    [scopedConversions],
+    () => managerConversions.filter((r) => !String(r.test_event_code ?? "").trim()),
+    [managerConversions],
   );
   const statsLandingOptions = useMemo(() => {
     const set = new Set<string>();
@@ -516,7 +525,7 @@ export default function AdminConversionesPage() {
   }, [statsAllConversions, scopedJourneyStarts]);
   const statsGerenciaOptions = useMemo(() => {
     const set = new Set<string>();
-    for (const r of statsAllConversions) {
+    for (const r of scopedConversions) {
       const labels = getConversionGerenciaLabels(r, gerenciaByPhone);
       for (const label of labels) set.add(label);
     }
@@ -525,7 +534,7 @@ export default function AdminConversionesPage() {
       for (const label of labels) set.add(label);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
-  }, [statsAllConversions, scopedJourneyStarts, gerenciaByPhone]);
+  }, [scopedConversions, scopedJourneyStarts, gerenciaByPhone]);
   const statsSourcePlatformOptions = useMemo(() => {
     if (tab === "estadisticas" && statisticsChannel === "atrio") return ["landing"];
     const set = new Set<string>();
@@ -701,6 +710,7 @@ export default function AdminConversionesPage() {
   }, [statsAllConversions, effectiveStatsLandingFilter, statsPixelFilter, statsTrackingFilterKind, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, gerenciaByPhone]);
   const statsJourneyStartsFiltered = useMemo(() => {
     return statsJourneyStartsWithAttribution.filter((r) => {
+      if (!managerDirectory.matchesStart(r, managerFilter)) return false;
       const byLanding = effectiveStatsLandingFilter === "__all__" || String(r.landing_name ?? "").trim() === effectiveStatsLandingFilter;
       const byPixel = statsPixelFilter === "__all__" || trackingFilterValue(r, statsTrackingFilterKind) === statsPixelFilter;
       const assignedPhone = normalizePhone(r.telefono_asignado);
@@ -718,7 +728,7 @@ export default function AdminConversionesPage() {
       const byDevice = statsDeviceFilter === "__all__" || String(r.device_type ?? "").trim().toLowerCase() === statsDeviceFilter;
       return byLanding && byPixel && byGerencia && byTelefono && byFromMetaAds && bySourcePlatform && bySexo && byAttribution && byDevice;
     });
-  }, [statsJourneyStartsWithAttribution, effectiveStatsLandingFilter, statsPixelFilter, statsTrackingFilterKind, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, gerenciaByPhone]);
+  }, [statsJourneyStartsWithAttribution, managerDirectory, managerFilter, effectiveStatsLandingFilter, statsPixelFilter, statsTrackingFilterKind, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, gerenciaByPhone]);
   const showJourneyStartStats = true;
   const filteredPhoneSet = useMemo(
     () => new Set(
@@ -854,7 +864,7 @@ export default function AdminConversionesPage() {
   );
   useEffect(() => {
     setTablePage(1);
-  }, [tableSearch, dateRange, effectiveStatsLandingFilter, statsPixelFilter, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, demoMode, currencyScope]);
+  }, [tableSearch, managerFilter, dateRange, effectiveStatsLandingFilter, statsPixelFilter, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, demoMode, currencyScope]);
   useEffect(() => {
     if (tablePage > totalTablePages) setTablePage(totalTablePages);
   }, [tablePage, totalTablePages]);
@@ -1305,9 +1315,9 @@ export default function AdminConversionesPage() {
             {(tab === "funnel" || tab === "tabla" || tab === "estadisticas" || tab === "desempeno") && (
               <button
                 type="button"
-                onClick={openStatsFilterModal}
+                onClick={() => { setDraftManagerFilter(managerFilter); openStatsFilterModal(); }}
                 className={`col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition sm:col-span-1 sm:h-7 ${
-                  hasStatsFiltersApplied
+                  (hasStatsFiltersApplied || managerFilter !== ALL_MANAGERS)
                     ? "border-emerald-700 bg-emerald-950/40 text-emerald-300"
                     : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
                 }`}
@@ -1317,20 +1327,20 @@ export default function AdminConversionesPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M7 12h10M10 18h4" />
                 </svg>
                 Aplicar filtros
-                {hasStatsFiltersApplied && (
+                {(hasStatsFiltersApplied || managerFilter !== ALL_MANAGERS) && (
                   <>
                     <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
-                      {statsFiltersCount}
+                      {statsFiltersCount + Number(managerFilter !== ALL_MANAGERS)}
                     </span>
                     <span
                       role="button"
                       tabIndex={0}
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); clearAllStatsFilters(); }}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setManagerFilter(ALL_MANAGERS); clearAllStatsFilters(); }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           e.stopPropagation();
-                          clearAllStatsFilters();
+                          setManagerFilter(ALL_MANAGERS); clearAllStatsFilters();
                         }
                       }}
                       className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-red-500/70 bg-red-950/70 text-[10px] font-bold leading-none text-red-200 hover:bg-red-900/80"
@@ -1349,6 +1359,15 @@ export default function AdminConversionesPage() {
       )}
       {statsFilterModalOpen && (
         <ConversionFiltersModal
+          manager={{
+            value: draftManagerFilter,
+            options: managerDirectory.options,
+            onChange: (value) => {
+              setDraftManagerFilter(value);
+              setDraftGerenciaFilter(draftGerenciaFilter.filter(id =>
+                value === ALL_MANAGERS || managerDirectory.agencyOwner(id) === value));
+            },
+          }}
           landingOriginOnly={tab === "estadisticas" && statisticsChannel === "atrio"}
           title="Filtros de estadisticas"
           pixelConfigs={pixelConfigs}
@@ -1368,7 +1387,7 @@ export default function AdminConversionesPage() {
           options={{
             landings: statsLandingOptions,
             pixels: draftStatsPixelOptions,
-            gerencias: statsGerenciaOptions.map((value) => ({ value, label: value })),
+            gerencias: statsGerenciaOptions.map((value) => ({ value, label: value })).filter(option => draftManagerFilter === ALL_MANAGERS || managerDirectory.agencyOwner(option.value) === draftManagerFilter),
             phones: statsTelefonoOptions,
             sourcePlatforms: statsSourcePlatformOptions,
             sexes: statsSexoOptions,
@@ -1391,7 +1410,7 @@ export default function AdminConversionesPage() {
             ads: setDraftAdFilter,
           }}
           onClose={() => setStatsFilterModalOpen(false)}
-          onApply={applyStatsFilters}
+          onApply={() => { setManagerFilter(draftManagerFilter); applyStatsFilters(); }}
         />
       )}
       {demoMode && (
@@ -1617,6 +1636,7 @@ export default function AdminConversionesPage() {
             activePhonesByGerenciaLabel={activePhonesByGerenciaLabel}
             landingOptions={performanceLandingOptions}
             globalRows={statsConversionsFiltered}
+            managerDirectory={managerDirectory}
             globalRange={dateRange}
             globalGerenciaLabels={selectedPerformanceGerenciaLabels}
             globalRefreshing={refreshingTable}

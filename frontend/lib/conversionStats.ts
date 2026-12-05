@@ -162,6 +162,10 @@ function phoneScopedIdentityKey(row: ConversionRow, stage: JourneyStage): string
 }
 
 export function adJourneyKey(row: ConversionRow, stage: JourneyStage): string {
+  const root = stage === "purchase"
+    ? row.purchase_pbadmin_journey_id
+    : row.pbadmin_administration_id && row.pbadmin_user_id && /^[a-z0-9]+-[a-z0-9]+$/i.test(row.promo_code ?? "") ? row.id : null;
+  if (root) return `${row.user_id}::pbadmin-journey:${root}`;
   const promo = keyPart("promo", row.promo_code) || keyPart("promo", `${stage}:${row.id || row.created_at}`);
   const scopedIdentity = phoneScopedIdentityKey(row, stage);
   return `${cleanText(row.user_id)}::${scopedIdentity}::${promo}`;

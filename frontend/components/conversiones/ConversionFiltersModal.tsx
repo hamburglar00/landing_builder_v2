@@ -60,6 +60,7 @@ type ConversionFilterChanges = {
 };
 
 type ConversionFiltersModalProps = {
+  manager?: { value: string; options: readonly ConversionFilterOption[]; onChange: (value: string) => void };
   landingOriginOnly?: boolean;
   title: string;
   draft: ConversionFilterDraft;
@@ -258,6 +259,7 @@ function sourcePlatformOptions(values: readonly string[]): ConversionFilterOptio
 
 export default function ConversionFiltersModal({
   title,
+  manager,
   draft,
   options,
   onChange,
@@ -339,6 +341,14 @@ export default function ConversionFiltersModal({
                 options={trackingFilterOptions(options.pixels, trackingKind, pixelConfigs)}
                 onChange={onChange.pixel}
               />
+              {manager && <FilterField
+                id="conversion-filter-manager"
+                label="Gerente"
+                value={manager.value}
+                allLabel="Todos los gerentes"
+                options={manager.options}
+                onChange={manager.onChange}
+              />}
               <SearchableCheckboxField
                 id="conversion-filter-gerencia"
                 label="Gerencia (ID)"
