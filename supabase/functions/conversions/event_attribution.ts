@@ -2,6 +2,7 @@ export type PromoGerenciaCoherence =
   | "coherent"
   | "unverifiable"
   | "not_found"
+  | "player_account_conflict"
   | "player_phone_conflict"
   | "gerencia_conflict";
 
@@ -186,26 +187,29 @@ export function choosePurchaseJourney(input: {
   receiverLeadHasTrustedPromo?: boolean;
   receiverContactId?: string | null;
   hasPreviousPurchase: boolean;
+  accountIdentified?: boolean;
 }): PurchaseJourneyDecision {
+  const historicalType = input.hasPreviousPurchase ? "repeat" : "first";
   if (input.promoRowId && canUsePromoForJourney(input.promoCoherence)) {
     if (input.promoRowAlreadyPurchased) {
+      const purchaseType = input.accountIdentified ? historicalType : "repeat";
       return {
         targetId: null,
-        purchaseType: "repeat",
-        matchMethod: "created_repeat",
+        purchaseType,
+        matchMethod: purchaseType === "first" ? "created_first" : "created_repeat",
       };
     }
     return {
       targetId: input.promoRowId,
-      purchaseType: "first",
+      purchaseType: input.accountIdentified ? historicalType : "first",
       matchMethod: "promo_code",
     };
   }
 
   if (input.receiverLeadId && input.receiverLeadIsEligible) {
-    const purchaseType = input.receiverLeadHasTrustedPromo
+    const purchaseType = !input.accountIdentified && input.receiverLeadHasTrustedPromo
       ? "first"
-      : (input.hasPreviousPurchase ? "repeat" : "first");
+      : historicalType;
     return {
       targetId: input.receiverLeadId,
       purchaseType,
@@ -216,14 +220,14 @@ export function choosePurchaseJourney(input: {
   if (input.receiverContactId) {
     return {
       targetId: input.receiverContactId,
-      purchaseType: input.hasPreviousPurchase ? "repeat" : "first",
+      purchaseType: historicalType,
       matchMethod: "receiver_contact",
     };
   }
 
   return {
     targetId: null,
-    purchaseType: input.hasPreviousPurchase ? "repeat" : "first",
+    purchaseType: historicalType,
     matchMethod: input.hasPreviousPurchase ? "created_repeat" : "created_first",
   };
 }

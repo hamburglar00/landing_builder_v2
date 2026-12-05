@@ -12,7 +12,9 @@ import {
   buildMetaRequest,
   type ConversionRow as SharedConversionRow,
   type ConversionsConfig as SharedConversionsConfig,
+  casinoAccountUsername,
   findFirstPurchaseEventTime,
+  purchaseHistoryQuery,
   generateEventId as sharedGenerateEventId,
   normalizeCtwaClid,
   normalizeCurrencyCode,
@@ -873,6 +875,21 @@ function promoJourneyGerenciaId(
   return Number.isInteger(assigned) && assigned > 0 ? assigned : null;
 }
 
+function purchaseLineageMatchesAccount(
+  row: ConversionRow,
+  accountUsername: string | undefined,
+  gerenciaId: number | null,
+): boolean {
+  if (accountUsername === undefined) return true; // Other event handlers retain their own matching rules.
+  if (row.estado === "purchase" && gerenciaId && row.purchase_gerencia_id && row.purchase_gerencia_id !== gerenciaId) {
+    return false;
+  }
+  if (!accountUsername) return true;
+  const username = [row.purchase_player_username, row.registration_player_username, row.lead_player_username]
+    .map(value => casinoAccountUsername(value, row.phone)).find(Boolean);
+  return !username || username === accountUsername;
+}
+
 function rowBelongsToGerencia(row: ConversionRow, gerenciaId: number): boolean {
   return [
     row.purchase_gerencia_id,
@@ -908,6 +925,7 @@ async function findLatestRowForEventGerencia(
   phone: string,
   gerenciaId: number | null,
   stage: "lead" | "purchase",
+  accountUsername?: string,
 ): Promise<ConversionRow | null> {
   let query = db
     .from("conversions")
@@ -926,6 +944,7 @@ async function findLatestRowForEventGerencia(
   const rows = (data ?? []) as ConversionRow[];
   if (!gerenciaId) return rows[0] ?? null;
   return rows.find((row) => {
+    if (!purchaseLineageMatchesAccount(row, accountUsername, gerenciaId)) return false;
     const eventId = Number(
       stage === "lead" ? row.lead_gerencia_id : row.purchase_gerencia_id,
     );
@@ -941,6 +960,7 @@ async function findLatestTrustedGerenciaLineage(
   userId: string,
   phone: string,
   gerenciaId: number | null,
+  accountUsername?: string,
 ): Promise<ConversionRow | null> {
   if (!gerenciaId) return null;
   const { data } = await db
@@ -954,7 +974,9 @@ async function findLatestTrustedGerenciaLineage(
     .order("created_at", { ascending: false })
     .limit(100);
   return ((data ?? []) as ConversionRow[]).find(
-    (row) => rowIsTrustedLineageForGerencia(row, gerenciaId),
+    (row) =>
+      purchaseLineageMatchesAccount(row, accountUsername, gerenciaId) &&
+      rowIsTrustedLineageForGerencia(row, gerenciaId),
   ) ?? null;
 }
 
@@ -1076,6 +1098,7 @@ async function findLatestNamedTrustedGerenciaLineage(
   userId: string,
   phone: string,
   gerenciaId: number | null,
+  accountUsername?: string,
 ): Promise<ConversionRow | null> {
   if (!gerenciaId) return null;
   const { data } = await db
@@ -1090,6 +1113,7 @@ async function findLatestNamedTrustedGerenciaLineage(
     .limit(100);
   return ((data ?? []) as ConversionRow[]).find(
     (row) =>
+      purchaseLineageMatchesAccount(row, accountUsername, gerenciaId) &&
       rowIsTrustedLineageForGerencia(row, gerenciaId) &&
       Boolean(norm(row.fn) || norm(row.ln)),
   ) ?? null;
@@ -3325,10 +3349,7 @@ function resolvePurchaseType(
   row: Pick<ConversionRow, "purchase_type">,
   customData?: Record<string, unknown>,
 ): "first" | "repeat" {
-  return customData?.purchase_type === "repeat" ||
-      row.purchase_type === "repeat"
-    ? "repeat"
-    : "first";
+  return row.purchase_type ?? (customData?.purchase_type === "repeat" ? "repeat" : "first");
 }
 
 async function resolveChatraceCapiConfig(
@@ -3894,6 +3915,7 @@ async function sendToMetaCAPI(
         row.phone,
         row.currency,
         rowId,
+        row,
       );
     } catch (error) {
       await db.from("conversions").update({ purchase_status_capi: "error" })
@@ -4139,9 +4161,10 @@ async function sendToMetaCAPI(
     return false;
   }
 
-  const canonicalCustomData = eventName === "Purchase"
+  const canonicalCustomData: Record<string, unknown> | undefined = eventName === "Purchase"
     ? {
       ...(customData ?? {}),
+      purchase_type: purchaseType,
       currency: normalizeCurrencyCode(
         row.currency,
         customData?.currency ?? effectiveConfig.meta_currency,
@@ -6430,6 +6453,16 @@ async function handleCompleteRegistration(
   );
 }
 
+async function attachPurchaseToOpenJourney(
+  db: SupabaseClient, targetId: string, updates: Record<string, unknown>,
+): Promise<boolean> {
+  const { count, error } = await db.from("conversions")
+    .update(updates, { count: "exact" }).eq("id", targetId).neq("estado", "purchase")
+    .or("purchase_event_id.eq.,purchase_event_id.is.null");
+  if (error) throw error;
+  return count === 1;
+}
+
 async function handlePurchase(
   db: SupabaseClient,
   p: Params,
@@ -6437,6 +6470,7 @@ async function handlePurchase(
   config: ConversionsConfig,
   pixelConfigs: PixelConfigRow[],
   ctx?: ProcessingContext,
+  existingClaim?: PurchaseEventClaim,
 ): Promise<Response> {
   const cleanPhone = sanitizePhone(p.phone);
   const inboundMetaPixelId = norm(p.meta_pixel_id || p.pixel_id);
@@ -6486,7 +6520,7 @@ async function handlePurchase(
   const purchasePayloadRaw = JSON.stringify(p);
   const coelsaId = normalizeCoelsaId(p.coelsa_id);
   const transactionId = normalizeTransactionId(p.transaction_id);
-  const purchaseClaim = await claimPurchaseEvent(db, landing.user_id, p);
+  const purchaseClaim = existingClaim ?? await claimPurchaseEvent(db, landing.user_id, p);
   if (!purchaseClaim.claimed) {
     if (
       purchaseIngestRequests.has(db) &&
@@ -6553,26 +6587,21 @@ async function handlePurchase(
       { eventGerencia, promoCode },
     );
   const preliminaryWorkspaceCurrency = preliminaryWorkspaceResolution.currency;
+  const purchaseAccount = {
+    purchase_gerencia_id: eventGerencia.gerencia_id,
+    purchase_player_username: purchasePlayerUsername,
+  };
+  const accountUsername = eventGerencia.gerencia_id
+    ? casinoAccountUsername(purchasePlayerUsername, cleanPhone)
+    : "";
   let latestPurchaseRow: ConversionRow | null = null;
-  if (cleanPhone) {
-    let latestPurchaseQuery = db
-      .from("conversions")
-      .select("*")
-      .eq("user_id", landing.user_id)
-      .eq("phone", cleanPhone)
-      .eq("estado", "purchase")
-      .order("created_at", { ascending: false })
-      .limit(1);
-    if (preliminaryWorkspaceCurrency) {
-      latestPurchaseQuery = latestPurchaseQuery.eq(
-        "currency",
-        preliminaryWorkspaceCurrency,
-      );
-    }
-    const { data } = await latestPurchaseQuery.maybeSingle();
-    latestPurchaseRow = data as ConversionRow | null;
+  if (cleanPhone || accountUsername) {
+    const { data, error } = await purchaseHistoryQuery(
+      db, "*", landing.user_id, cleanPhone, preliminaryWorkspaceCurrency, purchaseAccount,
+    ).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (error) throw error;
+    latestPurchaseRow = data as unknown as ConversionRow | null;
   }
-  const latestGlobalPurchase = latestPurchaseRow as ConversionRow | null;
   const hasPreviousPurchase = !!latestPurchaseRow;
   const receiverLeadRow = cleanPhone
     ? await findLatestRowForEventGerencia(
@@ -6581,6 +6610,7 @@ async function handlePurchase(
       cleanPhone,
       eventGerencia.gerencia_id,
       "lead",
+      accountUsername,
     )
     : null;
   const receiverPurchaseRow = cleanPhone
@@ -6590,6 +6620,7 @@ async function handlePurchase(
       cleanPhone,
       eventGerencia.gerencia_id,
       "purchase",
+      accountUsername,
     )
     : null;
   const receiverPurchaseLineage = !eventGerencia.gerencia_id ||
@@ -6605,6 +6636,7 @@ async function handlePurchase(
       landing.user_id,
       cleanPhone,
       eventGerencia.gerencia_id,
+      accountUsername,
     )
     : null;
   const namedReceiverLineage = cleanPhone && (!payloadFn || !payloadLn)
@@ -6613,6 +6645,7 @@ async function handlePurchase(
       landing.user_id,
       cleanPhone,
       eventGerencia.gerencia_id,
+      accountUsername,
     )
     : null;
   const leadIsAfterLatestPurchase = !!(
@@ -6646,7 +6679,8 @@ async function handlePurchase(
     new Date(rawReceiverContactRow.created_at).getTime() >
       new Date(latestPurchaseRow.created_at).getTime()
   );
-  const receiverContactRow = !latestPurchaseRow || contactIsAfterLatestPurchase
+  const receiverContactRow = rawReceiverContactRow && (!latestPurchaseRow || contactIsAfterLatestPurchase) &&
+      purchaseLineageMatchesAccount(rawReceiverContactRow, accountUsername, eventGerencia.gerencia_id)
     ? rawReceiverContactRow
     : null;
 
@@ -6744,6 +6778,10 @@ async function handlePurchase(
         });
       }
     }
+    if (promoRow && canUsePromoForJourney(promoCoherence) && !purchaseLineageMatchesAccount(promoRow, accountUsername, eventGerencia.gerencia_id)) {
+      promoCoherence = "player_account_conflict";
+      whatsappCloudApiAssignmentLineage = null;
+    }
   } else if (promoCode) {
     const fallbackCandidateId = receiverLeadRow?.id ?? latestPurchaseRow?.id ??
       undefined;
@@ -6789,10 +6827,9 @@ async function handlePurchase(
     );
   }
 
-  if (
-    promoCoherence === "gerencia_conflict" ||
-    promoCoherence === "player_phone_conflict"
-  ) {
+  const promoIsConflicting = promoCoherence === "gerencia_conflict" ||
+    promoCoherence === "player_phone_conflict" || promoCoherence === "player_account_conflict";
+  if (promoIsConflicting) {
     await writeLog(
       db,
       landing.user_id,
@@ -6826,6 +6863,7 @@ async function handlePurchase(
     receiverLeadHasTrustedPromo: leadHasTrustedPromo(receiverLeadRow),
     receiverContactId: receiverContactRow?.id,
     hasPreviousPurchase,
+    accountIdentified: Boolean(accountUsername),
   });
   const targetId = decision.targetId;
   const purchaseType = decision.purchaseType;
@@ -6848,7 +6886,7 @@ async function handlePurchase(
         : (promoCodeIsFull && promoCoherence === "not_found" ? promoCode : ""));
   const fallbackSendContactPixel = toBool(
     receiverAttributionSource?.sendContactPixel ??
-      latestGlobalPurchase?.sendContactPixel,
+      latestPurchaseRow?.sendContactPixel,
   );
   let purchaseWorkspaceGuard: WorkspaceGuard | null = null;
 
@@ -6915,7 +6953,7 @@ async function handlePurchase(
             receiverAttributionSource,
             receiverContactRow,
             whatsappCloudApiAssignmentLineage?.row,
-            latestGlobalPurchase,
+            latestPurchaseRow,
           ],
           promoCode,
         },
@@ -6933,8 +6971,7 @@ async function handlePurchase(
     );
     const attributionSourceId =
       norm(existingRow?.lead_attribution_conversion_id) || targetId;
-    const purchaseAttributionStatus = promoCoherence === "gerencia_conflict" ||
-        promoCoherence === "player_phone_conflict"
+    const purchaseAttributionStatus = promoIsConflicting
       ? `promo_${promoCoherence}_${matchMethod}`
       : `${matchMethod}_${promoCoherence}`;
 
@@ -7060,7 +7097,12 @@ async function handlePurchase(
         purchaseWorkspaceGuard.observation,
       );
     }
-    await db.from("conversions").update(updates).eq("id", targetId);
+    // Two independent payments can select the same open campaign row.
+    // Re-evaluate the loser with its original payment claim.
+    if (!await attachPurchaseToOpenJourney(db, targetId, updates)) {
+      if (existingClaim) return textResponse("Purchase en procesamiento; reintento pendiente", 503);
+      return handlePurchase(db, p, landing, config, pixelConfigs, ctx, purchaseClaim);
+    }
 
     const { data: row } = await db.from("conversions").select("*").eq(
       "id",
@@ -7116,10 +7158,11 @@ async function handlePurchase(
       pixelConfigs,
       capiRow.pixel_id,
     );
+    const storedType = capiRow.purchase_type ?? purchaseType;
     const customData = {
       currency: purchaseConfig.meta_currency,
       value: amount,
-      purchase_type: purchaseType,
+      purchase_type: storedType,
     };
 
     await traceUnprotectedPurchase(
@@ -7135,7 +7178,7 @@ async function handlePurchase(
       landing.user_id,
       "handlePurchase",
       "INFO",
-      purchaseType === "first"
+      storedType === "first"
         ? "Primera compra procesada"
         : "Recompra procesada",
       JSON.stringify({
@@ -7147,7 +7190,7 @@ async function handlePurchase(
         agency_id: inboundAgencyId,
         bot_phone: botPhone,
         event_gerencia_id: eventGerencia.gerencia_id,
-        purchase_type: purchaseType,
+        purchase_type: storedType,
         match_method: matchMethod,
       }),
       targetId,
@@ -7155,7 +7198,7 @@ async function handlePurchase(
       undefined,
       safePayloadRaw(p),
       `${
-        purchaseType === "first" ? "primera compra" : "recompra"
+        storedType === "first" ? "primera compra" : "recompra"
       } procesada (match: ${matchMethod})`,
     );
 
@@ -7198,11 +7241,10 @@ async function handlePurchase(
   }
 
   // 4) No existing row was selected: create a first or repeat row according
-  // to the player's global history, but inherit only from the real receiver.
+  // to the buyer's history, inheriting only from the real receiver.
   if (purchaseType === "first") {
-    const firstSource = whatsappCloudApiAssignmentLineage &&
-        canUsePromoForJourney(promoCoherence)
-      ? whatsappCloudApiAssignmentLineage.row
+    const firstSource = promoRow && canUsePromoForJourney(promoCoherence)
+      ? promoRow
       : trustedReceiverLineage;
     const firstPixel = trustedJourneyPixel(firstSource) || inboundMetaPixelId ||
       norm(firstSource?.pixel_id || firstSource?.meta_pixel_id);
@@ -7218,7 +7260,7 @@ async function handlePurchase(
             firstSource,
             promoRow,
             whatsappCloudApiAssignmentLineage?.row,
-            latestGlobalPurchase,
+            latestPurchaseRow,
           ],
           promoCode,
         },
@@ -7316,8 +7358,7 @@ async function handlePurchase(
       purchase_status_capi: "",
       observaciones: appendObservation(
         purchaseWorkspaceGuard.observation,
-        promoCoherence === "gerencia_conflict" ||
-          promoCoherence === "player_phone_conflict"
+        promoIsConflicting
           ? `promo_conflict:${promoCoherence}`
           : "",
       ),
@@ -7406,10 +7447,12 @@ async function handlePurchase(
       pixelConfigs,
       capiRow.pixel_id,
     );
+    const storedType = capiRow.purchase_type ?? "first";
+    const storedMatch = storedType === "repeat" ? "created_repeat" : "created_first";
     const customData = {
       currency: purchaseConfig.meta_currency,
       value: amount,
-      purchase_type: "first",
+      purchase_type: storedType,
     };
 
     await traceUnprotectedPurchase(
@@ -7425,7 +7468,7 @@ async function handlePurchase(
       landing.user_id,
       "handlePurchase",
       "INFO",
-      "Primera compra procesada",
+      "Compra procesada",
       JSON.stringify({
         phone: cleanPhone,
         amount,
@@ -7438,13 +7481,14 @@ async function handlePurchase(
         attribution_source_conversion_id: firstSource?.id ?? null,
         whatsapp_cloud_api_assignment_id:
           whatsappCloudApiAssignmentLineage?.assignmentId ?? null,
-        match_method: "created_first",
+        purchase_type: storedType,
+        match_method: storedMatch,
       }),
       createdId,
       undefined,
       undefined,
       safePayloadRaw(p),
-      "primera compra procesada (match: created_first)",
+      `compra procesada (match: ${storedMatch})`,
     );
 
     if (purchaseWorkspaceGuard?.conflict) {
@@ -7458,7 +7502,7 @@ async function handlePurchase(
         purchasePayloadRaw,
       );
       return textResponse(
-        "Fila PURCHASE procesada. CAPI omitido por conflicto de workspace. match_mode:created_first",
+        `Fila PURCHASE procesada. CAPI omitido por conflicto de workspace. match_mode:${storedMatch}`,
       );
     }
 
@@ -7480,8 +7524,8 @@ async function handlePurchase(
     );
     return textResponse(
       ok
-        ? "No se encontro una fila previa para este PURCHASE (sin match por promo_code ni por fallback phone->lead). Se creo una nueva fila PURCHASE y se proceso correctamente. match_mode:created_first"
-        : "No se encontro una fila previa para este PURCHASE (sin match por promo_code ni por fallback phone->lead). Se creo una nueva fila PURCHASE, pero fallo el envio a Meta CAPI (revisar token, pixel o Logs). match_mode:created_first",
+        ? `Fila PURCHASE creada y procesada. match_mode:${storedMatch}`
+        : `Fila PURCHASE creada. Fallo el envio a Meta CAPI. match_mode:${storedMatch}`,
     );
   }
 
@@ -7520,7 +7564,7 @@ async function handlePurchase(
           repeatSourceRow,
           promoRow,
           whatsappCloudApiAssignmentLineage?.row,
-          latestGlobalPurchase,
+          latestPurchaseRow,
         ],
         promoCode,
       },
@@ -7620,8 +7664,7 @@ async function handlePurchase(
     purchase_status_capi: "",
     observaciones: appendObservation(
       appendObservation("REPEAT", purchaseWorkspaceGuard.observation),
-      promoCoherence === "gerencia_conflict" ||
-        promoCoherence === "player_phone_conflict"
+      promoIsConflicting
         ? `promo_conflict:${promoCoherence}`
         : "",
     ),
@@ -7895,22 +7938,15 @@ async function handleSimplePurchase(
     { eventGerencia },
   );
   const simpleWorkspaceCurrency = simpleWorkspaceResolution.currency;
-  let previousSimplePurchaseQuery = db
-    .from("conversions")
-    .select("id")
-    .eq("user_id", landing.user_id)
-    .eq("phone", cleanPhone)
-    .eq("estado", "purchase")
-    .limit(1);
-  if (simpleWorkspaceCurrency) {
-    previousSimplePurchaseQuery = previousSimplePurchaseQuery.eq(
-      "currency",
-      simpleWorkspaceCurrency,
-    );
-  }
-  const { data: previousSimplePurchase } = await previousSimplePurchaseQuery
-    .maybeSingle();
-  const isRepeatSimple = Boolean(previousSimplePurchase?.id);
+  const purchaseAccount = {
+    purchase_gerencia_id: eventGerencia.gerencia_id,
+    purchase_player_username: purchasePlayerUsername,
+  };
+  const { data: previousSimplePurchase, error: historyError } = await purchaseHistoryQuery(
+    db, "id", landing.user_id, cleanPhone, simpleWorkspaceCurrency, purchaseAccount,
+  ).limit(1).maybeSingle();
+  if (historyError) throw historyError;
+  const isRepeatSimple = Boolean(previousSimplePurchase);
 
   // Legacy payloads without action still inherit only from the real receiver
   // when agency_id/bot_phone are available.
@@ -7922,12 +7958,14 @@ async function handleSimplePurchase(
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  const accountUsername = casinoAccountUsername(purchasePlayerUsername, cleanPhone);
   const srcRow = eventGerencia.gerencia_id
     ? await findLatestTrustedGerenciaLineage(
       db,
       landing.user_id,
       cleanPhone,
       eventGerencia.gerencia_id,
+      accountUsername,
     )
     : (latestAnyRow as ConversionRow | null);
   const namedSimpleLineage =
@@ -7937,6 +7975,7 @@ async function handleSimplePurchase(
         landing.user_id,
         cleanPhone,
         eventGerencia.gerencia_id,
+        accountUsername,
       )
       : null;
   const simpleSourceRow = srcRow as ConversionRow | null;
@@ -7965,7 +8004,7 @@ async function handleSimplePurchase(
       landing,
       {
         eventGerencia,
-        rows: [simpleSourceRow, latestAnyRow as ConversionRow | null],
+        rows: [simpleSourceRow],
       },
     );
   const simpleRowWorkspaceResolution =
@@ -8116,7 +8155,7 @@ async function handleSimplePurchase(
   const customData = {
     currency: effectiveSimpleConfig.meta_currency,
     value: amount,
-    purchase_type: isRepeatSimple ? "repeat" : "first",
+    purchase_type: fullRow.purchase_type ?? (isRepeatSimple ? "repeat" : "first"),
   };
   const simpleCapiRow = simpleInheritedPixel
     ? fullRow

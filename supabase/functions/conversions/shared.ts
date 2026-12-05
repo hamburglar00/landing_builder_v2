@@ -73,6 +73,8 @@ export interface ConversionRow {
   purchase_event_id: string;
   purchase_event_time: number | null;
   purchase_payload_raw: string;
+  purchase_gerencia_id?: number | null;
+  purchase_player_username?: string;
   purchase_coelsa_id?: string;
   purchase_transaction_id?: string;
   purchase_type?: "first" | "repeat" | null;
@@ -225,22 +227,53 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   };
 }
 
-/** Uses the same client, phone and currency scope as repeat classification. */
+type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username">;
+
+export function casinoAccountUsername(value: unknown, phone: string): string {
+  const username = String(value ?? "").trim();
+  // Older bots use the contact's own phone before the casino assigns a username.
+  return /^[+\d\s().-]+$/.test(username) && sanitizePhone(username) === sanitizePhone(phone)
+    ? "" : username;
+}
+
+/** Without a verified agency we retain the historical phone scope. With an agency,
+ * the phone is a fallback only when the casino account is still unknown. */
+export function purchaseHistoryQuery(
+  db: SupabaseClient, columns: "*" | "id" | "purchase_event_time, created_at",
+  userId: string, phone: string, currency: string, account: PurchaseAccount,
+) {
+  let query = db.from("conversions").select<string>(columns)
+    .eq("user_id", userId).eq("estado", "purchase");
+  if (currency) query = query.eq("currency", currency.trim().toUpperCase());
+  if (account.purchase_gerencia_id) {
+    query = query.eq("purchase_gerencia_id", account.purchase_gerencia_id);
+    const username = casinoAccountUsername(account.purchase_player_username, phone);
+    if (username) {
+      query = query.eq("purchase_player_username", username);
+      // A numeric casino login can equal another contact's placeholder.
+      if (/^[+\d\s().-]+$/.test(username)) query = query.neq("phone", sanitizePhone(username));
+      return query;
+    }
+  }
+  return query.eq("phone", phone);
+}
+
 export async function findFirstPurchaseEventTime(
   db: SupabaseClient,
   userId: string,
   phone: string,
   currency: string,
   excludeRowId: string,
+  account: PurchaseAccount = {},
 ): Promise<number | null> {
-  if (!userId || !phone || !currency) return null;
-  const base = () => db.from("conversions")
-    .select("purchase_event_time, created_at")
-    .eq("user_id", userId)
-    .eq("phone", phone)
-    .eq("currency", currency.trim().toUpperCase())
-    .eq("estado", "purchase")
-    .neq("id", excludeRowId);
+  if (!userId || !currency) return null;
+  if (!phone && !(account.purchase_gerencia_id && casinoAccountUsername(account.purchase_player_username, phone))) {
+    return null;
+  }
+  const base = () => purchaseHistoryQuery(
+    db, "purchase_event_time, created_at",
+    userId, phone, currency, account,
+  ).neq("id", excludeRowId);
   const { data: first, error: firstError } = await base()
     .eq("purchase_type", "first")
     .order("created_at", { ascending: true })
@@ -254,9 +287,10 @@ export async function findFirstPurchaseEventTime(
     if (error) throw error;
     anchor = oldest;
   }
-  const eventTime = Number(anchor?.purchase_event_time);
+  const found = anchor as unknown as Pick<ConversionRow, "purchase_event_time"> & { created_at?: string } | null;
+  const eventTime = Number(found?.purchase_event_time);
   if (Number.isFinite(eventTime) && eventTime > 0) return eventTime;
-  const recordedTime = Date.parse(String(anchor?.created_at ?? ""));
+  const recordedTime = Date.parse(String(found?.created_at ?? ""));
   return Number.isFinite(recordedTime) && recordedTime > 0
     ? Math.floor(recordedTime / 1000)
     : null;
