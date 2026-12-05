@@ -2005,8 +2005,10 @@ Si una visita tiene un ViewContent enviado y después llega un primer mensaje co
 
 Al publicar, aplicar primero `20261204160520_conversion_capi_traces.sql` y comprobar con un usuario autenticado del panel que `read_conversion_capi_traces` acepta la llamada con una lista vacía y devuelve cero filas. El esquema es aditivo y admite los emisores anteriores. Después actualizar la función Edge `conversions`, Builder y Landing Clásica. Para volver a la versión anterior del código, conservar la migración y las evidencias ya registradas.
 
-### Builder · Cuenta que determina la primera compra y píxeles asignados (04/12/2026)
+### Builder · Primera compra por recorrido y píxeles asignados (05/12/2026)
 
-Dentro del cliente y moneda, cada cuenta identificada del casino tiene su primera compra en su propia gerencia. Los pagos siguientes de esa cuenta cuentan como recompras, incluso cuando una promoción nueva inicia otro recorrido publicitario. Si solo llega el teléfono, se usa su historial dentro de la gerencia conocida. Los envíos históricos conservan su estado.
+Un código de promoción válido abre un recorrido con su propia primera compra, aunque el jugador ya haya cargado en otra promoción de la misma gerencia. Las cargas siguientes de ese recorrido cuentan como recompras. Si Ana carga con A, vuelve a cargar con A, entra por B y carga, el resultado es primera en A, recompra en A y primera en B. Volver a usar A da una recompra en A.
+
+Cuando la carga llega sin código nuevo, Builder continúa el recorrido compatible que puede identificar. En ausencia de un recorrido publicitario verificable, consulta el historial del jugador dentro del mismo cliente, moneda y gerencia. API2 vincula el teléfono a un solo jugador por gerencia. Una carga anterior guardada con ese teléfono puede contar para la misma cuenta cuando después llega su usuario real. Cada gerencia conserva su historial y atribución. Si también falta la gerencia se mantiene el criterio histórico por cliente, moneda y teléfono. Los envíos históricos conservan su estado.
 
 Antes de eliminar un píxel CAPI se comprueban tanto la selección guardada en cada landing como su configuración publicada. El cliente recibe la lista de landings afectadas y puede eliminar el píxel cuando las haya actualizado. El píxel que se elige como predeterminado sirve para las próximas altas. Las landings existentes conservan la selección que guardó el cliente.
