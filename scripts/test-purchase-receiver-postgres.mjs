@@ -67,12 +67,19 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     const dbErrors = [];
     let failCommercialRegistration = false;
     let delayedOrigin;
+    let beforeLeadWrite;
     const client = createClient(api.url, api.jwt, {
       auth: { persistSession: false }, global: { async fetch(input, init) {
         const url = new URL(input);
         assert.equal(url.origin, api.url);
         assert.ok(url.pathname.startsWith('/rest/v1/'));
         url.pathname = url.pathname.slice('/rest/v1'.length);
+        if (beforeLeadWrite && url.pathname === '/conversions' && init?.method === 'PATCH' &&
+            url.searchParams.get('estado') === 'neq.purchase' && JSON.parse(init.body).estado === 'lead') {
+          const run = beforeLeadWrite;
+          beforeLeadWrite = undefined;
+          await run();
+        }
         if (delayedOrigin && url.pathname === '/rpc/record_pbadmin_contact_journey') {
           delayedOrigin.started.resolve();
           await delayedOrigin.release.promise;
@@ -286,7 +293,7 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
 
     // A payment or a first message resolved only by the bot/time window may
     // advance this row, but cannot claim who acquired the original Contact.
-    for (const [index, preliminary] of ['purchase', 'timestamp'].entries()) {
+    for (const [index, preliminary] of ['purchase', 'timestamp', 'purchase-then-timestamp', 'concurrent-purchase'].entries()) {
       const contactId = '19000000-0000-4000-8000-00000000004' + index;
       const contactPhone = '0000008' + index;
       const contactCode = 'NEWCAMPAIGN-proof0' + index;
@@ -302,19 +309,31 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       });
       assert.ifError(contact.error);
       const incoming = {phone:contactPhone, agency_id:147, manager_id:555, ...ids, currency:'ARS'};
-      if (preliminary === 'purchase') {
-        const paid = await pay(handlePurchase, 'paid-before-first-message', 'cuenta', 200,
+      const leadConfig = {...config, send_lead_capi:true};
+      const hasPurchase = preliminary !== 'timestamp';
+      const hasTimestampLead = preliminary !== 'purchase';
+      const sentBefore = runtime.sent.length;
+      const eventTypes = start => runtime.sent.slice(start).flatMap(batch => batch.events.map(event => event.event_name));
+      const confirmPayment = async () => {
+        const paid = await pay(handlePurchase, 'paid-before-first-message-' + index, 'cuenta', 200,
           {...incoming, promo_code:contactCode}, true);
         assert.equal(paid.id, contactId);
-      } else {
+        assert.equal(paid.purchase_status_capi, 'enviado');
+      };
+      if (preliminary === 'concurrent-purchase') beforeLeadWrite = confirmPayment;
+      else if (hasPurchase) await confirmPayment();
+      if (hasTimestampLead) {
         const unscoped = {...incoming, action:'FIRST_CUSTOMER_MESSAGE', bot_phone:botPhone,
-          dateTime:new Date((now-598)*1000).toISOString(), event_time:now-598, action_event_id:'no-code-before-exact'};
+          dateTime:new Date((now-598)*1000).toISOString(), event_time:now-598, action_event_id:'no-code-before-exact-' + index};
         bindVerifiedPbadminContext(unscoped);
         const ctx = {};
-        const response = await handleLead(client, unscoped, landing, config, [config], ctx);
+        const response = await handleLead(client, unscoped, landing, leadConfig, [leadConfig], ctx);
         assert.equal(response.status, 200, await response.text());
         assert.equal(ctx.conversionId, contactId);
+        assert.equal(beforeLeadWrite, undefined, 'the purchase ran before the Lead UPDATE');
       }
+      const expectedEvents = [...(hasPurchase ? ['Purchase'] : []), ...(hasTimestampLead ? ['Lead'] : [])];
+      assert.deepEqual(eventTypes(sentBefore), expectedEvents, preliminary);
       const readContact = async () => {
         const {data,error} = await client.from('conversions').select('*').eq('id',contactId).single();
         assert.ifError(error);
@@ -324,11 +343,15 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       assert.equal(before.pbadmin_user_id, null, preliminary + ' must not claim an unowned Contact');
       assert.equal(before.pbadmin_administration_id, null);
       assert.equal(before.pbadmin_contact_has_ad_origin, null);
+      if (hasTimestampLead) {
+        assert.match(before.lead_attribution_status, /^bot_phone_timestamp_fallback\|/);
+        assert.equal(before.lead_incoming_promo_code, '');
+      }
       const correct = {...incoming, pbadmin_user_id:98, action:'FIRST_CUSTOMER_MESSAGE',
-        promo_code:contactCode, event_time:now-250, action_event_id:'signed-exact-' + index};
+        promo_code:contactCode, event_time:now-180, action_event_id:'signed-exact-' + index};
       bindVerifiedPbadminContext(correct);
       const sent = runtime.sent.length;
-      const lead = await handleLead(client, correct, landing, config, [config], {});
+      const lead = await handleLead(client, correct, landing, leadConfig, [leadConfig], {});
       assert.equal(lead.status, 200, await lead.text());
       const enrolled = await readContact();
       assert.equal(enrolled.pbadmin_user_id, 98, 'the exact signed first message can establish its own acquisition');
@@ -337,7 +360,8 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       assert.equal(enrolled.estado, before.estado, 'a delayed first message must preserve a paid row');
       assert.equal(enrolled.purchase_event_id, before.purchase_event_id);
       assert.equal(enrolled.purchase_status_capi, before.purchase_status_capi);
-      if (preliminary === 'purchase') {
+      assert.deepEqual(eventTypes(sent), hasTimestampLead ? [] : ['Lead'], preliminary);
+      if (hasPurchase) {
         assert.equal(enrolled.purchase_pbadmin_user_id, ids.pbadmin_user_id);
         assert.equal(enrolled.purchase_pbadmin_administration_id, ids.pbadmin_administration_id);
         for (const key of ['pixel_id', 'pixel_attribution_conversion_id', 'purchase_player_username',
@@ -348,10 +372,17 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
           client, owner, contactPhone, 'ARS', {purchase_gerencia_id:1,purchase_player_username:'cuenta'}, now, correct,
         )(enrolled);
         assert.equal(priorPurchase, null, 'the Contact owner cannot inherit another customer’s purchase lineage');
+        const sentBeforeRepeat = runtime.sent.length;
+        const repeat = await pay(handlePurchase, 'paid-by-original-sender-' + index, 'cuenta', 160,
+          {...incoming, promo_code:contactCode}, true);
+        assert.equal(repeat.purchase_type, 'repeat');
+        assert.equal(repeat.purchase_journey_start_id, contactId);
+        assert.equal(repeat.purchase_status_capi, 'enviado');
+        assert.equal(repeat.pixel_id, pixelId);
+        assert.deepEqual(eventTypes(sentBeforeRepeat), ['Purchase']);
       }
-      if (preliminary === 'timestamp') {
+      if (hasTimestampLead) {
         assert.equal(enrolled.lead_event_id, before.lead_event_id);
-        assert.equal(runtime.sent.length, sent, 'do not send the previously recorded Lead again');
       }
     }
     const scoped = {...ids, phone:acquiredPhone};

@@ -247,6 +247,11 @@ Deno.test("a delayed Lead from another PBAdmin customer preserves the payment's 
   const saved = choosePurchasePixelAttribution(purchase);
   assert(saved?.pixelId === PIXEL_A, "the payment keeps its saved destination");
   assert(saved?.sourceConversionId === row.id, "the payment keeps its saved source");
+  const sender = { pbadmin_administration_id: 12, pbadmin_user_id: 31 };
+  assert(choosePurchasePixelAttribution({...purchase, identityContext: sender})?.pixelId === PIXEL_A);
+  assert(choosePurchasePixelAttribution({...purchase,
+    identityContext: {...sender, pbadmin_user_id: row.pbadmin_user_id},
+  }) === null, "the Contact owner cannot take the sender's stored destination");
   assert(choosePurchasePixelAttribution({...purchase, configuredPixelIds:[PIXEL_B]}) === null);
   assert(choosePurchasePixelAttribution({
     ...purchase,

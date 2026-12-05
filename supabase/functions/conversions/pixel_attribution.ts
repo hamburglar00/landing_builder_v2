@@ -212,22 +212,27 @@ export function choosePurchasePixelAttribution(
   const configured = validConfiguredPixels(input.configuredPixelIds);
   if (configured.size === 0) return null;
   const current = input.identityContext ?? input.currentRow;
-  if (!matchesCommercialScope(current, input.currentRow)) return null;
   if (journeyCaptureIsAfterEvent(input.currentRow, input.eventTime)) return null;
 
   const row = input.currentRow;
-  if (input.usePurchaseSender && row?.purchase_pbadmin_administration_id && row.purchase_pbadmin_user_id &&
-      !matchesCommercialScope({
-        pbadmin_administration_id: row.purchase_pbadmin_administration_id,
-        pbadmin_user_id: row.purchase_pbadmin_user_id,
-      }, row)) {
-    // A later Lead may have claimed this Contact. Reuse the destination saved
-    // for the payment, but never infer it from the new owner's campaign.
-    const source = row.pixel_attribution_source ? candidateTrustSource(row) : null;
-    const pixelId = normalizePixelId(row.pixel_id);
-    if (!source || !configured.has(pixelId)) return null;
-    return { pixelId, source, sourceConversionId: normalizeText(row.pixel_attribution_conversion_id) || null };
+  if (input.usePurchaseSender && row?.purchase_pbadmin_administration_id && row.purchase_pbadmin_user_id) {
+    const sender = {
+      currency: row.currency,
+      pbadmin_administration_id: row.purchase_pbadmin_administration_id,
+      pbadmin_user_id: row.purchase_pbadmin_user_id,
+    };
+    if (!matchesCommercialScope(input.identityContext, sender)) return null;
+    if (!matchesCommercialScope(sender, row)) {
+      // A later Lead may have claimed this Contact. Use the payment's saved
+      // destination and keep the new owner's campaign out of this lookup.
+      const source = row.pixel_attribution_source ? candidateTrustSource(row) : null;
+      const pixelId = normalizePixelId(row.pixel_id);
+      const inboundPixel = normalizePixelId(input.inboundPixelId);
+      if (!source || !configured.has(pixelId) || (inboundPixel && inboundPixel !== pixelId)) return null;
+      return { pixelId, source, sourceConversionId: normalizeText(row.pixel_attribution_conversion_id) || null };
+    }
   }
+  if (!matchesCommercialScope(current, row)) return null;
 
   const promoRoots = input.promoRoots ?? [];
   const foreignRoots = promoRoots.filter(root => !matchesCommercialScope(current, root));

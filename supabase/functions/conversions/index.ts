@@ -5382,16 +5382,29 @@ async function handleLead(
         (inboundBotTimestampSec + TIMESTAMP_FALLBACK_WINDOW_SECONDS_AFTER) *
           1000,
       ).toISOString();
-      const { data: candidates } = await db
-        .from("conversions")
+      const timestampCandidates = () => db.from("conversions")
         .select("id, created_at")
         .eq("user_id", landing.user_id)
-        .eq("estado", "contact")
         .eq("telefono_asignado", botPhone)
         .gte("created_at", fromIso)
         .lte("created_at", toIso)
         .order("created_at", { ascending: true })
         .limit(5);
+      const { data: openContacts } = await timestampCandidates().eq("estado", "contact");
+      let candidates = openContacts ?? [];
+      // A signed Lead can still arrive after the original Contact was paid.
+      // Require the same phone and gerencia before using a paid Contact.
+      if (candidates.length === 0 && commercialOwner && eventGerencia.gerencia_id) {
+        const { data, error } = await timestampCandidates()
+          .eq("estado", "purchase")
+          .eq("phone", cleanPhone)
+          .eq("assigned_gerencia_id", eventGerencia.gerencia_id)
+          .eq("purchase_gerencia_id", eventGerencia.gerencia_id)
+          .or("contact_event_id.neq.,contact_payload_raw.neq.")
+          .or("lead_event_id.is.null,lead_event_id.eq.");
+        if (error) throw error;
+        candidates = data ?? [];
+      }
 
       if ((candidates ?? []).length === 1) {
         targetId = candidates![0].id;
@@ -6596,9 +6609,12 @@ function commercialOwnerMatches(payload: Params, row: ConversionRow): boolean {
     owner.userId === row.pbadmin_user_id && owner.administrationId === row.pbadmin_administration_id;
 }
 
-function purchaseSenderMatches(payload: Params, row: ConversionRow): boolean {
+function purchaseLineageOwnerMatches(payload: Params, row: ConversionRow): boolean {
+  if (row.purchase_pbadmin_user_id == null && row.purchase_pbadmin_administration_id == null) {
+    return commercialOwnerMatches(payload, row);
+  }
   const owner = verifiedPbadminContext(payload);
-  return !owner || row.purchase_pbadmin_user_id == null && row.purchase_pbadmin_administration_id == null ||
+  return !owner ||
     owner.userId === row.purchase_pbadmin_user_id && owner.administrationId === row.purchase_pbadmin_administration_id;
 }
 
@@ -6755,7 +6771,7 @@ function buyerLineageResolver(
   const username = casinoAccountUsername(account.purchase_player_username, phone);
   const checkedRoots = new Map<string, ConversionRow | null>();
   return async (row: ConversionRow | null): Promise<ConversionRow | null> => {
-    if (!row || row.pbadmin_attribution_conversion_id || !commercialOwnerMatches(p, row) || !purchaseSenderMatches(p, row) ||
+    if (!row || row.pbadmin_attribution_conversion_id || !purchaseLineageOwnerMatches(p, row) ||
         row.user_id !== userId || (currency && row.currency && row.currency !== currency) ||
         !purchaseLineageMatchesAccount(row, username, account.purchase_gerencia_id)) return null;
     const rootId = purchaseJourneyStart(row, eventTime, true);
@@ -6767,7 +6783,7 @@ function buyerLineageResolver(
         { ...account, purchase_event_time: eventTime }, "", existingRoot) as ConversionRow | null;
       checkedRoots.set(rootId, root);
     }
-    if (!root || root.pbadmin_attribution_conversion_id || !commercialOwnerMatches(p, root) || !purchaseSenderMatches(p, root)) return null;
+    if (!root || root.pbadmin_attribution_conversion_id || !purchaseLineageOwnerMatches(p, root)) return null;
     const paidAgency = row.purchase_gerencia_id || promoJourneyGerenciaId(row);
     const rootAgency = root.purchase_gerencia_id || promoJourneyGerenciaId(root);
     return paidAgency && rootAgency && paidAgency !== rootAgency ? null : row;
@@ -7912,6 +7928,7 @@ async function handlePurchase(
     inboundPixelId: inboundMetaPixelId,
     currentRow: repeatSourceRow,
     identityContext: commercialPixelScope(p, cleanPhone, preliminaryWorkspaceCurrency, eventGerencia.gerencia_id),
+    usePurchaseSender: true,
     eventTime: purchaseEventTime,
     promoCode: attributedPromoCode,
     landingId: repeatSourceRow?.landing_id ?? landing.id,
@@ -8361,6 +8378,7 @@ async function handleSimplePurchase(
     inboundPixelId: inboundMetaPixelId,
     currentRow: simpleSourceRow,
     identityContext: commercialPixelScope(p, cleanPhone, simpleWorkspaceCurrency, eventGerencia.gerencia_id),
+    usePurchaseSender: true,
     eventTime: purchaseEventTime,
     promoCode: "",
     landingId: simpleSourceRow?.landing_id ?? landing.id,
