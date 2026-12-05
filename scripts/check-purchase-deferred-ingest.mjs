@@ -174,5 +174,68 @@ await check('public deferred-control fields in an accepted payload cannot select
   assert.deepEqual(foreign, before); assertNoEffects(state);
 });
 
+await check('two contended journey updates return a retryable error and the durable receipt completes once with the original event ID', async () => {
+  const state = fixture();
+  state.tables.conversion_inbox.length = 0;
+  state.tables.gerencias.push({ id: 1, user_id: harness.owner, gerencia_id: 147, workspace_currency: "ARS" });
+  const leads = [1, 2, 3].map(n => ({
+    ...state.base, id: "19000000-0000-4000-8000-" + String(800+n).padStart(12, "0"),
+    estado: "lead", lead_gerencia_id: 1, assigned_gerencia_id: 1, purchase_event_id: "", promo_code: "",
+    lead_event_id: "lead-" + n, created_at: new Date((harness.now - 500 + n) * 1000).toISOString(),
+  }));
+  state.tables.conversions.push(...leads);
+
+  // Two other accounts using the same phone take different open leads immediately before our conditional UPDATE.
+  const from = state.db.from.bind(state.db), winners = [];
+  state.db.from = table => {
+    const query = from(table);
+    if (table !== "conversions") return query;
+    let updates, targetId;
+    const wrapped = new Proxy({}, { get(_target, method) {
+      if (method === "then") return (resolve, reject) => {
+        if (updates?.purchase_event_id && winners.length < 2) {
+          const row = leads.find(lead => lead.id === targetId);
+          assert.ok(row);
+          assert.equal(row.estado, "lead");
+          Object.assign(row, {estado: "purchase", purchase_event_id: "competing-" + targetId,
+            purchase_gerencia_id: 1, purchase_player_username: "competing-account-" + targetId, purchase_type: "first"});
+          winners.push(structuredClone(row));
+        }
+        return Promise.resolve(query).then(resolve, reject);
+      };
+      return (...args) => {
+        if (method === "update") updates = args[0];
+        if (method === "eq" && args[0] === "id") targetId = args[1];
+        query[method](...args);
+        return wrapped;
+      };
+    } });
+    return wrapped;
+  };
+  const payment = { ...input(), agency_id: 147, player_username: "ana" };
+  const firstAttempt = await invoke(payment);
+  assert.equal(firstAttempt.status, 503, await firstAttempt.text());
+  assert.equal(winners.length, 2);
+  const [claim] = state.claims.values();
+  assert.equal(state.claims.size, 1);
+  assert.equal(claim.claim_status, "error");
+  assert.equal(state.sent.length, 0);
+  assert.equal(purchaseInboxes(state)[0].status, "error");
+
+  const secondAttempt = await invoke(payment);
+  assert.equal(secondAttempt.status, 200, await secondAttempt.text());
+  const recorded = state.tables.conversions.find(row => row.purchase_event_id === claim.event_id);
+  assert.equal(recorded.purchase_type, "first");
+  assert.equal(claim.conversion_id, recorded.id);
+  assert.equal(claim.claim_status, "processed");
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.sent[0].payload.data[0].event_id, claim.event_id);
+  assert.equal((await invoke(payment)).status, 200);
+  assert.equal(state.claims.size, 1);
+  assert.equal(state.sent.length, 1);
+  assert.equal(state.tables.conversions.filter(row => row.purchase_event_id === claim.event_id).length, 1);
+  for (const winner of winners) assert.deepEqual(state.tables.conversions.find(row => row.id === winner.id), winner);
+});
+
 console.log(JSON.stringify({ scope: 'Real processAcceptedPurchase and handlers; simulated SQL errors/uniqueness, all HTTP mocked. This is not a PostgreSQL concurrency test.',
   passed: results.length, externalRequests: harness.externalRequests(), productionWrites: 0, results }, null, 2));

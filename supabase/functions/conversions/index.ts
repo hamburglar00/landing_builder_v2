@@ -275,6 +275,7 @@ interface ConversionRow {
   registration_attribution_conversion_id?: string | null;
   purchase_bot_phone?: string;
   purchase_player_username?: string;
+  purchase_starts_legacy_journey?: boolean;
   purchase_agency_id?: string;
   purchase_gerencia_id?: number | null;
   purchase_gerencia_external_id?: number | null;
@@ -6999,6 +7000,8 @@ async function handlePurchase(
       purchase_coelsa_id: coelsaId,
       purchase_transaction_id: transactionId,
       purchase_type: purchaseType,
+      purchase_starts_legacy_journey: !accountUsername && purchaseType === "first" &&
+        (matchMethod === "promo_code" || (matchMethod === "receiver_lead" && leadHasTrustedPromo(receiverLeadRow))),
       purchase_capi_route: "",
       purchase_capi_route_reason: "",
       ...eventGerenciaPatch(
