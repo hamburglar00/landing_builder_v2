@@ -21,6 +21,10 @@ export interface PurchasePixelAttribution {
 
 export interface PurchasePixelCandidate {
   phone?: unknown;
+  currency?: unknown;
+  pbadmin_administration_id?: unknown;
+  pbadmin_user_id?: unknown;
+  pbadmin_attribution_conversion_id?: unknown;
   assigned_gerencia_id?: unknown;
   lead_gerencia_id?: unknown;
   registration_gerencia_id?: unknown;
@@ -61,6 +65,7 @@ export interface PurchasePixelAttributionInput {
 export interface ResolvePurchasePixelAttributionInput {
   eventTime?: unknown;
   userId: string;
+  identityContext?: PurchasePixelCandidate | null;
   inboundPixelId?: unknown;
   currentRow?: PurchasePixelCandidate | null;
   promoCode?: unknown;
@@ -163,6 +168,19 @@ function validConfiguredPixels(values: unknown[]): Set<string> {
   return new Set(values.map(normalizePixelId).filter(Boolean));
 }
 
+function matchesCommercialScope(
+  context: PurchasePixelCandidate | null | undefined,
+  candidate: PurchasePixelCandidate | null | undefined,
+): boolean {
+  if (!candidate || !context?.pbadmin_user_id || !context.pbadmin_administration_id) return true;
+  if (context.currency && candidate.currency &&
+      normalizeText(context.currency).toUpperCase() !== normalizeText(candidate.currency).toUpperCase()) return false;
+  // An unstamped capture is subject to the same phone, agency and promo checks as before.
+  if (candidate.pbadmin_user_id == null && candidate.pbadmin_administration_id == null) return true;
+  return normalizeText(context.pbadmin_user_id) === normalizeText(candidate.pbadmin_user_id) &&
+    normalizeText(context.pbadmin_administration_id) === normalizeText(candidate.pbadmin_administration_id);
+}
+
 function sortPromoRoots(
   candidates: PurchasePixelCandidate[],
 ): PurchasePixelCandidate[] {
@@ -189,10 +207,18 @@ export function choosePurchasePixelAttribution(
 ): PurchasePixelAttribution | null {
   const configured = validConfiguredPixels(input.configuredPixelIds);
   if (configured.size === 0) return null;
+  const current = input.identityContext ?? input.currentRow;
+  if (!matchesCommercialScope(current, input.currentRow)) return null;
   if (journeyCaptureIsAfterEvent(input.currentRow, input.eventTime)) return null;
 
-  const roots = sortPromoRoots(input.promoRoots ?? []).filter(root => {
-    const current = input.identityContext ?? input.currentRow;
+  const promoRoots = input.promoRoots ?? [];
+  const foreignRoots = promoRoots.filter(root => !matchesCommercialScope(current, root));
+  const savedSourceId = normalizeText(input.currentRow?.pixel_attribution_conversion_id);
+  if (savedSourceId && foreignRoots.some(root => root.id === savedSourceId)) return null;
+  const roots = sortPromoRoots(promoRoots).filter(root => {
+    // An attributed payment may retry its saved destination but cannot establish another journey.
+    if (root.pbadmin_attribution_conversion_id || !matchesCommercialScope(current, root)) return false;
+    if (foreignRoots.length && !root.pbadmin_user_id) return false;
     const coherence = evaluatePromoGerenciaCoherence({ promoFound: true,
       promoPlayerPhone: root.phone, eventPlayerPhone: current?.phone,
       promoGerenciaId: root.assigned_gerencia_id || root.lead_gerencia_id || root.purchase_gerencia_id,
@@ -212,6 +238,8 @@ export function choosePurchasePixelAttribution(
   // Removing credentials never changes an already captured destination.
   if (currentPixel && currentSource && !configured.has(currentPixel)) return null;
   if (inboundPixel && currentPixel && currentSource && inboundPixel !== currentPixel) return null;
+  if (foreignRoots.length && !(currentPixel && currentSource) &&
+      !roots.some(root => candidateTrustSource(root) && candidatePixel(root))) return null;
   if (inboundPixel && configured.has(inboundPixel)) {
     return {
       pixelId: inboundPixel,
@@ -306,7 +334,7 @@ export async function resolvePurchasePixelAttribution(
     const { data, error } = await db
       .from("conversions")
       .select(
-        "id, pixel_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, promo_code, contact_event_id, contact_event_time, cta_clicked_event_id, cta_clicked_event_time, lead_event_id, lead_event_time, meta_origin_evidence, contact_payload_raw, lead_payload_raw, purchase_payload_raw, source_platform, created_at, phone, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, atrio_id, atrio_players_id",
+        "id, pixel_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, promo_code, contact_event_id, contact_event_time, cta_clicked_event_id, cta_clicked_event_time, lead_event_id, lead_event_time, meta_origin_evidence, contact_payload_raw, lead_payload_raw, purchase_payload_raw, source_platform, created_at, phone, currency, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, atrio_id, atrio_players_id",
       )
       .eq("user_id", input.userId)
       .eq("promo_code", promoCode)
@@ -341,7 +369,7 @@ export async function resolvePurchasePixelAttribution(
 
   return choosePurchasePixelAttribution({
     eventTime: input.eventTime,
-    identityContext: input.currentRow,
+    identityContext: input.identityContext ? { ...input.currentRow, ...input.identityContext } : input.currentRow,
     inboundPixelId: input.inboundPixelId,
     currentRow,
     promoRoots,
