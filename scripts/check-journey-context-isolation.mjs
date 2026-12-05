@@ -45,7 +45,7 @@ for(const onlyAds of [true,false]){
 for(const destination of ['whatsapp','atrio']){
  const {s,a}=fixture();
  if(destination==='atrio')a.atrio_id='19000000-0000-4000-8000-000000000004';
- Object.assign(a,{estado:'purchase',purchase_event_id:'first-A',purchase_event_time:h.now-550,lead_event_time:h.now-570});
+ Object.assign(a,{estado:'purchase',purchase_event_id:'first-A',purchase_gerencia_id:1,purchase_event_time:h.now-550,lead_event_time:h.now-570});
  const b={...structuredClone(a),id:'19000000-0000-4000-8000-000000000099',promo_code:bCode,
   contact_event_id:'contact-B',contact_event_time:h.now-400,lead_event_id:'lead-B',lead_event_time:h.now-150,
   purchase_event_id:'first-B',purchase_event_time:h.now-100,created_at:new Date((h.now-400)*1000).toISOString(),
@@ -102,7 +102,8 @@ for (const { playerUsername, singlePixel } of [
   assert.ok(b?.purchase_event_id, 'The receiving agency keeps its purchase');
   assert.equal(b.purchase_gerencia_id, 2);
   assert.notEqual(b.id, a.id);
-  assert.deepEqual(a, before);
+  assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), before);
+  assert.equal(b.purchase_type, 'first', 'The first payment at B is first at B');
   for (const key of ['promo_code', 'fbc', 'fbp']) {
     assert.ok(!b[key], `Agency B must not inherit ${key} from agency A`);
   }
@@ -113,6 +114,99 @@ for (const { playerUsername, singlePixel } of [
   assert.notEqual(b.pixel_attribution_conversion_id, a.id);
   assert.notEqual(b.purchase_attribution_conversion_id, a.id);
   assert.equal(s.sent.length, 0, 'No advertising evidence for the receiving account');
+  checks++;
+}
+// Exercise both receiver formats with shared phones, new campaigns and older accounts.
+async function pay(s, player, id, { simple = false, promo = "", phone = "00000001", agency = 147, config = h.config } = {}) {
+  const ctx = {};
+  const payload = { ...input("PURCHASE", promo, id), agency_id: agency, phone, player_username: player, amount: 1000, transaction_id: id };
+  const handler = simple ? h.api.handleSimplePurchase : h.api.handlePurchase;
+  const res = await handler(s.db, payload, landing(s), config, [config], ctx);
+  assert.equal(res.status, 200, await res.text());
+  const row = s.tables.conversions.find(row => row.id === ctx.conversionId);
+  assert.ok(row?.purchase_event_id);
+  return row;
+}
+for (const simple of [false, true]) {
+  const { s, a } = fixture();
+  Object.assign(a, { estado: "purchase", purchase_gerencia_id: 1, purchase_player_username: "ana", purchase_type: "first",
+    purchase_event_id: "old-A", purchase_event_time: h.now - 400, test_event_code: "" });
+  const original = structuredClone(a);
+  const distinct = await pay(s, "otra_ana", "other-account", { simple });
+  assert.equal(distinct.purchase_type, "first");
+  for (const field of ["fbc", "fbp", "promo_code"]) assert.ok(!distinct[field], "Other account cannot supply " + field);
+  const again = await pay(s, "otra_ana", "same-account", { simple, phone: "00000003" });
+  assert.equal(again.purchase_type, "repeat", "Account and agency survive a changed phone");
+  const receiver = await pay(s, "00000001", "placeholder", { simple });
+  assert.equal(receiver.purchase_type, "repeat", "A placeholder uses phone history inside its own agency");
+  s.tables.gerencias.push({ id: 2, user_id: h.owner, gerencia_id: 148, workspace_currency: "ARS", source_type: "pbadmin" });
+  const otherAgency = await pay(s, "00000001", "other-agency", { simple, agency: 148 });
+  assert.equal(otherAgency.purchase_type, "first");
+  assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), original);
+  checks += 4;
+}
+{
+  const { s, a } = fixture();
+  Object.assign(a, { estado: "purchase", purchase_gerencia_id: 1, purchase_player_username: "ana", purchase_event_id: "old-A",
+    purchase_type: "first", purchase_event_time: h.now - 420, test_event_code: "" });
+  s.tables.conversions.push({
+    ...a, id: "19000000-0000-4000-8000-000000000080", promo_code: "OLD-123456789012",
+    purchase_gerencia_id: 2, purchase_event_time: h.now - 60 * 86400, created_at: new Date((h.now - 60 * 86400) * 1000).toISOString(),
+  });
+  const original = structuredClone(a);
+  const campaign = { ...a, id: "19000000-0000-4000-8000-000000000098", estado: "lead", promo_code: bCode, lead_event_id: "lead-B",
+    purchase_event_id: "", purchase_event_time: null, purchase_type: null, purchase_player_username: "", purchase_gerencia_id: null,
+    contact_event_time: h.now - 360, fbc: `fb.1.${(h.now-360)*1000}.CampaignB`,
+    created_at: new Date((h.now - 360)*1000).toISOString() };
+  s.tables.conversions.push(campaign);
+  const attributed = await pay(s, "ana", "promo-B", { promo: bCode });
+  assert.equal(attributed.id, campaign.id);
+  assert.equal(attributed.purchase_type, "repeat", "New advertising attribution does not restart an identified account's history");
+  assert.equal(attributed.fbc, campaign.fbc);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0].payload.data[0].custom_data.purchase_type, "repeat");
+  assert.equal(s.sent[0].payload.data[0].user_data.fbc, campaign.fbc);
+  const conflicting = await pay(s, "otra_ana", "wrong-owner-promo", { promo: aCode });
+  assert.equal(conflicting.purchase_type, "first");
+  assert.ok(!conflicting.fbc && !conflicting.promo_code, "Known account cannot inherit another account's used promo");
+  assert.deepEqual(s.tables.conversions.find(row => row.id === a.id), original);
+  checks += 2;
+}
+async function retry(s) {
+  const before = s.sent.length;
+  const res = await h.handlers["retry-failed-conversions"](new Request("https://database.example.invalid/retry", {
+    method: "POST", body: JSON.stringify({ cron_secret: "synthetic-cron" }), headers: { "Content-Type": "application/json" },
+  }));
+  assert.equal(res.status, 200, await res.text());
+  assert.equal(s.sent.length, before + 1, JSON.stringify(s.diagnostics));
+  return s.sent.at(-1).payload.data[0];
+}
+{
+  const { s, a } = fixture();
+  const old = { ...a, estado: "purchase", purchase_player_username: "ana", purchase_type: "first", purchase_status_capi: "enviado",
+    purchase_event_id: "old-A", purchase_gerencia_id: 2, purchase_event_time: h.now - 60 * 86400,
+    id: "19000000-0000-4000-8000-000000000081", promo_code: "OLD-123456789012",
+    created_at: new Date((h.now - 60 * 86400) * 1000).toISOString() };
+  s.tables.conversions.push(old);
+  const first = await pay(s, "ana", "my-first", { promo: aCode });
+  assert.equal(first.purchase_type, "first");
+  first.purchase_type = null;
+  first.purchase_status_capi = "error";
+  assert.equal((await retry(s)).custom_data.purchase_type, "first", "Retry cannot count a different agency's purchase");
+  first.purchase_type = "first";
+  const repeated = await pay(s, "ana", "my-second", { promo: aCode });
+  assert.equal(repeated.purchase_type, "repeat");
+  assert.equal(repeated.purchase_status_capi, "enviado", "The other agency's expired window cannot block initial delivery");
+  repeated.purchase_status_capi = "error";
+  assert.equal((await retry(s)).custom_data.purchase_type, "repeat", "Retry window uses the same tenant/currency/agency/account as ingestion");
+  checks += 2;
+}
+{
+  const { s } = fixture();
+  const [one, two] = await Promise.all(["race-1", "race-2"].map(id => pay(s, "ana", id, { promo: aCode })));
+  assert.notEqual(one.id, two.id, "Concurrent writes to the same Lead retain both payments");
+  assert.deepEqual([one.purchase_type, two.purchase_type].sort(), ["first", "repeat"]);
+  assert.equal(new Set(s.sent.map(receipt => receipt.payload.data[0].event_id)).size, 2);
   checks++;
 }
 console.log(`PASS ${checks} actual-handler journey context scenarios`);

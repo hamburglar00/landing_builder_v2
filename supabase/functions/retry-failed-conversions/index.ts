@@ -12,6 +12,7 @@ import {
   type ConversionRow,
   type ConversionsConfig,
   findFirstPurchaseEventTime,
+  purchaseHistoryQuery,
   normalizeCtwaClid,
   normalizeCurrencyCode,
   normalizePurchaseAmount,
@@ -169,7 +170,7 @@ Deno.serve(async (req) => {
     const { data: rows, error } = await db
       .from("conversions")
       .select(
-        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
+        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
       )
       .eq("estado", "purchase")
       .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES)
@@ -585,15 +586,9 @@ Deno.serve(async (req) => {
           ? "first"
           : null;
       if (!purchaseType) {
-        const { data: previousPurchase, error: previousPurchaseError } = await db
-          .from("conversions")
-          .select("id")
-          .eq("user_id", row.user_id)
-          .eq("phone", row.phone)
-          .eq("currency", currency)
-          .eq("estado", "purchase")
-          .lt("created_at", row.created_at)
-          .limit(1).maybeSingle();
+        const { data: previousPurchase, error: previousPurchaseError } = await purchaseHistoryQuery(
+          db, "id", row.user_id, row.phone, currency, row,
+        ).lt("created_at", row.created_at).limit(1).maybeSingle();
         if (previousPurchaseError) {
           await writeConversionLog(db, row.user_id, row.id, "ERROR",
             "No se pudo clasificar Purchase para retry",
@@ -632,6 +627,7 @@ Deno.serve(async (req) => {
             row.phone,
             currency,
             row.id,
+            row,
           );
         } catch (error) {
           await writeConversionLog(db, row.user_id, row.id, "ERROR",
