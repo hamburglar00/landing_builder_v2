@@ -79,6 +79,7 @@ export interface ConversionRow {
   pbadmin_user_id?: number | null;
   purchase_pbadmin_administration_id?: number | null;
   purchase_pbadmin_user_id?: number | null;
+  purchase_pbadmin_journey_id?: string | null;
   pbadmin_attribution_conversion_id?: string | null;
   purchase_player_username?: string;
   purchase_coelsa_id?: string;
@@ -244,7 +245,11 @@ export function repeatWindowRejection(reason: RepeatPurchaseCapiWindowDecision["
   return { status: "error", note: "REPEAT PURCHASE CAPI PENDIENTE POR FECHA INVALIDA", definitive: false };
 }
 
-type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username" | "purchase_journey_start_id"> & { purchase_event_time?: number | null; created_at?: string };
+type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username" | "purchase_journey_start_id" |
+  "purchase_pbadmin_journey_id" | "purchase_pbadmin_administration_id" | "purchase_pbadmin_user_id"> & {
+    purchase_event_time?: number | null;
+    created_at?: string;
+  };
 
 export function casinoAccountUsername(value: unknown, phone: string): string {
   const username = String(value ?? "").trim();
@@ -333,6 +338,18 @@ export async function findFirstPurchaseEventTime(
 ): Promise<number | null> {
   if (!userId || !currency) return null;
   if (!phone && !(account.purchase_gerencia_id && casinoAccountUsername(account.purchase_player_username, phone))) return null;
+  if (account.purchase_pbadmin_journey_id && account.purchase_pbadmin_administration_id && account.purchase_pbadmin_user_id) {
+    const root = account.purchase_pbadmin_journey_id;
+    const { data, error } = await db.from("conversions")
+      .select("purchase_event_time, created_at")
+      .eq("user_id", userId).eq("currency", currency).eq("estado", "purchase").neq("id", excludeRowId)
+      .eq("purchase_type", "first").eq("purchase_pbadmin_administration_id", account.purchase_pbadmin_administration_id)
+      .eq("purchase_pbadmin_user_id", account.purchase_pbadmin_user_id)
+      .or(`purchase_pbadmin_journey_id.eq.${root},and(purchase_pbadmin_journey_id.is.null,or(id.eq.${root},pbadmin_attribution_conversion_id.eq.${root},purchase_journey_start_id.eq.${root}))`)
+      .order("created_at", { ascending: true }).limit(1).maybeSingle();
+    if (error) throw error;
+    return eventTimeOfPurchase(data);
+  }
   if (account.purchase_journey_start_id) {
     const root = await loadCompatiblePurchaseJourneyRoot(db, userId, phone, currency, account.purchase_journey_start_id, account, excludeRowId);
     return eventTimeOfPurchase(root);

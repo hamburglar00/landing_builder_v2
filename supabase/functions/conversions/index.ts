@@ -282,8 +282,11 @@ interface ConversionRow {
   purchase_journey_start_id?: string | null;
   pbadmin_administration_id?: number | null;
   pbadmin_user_id?: number | null;
+  pbadmin_user_name?: string | null;
   purchase_pbadmin_administration_id?: number | null;
   purchase_pbadmin_user_id?: number | null;
+  purchase_pbadmin_user_name?: string | null;
+  purchase_pbadmin_journey_id?: string | null;
   pbadmin_contact_has_ad_origin?: boolean | null;
   pbadmin_attribution_conversion_id?: string | null;
   purchase_agency_id?: string;
@@ -5075,7 +5078,11 @@ async function handleLead(
   };
 
   const commercialOwner = verifiedPbadminContext(p);
-  const commercialIds = commercialOwner ? {pbadmin_administration_id: commercialOwner.administrationId, pbadmin_user_id: commercialOwner.userId} : {};
+  const commercialIds = commercialOwner ? {
+    pbadmin_administration_id: commercialOwner.administrationId,
+    pbadmin_user_id: commercialOwner.userId,
+    ...(commercialOwner.name ? {pbadmin_user_name: commercialOwner.name} : {}),
+  } : {};
   const cleanPhone = sanitizePhone(p.phone);
   const inboundMetaPixelId = norm(p.meta_pixel_id || p.pixel_id);
   const inboundDatasetId = norm(p.dataset_id || p.meta_messaging_dataset_id);
@@ -6623,6 +6630,7 @@ function purchaseSenderFields(payload: Params): Partial<ConversionRow> {
   return owner ? {
     purchase_pbadmin_administration_id: owner.administrationId,
     purchase_pbadmin_user_id: owner.userId,
+    ...(owner.name ? {purchase_pbadmin_user_name: owner.name} : {}),
   } : {};
 }
 
@@ -6724,6 +6732,19 @@ function hasDirectCommercialJourney(source: ConversionRow | null): boolean {
     source?.from_meta_ads || trustedJourneyPixel(source));
 }
 
+async function verifiedCommercialPurchaseJourney(
+  db: SupabaseClient, p: Params, tenant: string, phone: string, currency: string, time: number, root?: string,
+): Promise<Partial<ConversionRow>> {
+  const context = commercialLookupParams(p, tenant, phone, currency, time);
+  if (!context || !root) return {};
+  const { data, error } = await db.rpc("verified_pbadmin_purchase_journey", {
+    ...context,
+    p_conversion_id: root,
+  });
+  if (error) throw error;
+  return typeof data === "string" ? {purchase_pbadmin_journey_id: data} : {};
+}
+
 // The casino's player, campaign counter and purchase identity always stay on their own row.
 // Only a unique, independently verified commercial journey can supply website ad metadata.
 async function commercialPurchaseFields(
@@ -6736,16 +6757,18 @@ async function commercialPurchaseFields(
   if (error) throw error;
   const origin = data as {has_ad_origin: boolean; candidate_conversion_id: string | null};
   const identity = {pbadmin_administration_id: args.p_administration_id, pbadmin_user_id: args.p_pbadmin_user_id,
+    ...(verifiedPbadminContext(p)?.name ? {pbadmin_user_name: verifiedPbadminContext(p)?.name} : {}),
     ...purchaseSenderFields(p), pbadmin_contact_has_ad_origin: origin.has_ad_origin};
-  if (!allowCandidate || !origin.has_ad_origin || !origin.candidate_conversion_id ||
-      expectedSource && expectedSource !== origin.candidate_conversion_id ||
+  const expected = await verifiedCommercialPurchaseJourney(db,p,tenant,phone,currency,time,expectedSource);
+  const candidateId = expectedSource ? expected.purchase_pbadmin_journey_id : origin.candidate_conversion_id;
+  if (!allowCandidate || !origin.has_ad_origin || !candidateId ||
       norm(p.pixel_id || p.meta_pixel_id || p.fbc || p.fbp || p.ctwa_clid || p.dataset_id) ||
       isClickToWhatsAppSource(p.source_platform) || metaOriginPatch(p).from_meta_ads) return identity;
 
   const candidate = await db.from("conversions").select(
     "id,phone,currency,promo_code,contact_event_id,contact_payload_raw,pixel_id,meta_pixel_id,pixel_attribution_source,pixel_attribution_conversion_id,fbp,fbc,from_meta_ads,meta_origin_evidence,source_platform,ctwa_clid,dataset_id,pbadmin_attribution_conversion_id,event_source_url,landing,landing_name,landing_resolution,facebook,portofolio,cp,campana,conjunto,anuncio,utm_campaign"
   ).eq("user_id",tenant)
-    .eq("id",origin.candidate_conversion_id).eq("phone",phone).eq("currency",currency)
+    .eq("id",candidateId).eq("phone",phone).eq("currency",currency)
     .eq("pbadmin_administration_id",args.p_administration_id).eq("pbadmin_user_id",args.p_pbadmin_user_id).maybeSingle();
   if (candidate.error) throw candidate.error;
   const source = candidate.data as unknown as ConversionRow | null;
@@ -6756,6 +6779,7 @@ async function commercialPurchaseFields(
   const selected = pixels.find(item => norm(item.pixel_id) === pixel) ?? (norm(config.pixel_id) === pixel ? config : null);
   if (!pixel || !selected || norm(selected.meta_currency).toUpperCase() !== currency) return identity;
   return {...identity, pbadmin_attribution_conversion_id: source.id, pixel_id: pixel, meta_pixel_id: pixel,
+    purchase_pbadmin_journey_id: source.id,
     pixel_attribution_source: "stored_attribution", pixel_attribution_conversion_id: source.id,
     fbc: source.fbc, fbp: source.fbp, ...metaOriginPatch(p, source), ...urlAttribution(p,source),
     utm_campaign: source.utm_campaign || "",
@@ -7302,11 +7326,15 @@ async function handlePurchase(
     }
   }
 
-  const commercialFields = (currency: string, directSource: ConversionRow | null, conflict: boolean) => {
+  const commercialFields = async (currency: string, directSource: ConversionRow | null, conflict: boolean) => {
     const repeatedPromo = promoCodeIsFull && promoCoherence === "gerencia_conflict" ? promoRow?.id : undefined;
     const allow = Boolean(eventGerencia.gerencia_id) && !conflict && !hasDirectCommercialJourney(directSource) &&
       (!promoCode || Boolean(repeatedPromo));
-    return commercialPurchaseFields(db,p,landing.user_id,cleanPhone,currency,purchaseEventTime,config,pixelConfigs,allow,repeatedPromo);
+    const fields = await commercialPurchaseFields(db,p,landing.user_id,cleanPhone,currency,purchaseEventTime,config,pixelConfigs,allow,repeatedPromo);
+    if (conflict || fields.purchase_pbadmin_journey_id) return fields;
+    const directRoot = promoCodeIsFull && canUsePromoForJourney(promoCoherence)
+      ? promoRow?.id : directSource?.purchase_pbadmin_journey_id ?? (promoCode ? undefined : directSource?.id);
+    return {...fields, ...await verifiedCommercialPurchaseJourney(db,p,landing.user_id,cleanPhone,currency,purchaseEventTime,directRoot ?? undefined)};
   };
 
   // 3) Update the coherent promo row or the latest Lead of the real receiver.
@@ -7475,7 +7503,10 @@ async function handlePurchase(
         purchaseWorkspaceGuard.observation,
       );
     }
-    Object.assign(updates, purchaseSenderFields(p));
+    const directRoot = canUsePromoForJourney(promoCoherence) ? promoRow?.id : (promoCode ? undefined : targetId);
+    Object.assign(updates, purchaseSenderFields(p), await verifiedCommercialPurchaseJourney(
+      db,p,landing.user_id,cleanPhone,purchaseCurrency,purchaseEventTime,purchaseWorkspaceGuard.conflict ? undefined : directRoot,
+    ));
     // Two independent payments can select the same open campaign row.
     // Re-evaluate the loser with its original payment claim.
     if (!await attachPurchaseToOpenJourney(db, targetId, updates, p)) {

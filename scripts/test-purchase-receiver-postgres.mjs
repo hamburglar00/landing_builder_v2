@@ -29,7 +29,8 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     drop column conversation_started_event_id, drop column meta_origin_evidence,
     drop column pbadmin_administration_id, drop column pbadmin_user_id, drop column pbadmin_contact_has_ad_origin,
     drop column pbadmin_attribution_conversion_id,
-    drop column purchase_pbadmin_administration_id, drop column purchase_pbadmin_user_id;
+    drop column purchase_pbadmin_administration_id, drop column purchase_pbadmin_user_id,
+    drop column pbadmin_user_name, drop column purchase_pbadmin_user_name, drop column purchase_pbadmin_journey_id;
     alter table public.gerencias add column nombre text;
     alter table public.gerencia_phones add foreign key (gerencia_id) references public.gerencias(id) on delete cascade;
     -- Production uses integer (20260731120000); the generic fixture infers numeric.
@@ -45,6 +46,7 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     '20261205043657_classify_purchases_by_promotion_journey.sql',
     '20261205052732_pbadmin_commercial_contact_origin.sql',
     '20261205055634_protect_pbadmin_purchase_sender.sql',
+    '20261205163041_pbadmin_purchase_journey_and_reporting.sql',
   ]) ddl.push(read('supabase/migrations/' + file));
   await db.sql(ddl.join('\n'));
   const now = Math.floor(Date.now() / 1000);
@@ -110,12 +112,12 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       send_purchase_capi: true, send_first_purchase_capi: true, send_repeat_purchase_capi: true,
       include_purchase_type_capi: true, repeat_purchase_capi_window_days: 30, meta_ads_only_capi: true,
       send_geo_capi: false, geo_use_ipapi: false };
-    async function pay(handler, operation, login, secondsAgo, info, verified = false) {
+    async function pay(handler, operation, login, secondsAgo, info, verified = false, pixel = config) {
       const ctx = {};
       const input = { action: 'PURCHASE', phone, player_username: login, amount: 1000, currency: 'ARS',
         action_event_id: operation, transaction_id: operation, event_time: now-secondsAgo, ...info };
       if (verified) bindVerifiedPbadminContext(input);
-      const response = await handler(client, input, landing, config, [config], ctx);
+      const response = await handler(client, input, landing, pixel, [pixel], ctx);
       assert.equal(response.status, 200, operation + ': ' + await response.text() + ' ' + JSON.stringify(dbErrors));
       await completePurchaseEventClaim(client, ctx, 'processed');
       const { data, error } = await client.from('conversions').select('*').eq('id', ctx.conversionId).single();
@@ -386,17 +388,30 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       }
     }
     const scoped = {...ids, phone:acquiredPhone};
+    const original = await pay(handlePurchase,'commercial-in-original-agency','original_login',310,
+      {...scoped,agency_id:147,promo_code:'SOCIAL-acquired01',pbadmin_user_name:'Pepito'}, true);
+    assert.equal(original.purchase_type,'first');
+    assert.equal(original.purchase_pbadmin_user_name,'Pepito');
+    assert.equal(original.purchase_pbadmin_journey_id,newRoot);
     const verified = await pay(handlePurchase,'commercial-continued','new_login',250,{...scoped,agency_id:222}, true);
     assert.equal(verified.pbadmin_attribution_conversion_id,newRoot);
     assert.equal(verified.pbadmin_contact_has_ad_origin,true);
     assert.equal(verified.purchase_gerencia_id,2);
     assert.equal(verified.purchase_player_username,'new_login');
-    assert.equal(verified.purchase_type,'first');
+    assert.equal(verified.purchase_type,'repeat');
+    assert.equal(verified.purchase_pbadmin_journey_id,newRoot);
     assert.ok(!verified.promo_code && !verified.purchase_journey_start_id);
     assert.equal(verified.pixel_id,pixelId);
     assert.equal(verified.purchase_status_capi,'enviado');
+    const beforeDisabled = runtime.sent.length;
+    const disabled = await pay(handlePurchase,'commercial-repeat-disabled','new_login',240,
+      {...scoped,agency_id:222}, true, {...config,send_repeat_purchase_capi:false});
+    assert.equal(disabled.purchase_type,'repeat');
+    assert.equal(disabled.purchase_status_capi,'skipped_repeat_purchase_capi_disabled');
+    assert.equal(runtime.sent.length,beforeDisabled,'Meta must respect the repeat switch after an agency change');
     const repeat = await pay(handleSimplePurchase,'commercial-repeat','new_login',225,{...scoped,agency_id:222}, true);
     assert.equal(repeat.purchase_type,'repeat');
+    assert.equal(repeat.purchase_pbadmin_journey_id,newRoot);
     assert.equal(repeat.pbadmin_attribution_conversion_id,newRoot);
     assert.equal(repeat.purchase_status_capi,'enviado');
     const explicit = await pay(handlePurchase,'commercial-old-promo','new_login',210,
@@ -427,6 +442,7 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
       {...scoped,agency_id:147,promo_code:'SOCIAL-newpromo01'}, true);
     assert.equal(ownJourney.id,secondRoot);
     assert.equal(ownJourney.purchase_type,'first');
+    assert.equal(ownJourney.purchase_pbadmin_journey_id,secondRoot);
     assert.equal(ownJourney.purchase_journey_start_id,secondRoot);
     assert.equal(ownJourney.pbadmin_contact_has_ad_origin,true);
     assert.equal(ownJourney.purchase_status_capi,'enviado');
@@ -446,6 +462,10 @@ export async function verifyPurchaseReceiver(db, startApi = localApi) {
     const wireEvents=runtime.sent.flatMap(request=>request.events);
     for(const type of ['Lead','Purchase']) assert.ok(wireEvents.some(event=>event.event_name===type),type+' reached the transport');
     assert.doesNotMatch(JSON.stringify(wireEvents),/pbadmin_(administration|user)_id/);
+    const commercialEvents = wireEvents.filter(event => [original.purchase_event_id, verified.purchase_event_id,
+      repeat.purchase_event_id, ownJourney.purchase_event_id].includes(event.event_id));
+    assert.deepEqual(commercialEvents.map(event => event.custom_data.purchase_type), ['first','repeat','repeat','first']);
+    assert.doesNotMatch(JSON.stringify(commercialEvents),/Pepito|pbadmin_user_name/);
     assert.equal(runtime.blocked.length,0);
     assert.deepEqual(dbErrors,[]);
     console.log('PASS signed commercial origin: direct Leads, reassigned agencies, classic fallback, buyer isolation, campaigns and duplicate-free purchase delivery');

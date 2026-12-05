@@ -1,4 +1,4 @@
-export type PbadminTrackingContext = Readonly<{ administrationId: number; userId: number }>;
+export type PbadminTrackingContext = Readonly<{ administrationId: number; userId: number; name?: string }>;
 
 // Parsed JSON cannot populate this map. Only the receiving server, a private
 // purchase receipt or an authenticated replay may attest the commercial owner.
@@ -12,7 +12,10 @@ export function bindVerifiedPbadminContext(payload: Record<string, unknown>): vo
   const administrationId = payload.pbadmin_administration_id;
   const userId = payload.pbadmin_user_id;
   if (positiveId(administrationId) && positiveId(userId)) {
-    verifiedOwners.set(payload, { administrationId, userId });
+    const name = typeof payload.pbadmin_user_name === "string"
+      ? payload.pbadmin_user_name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120)
+      : "";
+    verifiedOwners.set(payload, { administrationId, userId, ...(name ? { name } : {}) });
   }
 }
 
