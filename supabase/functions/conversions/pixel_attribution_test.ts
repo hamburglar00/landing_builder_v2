@@ -10,6 +10,62 @@ function assert(condition: unknown, message = "assertion failed"): asserts condi
 
 const PIXEL_A = "880464554785896";
 const PIXEL_B = "989122687083119";
+
+Deno.test("a signed Purchase cannot adopt another PBAdmin customer's campaign or fall back past the conflict", () => {
+  const subject = { pbadmin_administration_id: 80, pbadmin_user_id: 7, currency: "ARS" };
+  const payment = { ...subject, id: "payment", phone: "10001", purchase_gerencia_id: 9 };
+  const contact = { ...subject, id: "original", phone: "10001", assigned_gerencia_id: 9, pixel_id: PIXEL_A, contact_event_id: "cta" };
+  for (const conflict of [{ pbadmin_user_id: 8 }, { pbadmin_administration_id: 81 }, { currency: "USD" }]) {
+    const foreign = { ...contact, ...conflict };
+    const fallbacks = { inboundPixelId: PIXEL_B, landingById: { pixel_id: PIXEL_B }, configuredPixelIds: [PIXEL_B] };
+    // A retry query can return its own unpopulated Purchase alongside the foreign Contact.
+    assert(choosePurchasePixelAttribution({currentRow: payment, promoRoots: [payment, foreign], ...fallbacks}) === null);
+    assert(choosePurchasePixelAttribution({identityContext: payment, currentRow: foreign, ...fallbacks}) === null);
+    assert(choosePurchasePixelAttribution({
+      currentRow: { ...payment, pixel_id: PIXEL_B, pixel_attribution_source: "promo_root", pixel_attribution_conversion_id: foreign.id },
+      promoRoots: [foreign], configuredPixelIds: [PIXEL_B],
+    }) === null);
+    const own = { ...contact, id: "own", pixel_id: PIXEL_B };
+    const result = choosePurchasePixelAttribution({currentRow: payment, promoRoots: [foreign, own], configuredPixelIds: [PIXEL_A, PIXEL_B]});
+    assert(result?.pixelId === PIXEL_B && result.sourceConversionId === own.id);
+  }
+});
+
+Deno.test("a verified commercial attribution retries its frozen pixel but cannot serve as a new campaign", () => {
+  const payment = { id: "payment", pbadmin_user_id: 7, pbadmin_administration_id: 80,
+    pixel_id: PIXEL_A, pixel_attribution_source: "stored_attribution", pixel_attribution_conversion_id: "original",
+    pbadmin_attribution_conversion_id: "original" };
+  const retry = choosePurchasePixelAttribution({currentRow: payment, promoRoots: [payment], configuredPixelIds: [PIXEL_A, PIXEL_B]});
+  assert(retry?.pixelId === PIXEL_A && retry.sourceConversionId === "original");
+  assert(choosePurchasePixelAttribution({currentRow: payment, promoRoots: [payment], configuredPixelIds: [PIXEL_B]}) === null);
+  assert(choosePurchasePixelAttribution({promoRoots: [payment], configuredPixelIds: [PIXEL_A, PIXEL_B]}) === null);
+});
+
+Deno.test("pre-insert lookup projects and checks PBAdmin identity independently of the current row", async () => {
+  const identityContext = { pbadmin_user_id: 5, pbadmin_administration_id: 60, currency: "ARS", phone: "10001", purchase_gerencia_id: 9 };
+  const capture = { phone: "10001", assigned_gerencia_id: 9, currency: "ARS", pixel_id: PIXEL_A, contact_event_id: "cta" };
+  const foreign = {...capture, pbadmin_user_id: 6, pbadmin_administration_id: 60};
+  let fields = "";
+  const db = {from(table: string) {
+    const query = {
+      select(columns: string) { if (table === "conversions") fields = columns; return query; },
+      eq() { return query; }, order() { return query; }, limit() { return query; }, ilike() { return query; },
+      then(resolve: (value: unknown) => unknown) {
+        return Promise.resolve({data: table === "conversions" ? [foreign] : [], error: null}).then(resolve);
+      },
+    };
+    return query;
+  }};
+  const result = await resolvePurchasePixelAttribution(db as never, {
+    identityContext, userId: "builder", promoCode: "MY-code", configuredPixelIds: [PIXEL_A, PIXEL_B],
+  });
+  assert(result === null);
+  for (const column of ["pbadmin_user_id", "pbadmin_administration_id", "currency", "pbadmin_attribution_conversion_id"]) {
+    assert(fields.split(", ").includes(column), `missing promo root column ${column}`);
+  }
+  // Historical captures with no stamp keep the existing exact promo / phone / agency rule.
+  assert(choosePurchasePixelAttribution({identityContext, promoRoots: [capture], configuredPixelIds: [PIXEL_A, PIXEL_B]})?.pixelId === PIXEL_A);
+});
 Deno.test('a Purchase on November 10 cannot use a November 13 CTA or rescue it through another fallback',()=>{
   const eventTime=Date.parse('2026-11-10T12:00:00Z')/1000;
   const future={id:'future',contact_event_id:'cta',contact_event_time:Date.parse('2026-11-13T12:00:00Z')/1000,pixel_id:PIXEL_A};
@@ -174,4 +230,32 @@ Deno.test("stored attribution keeps the original root conversion", () => {
     result?.sourceConversionId === "contact-root",
     "the Contact root must survive across repeat purchases",
   );
+});
+
+Deno.test("a delayed Lead from another PBAdmin customer preserves the payment's original pixel", () => {
+  const row = {
+    id: "paid-contact",
+    pbadmin_administration_id: 12,
+    pbadmin_user_id: 32,
+    purchase_pbadmin_administration_id: 12,
+    purchase_pbadmin_user_id: 31,
+    pixel_id: PIXEL_A,
+    pixel_attribution_source: "contact_context",
+    pixel_attribution_conversion_id: "paid-contact",
+  };
+  const purchase = { usePurchaseSender: true, currentRow: row, configuredPixelIds: [PIXEL_A, PIXEL_B] };
+  const saved = choosePurchasePixelAttribution(purchase);
+  assert(saved?.pixelId === PIXEL_A, "the payment keeps its saved destination");
+  assert(saved?.sourceConversionId === row.id, "the payment keeps its saved source");
+  const sender = { pbadmin_administration_id: 12, pbadmin_user_id: 31 };
+  assert(choosePurchasePixelAttribution({...purchase, identityContext: sender})?.pixelId === PIXEL_A);
+  assert(choosePurchasePixelAttribution({...purchase,
+    identityContext: {...sender, pbadmin_user_id: row.pbadmin_user_id},
+  }) === null, "the Contact owner cannot take the sender's stored destination");
+  assert(choosePurchasePixelAttribution({...purchase, configuredPixelIds:[PIXEL_B]}) === null);
+  assert(choosePurchasePixelAttribution({
+    ...purchase,
+    currentRow: {...row, pixel_attribution_source: ""},
+    promoRoots: [{ ...row, pixel_id: PIXEL_B, contact_event_id:"new-owner" }],
+  }) === null, "no campaign fallback from the later Lead");
 });

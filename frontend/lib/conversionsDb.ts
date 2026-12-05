@@ -140,6 +140,14 @@ export interface GerenciaAvailabilitySummary {
 }
 
 export interface ConversionRow extends InternalEventFields {
+  pbadmin_administration_id?: number | null;
+  pbadmin_user_id?: number | null;
+  pbadmin_user_name?: string | null;
+  purchase_pbadmin_administration_id?: number | null;
+  purchase_pbadmin_user_id?: number | null;
+  purchase_pbadmin_user_name?: string | null;
+  purchase_pbadmin_journey_id?: string | null;
+  purchase_journey_start_id?: string | null;
   capi_traces?: MetaCapiTrace[];
   mkt_username_requested_at?: string | null;
   mkt_username_sent_at?: string | null;
@@ -521,17 +529,17 @@ export function getJourneyStartGerenciaLabels(
 export function scopeConversionStagesToGerencia(
   row: ConversionRow,
   gerenciaByPhone: Record<string, string[]>,
-  matches: (labels: string[]) => boolean,
+  matches: (labels: string[], stage: "contact" | "lead" | "registration" | "purchase") => boolean,
 ): ConversionRow | null {
   row = projectInternalConversion(row);
   const hasContact = String(row.contact_event_id ?? "").trim() !== "" &&
-    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "contact"));
+    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "contact"), "contact");
   const hasLead = String(row.lead_event_id ?? "").trim() !== "" &&
-    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "lead"));
+    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "lead"), "lead");
   const hasPurchase = String(row.purchase_event_id ?? "").trim() !== "" &&
-    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "purchase"));
+    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "purchase"), "purchase");
   const hasRegistration = !!(row.registration_event_id || row.confirmed_registration_event_id) &&
-    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "registration"));
+    matches(getConversionGerenciaLabels(row, gerenciaByPhone, "registration"), "registration");
   if (!hasContact && !hasLead && !hasRegistration && !hasPurchase) return null;
 
   return {
@@ -979,6 +987,8 @@ export async function withConversionCapiTraces(rows: ConversionRow[]): Promise<C
 
 const CONVERSIONS_SELECT = `
   id, internal_id, landing_id, user_id, landing_name,
+  pbadmin_administration_id, pbadmin_user_id, pbadmin_user_name,
+  purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_user_name, purchase_pbadmin_journey_id, purchase_journey_start_id,
   phone, email, form_fn, form_ln, form_email, form_phone, cuit_cuil, inferred_sex, sex_source, fn, ln, ct, st, zip, country,
   fbp, fbc, from_meta_ads, meta_origin_evidence, geo_source, meta_pixel_id, pixel_id, dataset_id,
   pixel_attribution_source, pixel_attribution_conversion_id,

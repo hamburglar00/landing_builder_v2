@@ -162,6 +162,16 @@ function phoneScopedIdentityKey(row: ConversionRow, stage: JourneyStage): string
 }
 
 export function adJourneyKey(row: ConversionRow, stage: JourneyStage): string {
+  const identifiedJourney = Boolean(row.pbadmin_administration_id && row.pbadmin_user_id &&
+    /^[a-z0-9]+-[a-z0-9]+$/i.test(row.promo_code ?? ""));
+  // A Lead can verify the Contact after its first payment was already recorded.
+  const paymentOnTheSameJourney = identifiedJourney && row.purchase_journey_start_id === row.id &&
+    row.purchase_pbadmin_administration_id === row.pbadmin_administration_id &&
+    row.purchase_pbadmin_user_id === row.pbadmin_user_id;
+  const root = stage === "purchase"
+    ? row.purchase_pbadmin_journey_id ?? (paymentOnTheSameJourney ? row.id : null)
+    : identifiedJourney ? row.id : null;
+  if (root) return `${row.user_id}::pbadmin-journey:${root}`;
   const promo = keyPart("promo", row.promo_code) || keyPart("promo", `${stage}:${row.id || row.created_at}`);
   const scopedIdentity = phoneScopedIdentityKey(row, stage);
   return `${cleanText(row.user_id)}::${scopedIdentity}::${promo}`;

@@ -1,5 +1,6 @@
 // Real HTTP entrypoint and payment handlers; all database/network IO is isolated.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,7 @@ const ts = createRequire(path.join(root, "frontend/package.json"))("typescript")
 const owner = "11111111-1111-4111-8111-111111111111";
 const requestId = "33333333-3333-4333-8333-333333333333";
 const claimId = "44444444-4444-4444-8444-444444444444";
+const trackingSecret = "isolated-synthetic-commercial-context-key";
 const payload = {
   action: "PURCHASE", action_event_id: "fixture-action", agency_id: 257,
   phone: "5491111111111", amount: 4000, currency: "ARS",
@@ -90,7 +92,7 @@ function load(file) {
   if (file.endsWith(path.join("conversions", "index.ts"))) source += `\nexports.fixture = {handlePurchase, handleSimplePurchase, claimPurchaseEvent, insertInboundEvent, markIngest:(db,ctx)=>purchaseIngestRequests.set(db,ctx)};`;
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(`(function(require,module,exports){${code}\n})`, {
-    Deno: { env: { get: key => ({ SUPABASE_URL: "https://database.fixture.invalid", SERVICE_ROLE_KEY: "fixture-service-key" })[key] }, serve: fn => { handler = fn; } },
+    Deno: { env: { get: key => ({ SUPABASE_URL: "https://database.fixture.invalid", SERVICE_ROLE_KEY: "fixture-service-key", PBADMIN_EXTENSIONS_SECRET: trackingSecret })[key] }, serve: fn => { handler = fn; } },
     EdgeRuntime: { waitUntil: task => backgrounds.push(task) },
     Request, Response, Headers, URL, URLSearchParams, crypto: globalThis.crypto,
     performance: { now: () => elapsed }, TextEncoder, TextDecoder, AbortController, AbortSignal,
@@ -189,27 +191,68 @@ assert.equal(firstClaim.eventId, nextClaim.eventId);
 assert.equal(firstClaim.protectedBy[0], "unprotected:fixture-receipt");
 checks.push("emitters without payment IDs still resume one receipt with a stable internal Meta event ID");
 
+// Arrival at a classic public URL never authenticates self-declared PBAdmin IDs.
+// Signed or unsigned senders still receive the same durable acknowledgment.
+function signedHeader(destination, body) {
+  const digest = createHmac("sha256", trackingSecret).update(`pbadmin-tracking-v1\n${destination}\n${JSON.stringify(body)}`).digest("hex");
+  return { "x-pbadmin-tracking-signature": `v1=${digest}` };
+}
+const signed = { ...payload, action_event_id: "signed-owner", pbadmin_administration_id: 41, pbadmin_user_id: 72 };
+const altered = { ...signed, action_event_id: "different-owner", pbadmin_user_id: 73 };
+const otherDestination = { ...signed, action_event_id: "different-receiver" };
+const unsigned = { ...signed, action_event_id: "unsigned-owner", pbadmin_tracking_verified: true };
+const partial = { ...signed, action_event_id: "partial-owner", pbadmin_user_id: null };
+for (const [body, headers, expected] of [
+  [signed, signedHeader("fixture", signed), true],
+  [altered, signedHeader("fixture", signed), false],
+  [otherDestination, signedHeader("another-client", otherDestination), false],
+  [unsigned, { "x-pbadmin-verified-replay-tenant": owner }, false],
+  [partial, signedHeader("fixture", partial), false],
+]) {
+  const response = await handler(request(body, headers));
+  assert.equal(response.status, 202);
+  const stored = [...jobs.values()].find(row => row.payload.action_event_id === body.action_event_id);
+  assert.equal(stored.request_context.pbadmin_tracking_verified === true, expected);
+  assert.equal(stored.payload.pbadmin_administration_id, body.pbadmin_administration_id);
+}
+checks.push("only a valid API2 signature covering this receiver and both commercial IDs attests the durable receipt");
+
 const apiPath = process.argv.find(arg => arg.startsWith("--api2-root="))?.slice(12);
 if (apiPath) {
   const apiRequire = createRequire(path.resolve(apiPath, "package.json"));
-  const source = readFileSync(path.resolve(apiPath, "app/helpers/tracking_http_diagnostics.helper.ts"), "utf8");
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} };
-  new Function("require", "module", "exports", code)(apiRequire, module, module.exports);
-  let attempts = 0;
-  const original = JSON.stringify(payload);
-  const ok = await module.exports.postTrackingEvent("https://fixture.invalid/functions/v1/conversions?name=fixture", payload, "PURCHASE", {
-    post: async (url, body, config) => {
-      attempts++;
-      assert.equal(JSON.stringify(body), original);
-      const response = await handler(new Request(url, { method: "POST", headers: { "content-type": "application/json", ...config.headers }, body: JSON.stringify(body) }));
-      return { status: response.status, data: await response.json(), headers: Object.fromEntries(response.headers) };
-    },
-    sleep: async () => assert.fail("Accepted 202 must not schedule API2 retry"),
-    log: () => {},
-  });
-  assert.equal(ok, true); assert.equal(attempts, 1);
-  checks.push("actual local API2 tracking client accepts the Builder 202 with one attempt and no transport retry");
+  const esbuild = createRequire(path.join(root, "frontend/package.json"))("esbuild");
+  function apiHelper(file) {
+    const { outputFiles } = esbuild.buildSync({ entryPoints: [path.resolve(apiPath, "app/helpers", file)],
+      bundle: true, packages: "external", platform: "node", format: "cjs", write: false });
+    const module = { exports: {} };
+    new Function("require", "module", "exports", outputFiles[0].text)(apiRequire, module, module.exports);
+    return module.exports;
+  }
+  const { postTrackingEvent } = apiHelper("tracking_http_diagnostics.helper.ts");
+  const { builderContextSignature } = apiHelper("mkt_whatsapp_tracking_contract.helper.ts");
+  const receiver = "https://fixture.invalid/functions/v1/conversions?name=fixture";
+  for (const verified of [false, true]) {
+    const event = { ...(verified ? signed : payload), action_event_id: "api2-contract-" + verified };
+    const original = JSON.stringify(event);
+    let attempts = 0;
+    const ok = await postTrackingEvent(receiver, event, "PURCHASE", {
+      ...(verified ? { builderContextSignature: builderContextSignature("fixture", original, trackingSecret) } : {}),
+      post: async (url, body, config) => {
+        attempts++;
+        assert.equal(JSON.stringify(body), original);
+        const response = await handler(new Request(url, { method: "POST",
+          headers: { "content-type": "application/json", ...config.headers }, body: JSON.stringify(body) }));
+        return { status: response.status, data: await response.json(), headers: Object.fromEntries(response.headers) };
+      },
+      sleep: async () => assert.fail("Accepted 202 must not schedule API2 retry"),
+      log: () => {},
+    });
+    assert.equal(ok, true);
+    assert.equal(attempts, 1);
+    const receipt = [...jobs.values()].find(row => row.payload.action_event_id === event.action_event_id);
+    assert.equal(receipt.request_context.pbadmin_tracking_verified === true, verified);
+  }
+  checks.push("actual API2 transport and signer against the Builder receiver: legacy and verified JSON each accepted once");
 }
 
 await Promise.all(backgrounds.splice(0));

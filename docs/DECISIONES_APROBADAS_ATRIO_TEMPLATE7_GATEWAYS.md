@@ -4,6 +4,14 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## 04/12 — Salir del casino y volver desde la app instalada
+
+En Rey de Ases, Ases del Norte, Ganamos NET y Ganamos+, la misma regla rige para cuentas que entraron por landing y por gerencia.
+
+- **Salir del casino** cierra la sesión del casino. El jugador puede cerrar la app y, al abrirla desde el ícono en ese dispositivo, volver a su misma cuenta y a su chat mientras conserve un acceso válido. La cuenta se autentica de nuevo con el casino cuando corresponde.
+- **Olvidar mi cuenta en este dispositivo** elimina el acceso recordado. La próxima apertura pide las credenciales. Un regreso desde el historial, una recarga o un enlace anterior no deben recuperar esa cuenta automáticamente.
+- **Atrás** desde un juego devuelve al lobby con la sesión vigente. Inmediatamente después de salir, Atrás o recargar mantienen la salida. Abrir la app en un teléfono compartido nunca debe cambiar de una cuenta activa a otra que se usó antes.
+
 ## 04/12 — Reclamos de promociones, comprobantes y retiros en el chat
 
 Al tocar «Reclamar» en una promoción, el reclamo queda en la conversación para el asesor. Atrio omite el envío de ese mensaje automático al bot de PBAdmin. Una consulta que el jugador escribe sobre un bono sigue el circuito habitual.
@@ -2004,3 +2012,15 @@ Un código de promoción válido abre un recorrido con su propia primera compra,
 Cuando la carga llega sin código nuevo, Builder continúa el recorrido compatible que puede identificar. En ausencia de un recorrido publicitario verificable, consulta el historial del jugador dentro del mismo cliente, moneda y gerencia. API2 vincula el teléfono a un solo jugador por gerencia. Una carga anterior guardada con ese teléfono puede contar para la misma cuenta cuando después llega su usuario real. Cada gerencia conserva su historial y atribución. Si también falta la gerencia se mantiene el criterio histórico por cliente, moneda y teléfono. Los envíos históricos conservan su estado.
 
 Antes de eliminar un píxel CAPI se comprueban tanto la selección guardada en cada landing como su configuración publicada. El cliente recibe la lista de landings afectadas y puede eliminar el píxel cuando las haya actualizado. El píxel que se elige como predeterminado sirve para las próximas altas. Las landings existentes conservan la selección que guardó el cliente.
+
+### Builder · Origen publicitario del contacto en PBAdmin (05/12/2026)
+
+Los ejemplos, la clasificación compartida con CAPI y el contrato de los campos de API2 están registrados en [Recorridos de WhatsApp y desempeño por gerente](PBADMIN_RECORRIDOS_Y_CAPI.md).
+
+API2 puede agregar dos identificadores numéricos al JSON que envía a Builder. `pbadmin_administration_id` identifica la administración del bot y `pbadmin_user_id` al cliente de PBAdmin que lo tiene asignado. El mensaje conserva `manager_id`, `agency_id`, `phone` y `player_username` con su significado habitual. Los dos identificadores se toman para el evento y quedan fijados para sus reintentos. El correo del cliente puede cambiar sin afectar su historial.
+
+Builder vincula el primer mensaje firmado con el contacto de la promoción y guarda la evidencia de adquisición por anuncio para el mismo cliente de Builder, administración, cliente de PBAdmin y teléfono. Una compra que trae un código heredado puede seguir su circuito habitual, pero por sí sola no acredita quién adquirió el contacto. Si cambia el bot o la gerencia, la cuenta del casino se evalúa en su propia gerencia. Para atribuir una carga a una campaña se comprueba el recorrido de esa carga. Si falta un recorrido directo, se admite una única campaña compatible de la misma moneda, con evidencia anterior a la operación y con su píxel configurado. Con dos campañas posibles se conserva el origen conocido del contacto y se deja la campaña sin asignar. Una promoción nueva con evidencia propia abre su propio recorrido.
+
+Si una compra llega antes del primer mensaje firmado de la promoción, Builder registra quién informó el pago y permite identificar al dueño del contacto después. El mensaje que solo coincide por teléfono y horario registra el hito según el flujo habitual. El dueño del contacto se confirma con el código exacto de la promoción. Al registrarlo, la compra conserva su clasificación, identificador y destino CAPI.
+
+Los identificadores se verifican con la firma de API2 sobre el destino y el cuerpo exacto del mensaje. Los emisores anteriores siguen el circuito histórico. Para habilitar esta función en producción, primero se aplican `20261205052732_pbadmin_commercial_contact_origin.sql` y `20261205055634_protect_pbadmin_purchase_sender.sql`, luego se publican `conversions` y `retry-failed-conversions`, y por último se habilita el emisor de API2 con la clave compartida de la integración. Las compras históricas conservan su clasificación y su estado de envío.

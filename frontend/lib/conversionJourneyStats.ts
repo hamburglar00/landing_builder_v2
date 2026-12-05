@@ -229,6 +229,7 @@ export function scopeStatisticsChannel(rows: ConversionRow[], starts: Conversion
 }
 
 export function statisticsPlayerKey(row: ConversionRow): string {
+  if (row.purchase_pbadmin_journey_id) return `${row.user_id}::pbadmin-journey:${row.purchase_pbadmin_journey_id}`;
   const player = lower(row.purchase_player_username) || lower(row.atrio_players_id) || digits(row.phone) || lower(row.external_id) || text(row.id);
   const agency = text(row.purchase_agency_id || row.purchase_gerencia_external_id || row.purchase_gerencia_id || row.assigned_gerencia_external_id || row.assigned_gerencia_id);
   return `${row.user_id}::${agency}::${player}`;

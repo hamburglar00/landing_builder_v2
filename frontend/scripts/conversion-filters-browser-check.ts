@@ -19,6 +19,7 @@ async function main() {
       loader: "tsx",
       contents: `
         import { createRoot } from "react-dom/client";
+        import { useState } from "react";
         import ConversionFiltersModal from "./components/conversiones/ConversionFiltersModal";
         import { useConversionStatsFilters } from "./components/conversiones/useConversionStatsFilters";
         import { conversionAttributionOptions, matchesConversionAttributionFilters } from "./components/conversiones/attributionFilters";
@@ -32,6 +33,7 @@ async function main() {
         const attributionOptions = conversionAttributionOptions(rows);
         function Fixture() {
           const f = useConversionStatsFilters();
+          const [manager, setManager] = useState("__all__");
           return <>
             <button id="open" onClick={f.openStatsFilterModal}>Aplicar filtros</button>
             <button id="clear" onClick={f.clearAllStatsFilters}>Limpiar filtros</button>
@@ -39,14 +41,19 @@ async function main() {
               ids: rows.filter(row => (f.statsFromMetaAdsFilter === "__all__" || row.from_meta_ads === (f.statsFromMetaAdsFilter === "true")) && matchesConversionAttributionFilters(row, f.statsCampaignFilter, f.statsAdSetFilter, f.statsAdFilter, f.statsFacebookFilter)).map(row => row.id),
               count: f.statsFiltersCount, applied: f.hasStatsFiltersApplied,
             })}</output>
-            {f.statsFilterModalOpen && <ConversionFiltersModal title="Filtros" draft={{
+            {f.statsFilterModalOpen && <ConversionFiltersModal title="Filtros" manager={{
+              value: manager, onChange: setManager,
+              options: [{value:"76",label:"Pepito"}, {value:"98",label:"Ana"}],
+            }} draft={{
               landing: f.draftLandingFilter, pixel: f.draftPixelFilter, gerencia: f.draftGerenciaFilter,
               phone: f.draftTelefonoFilter, fromMetaAds: f.draftFromMetaAdsFilter,
               sourcePlatform: f.draftSourcePlatformFilter, sex: f.draftSexoFilter,
               facebook: f.draftFacebookFilter,
               campaigns: f.draftCampaignFilter, adSets: f.draftAdSetFilter, ads: f.draftAdFilter,
             }} options={{
-              landings: [], pixels: [], gerencias: [], phones: [], sourcePlatforms: [], sexes: [], ...attributionOptions,
+              landings: [], pixels: [], gerencias: [{value:"101",label:"Gerencia A"},{value:"102",label:"Gerencia B"}]
+                .filter(option => manager === "__all__" || option.value === (manager === "76" ? "101" : "102")),
+              phones: [], sourcePlatforms: [], sexes: [], ...attributionOptions,
             }} onChange={{
               landing: f.setDraftLandingFilter, pixel: f.setDraftPixelFilter, gerencia: f.setDraftGerenciaFilter,
               phone: f.setDraftTelefonoFilter, fromMetaAds: f.setDraftFromMetaAdsFilter,
@@ -115,8 +122,8 @@ async function main() {
     await click(`#${id}`);
   };
   const result = () => evaluate('JSON.parse(document.getElementById("results").textContent)');
-  const selectMetaOrigin = async (label: string) => {
-    await click("#conversion-filter-meta-origin");
+  const selectSingle = async (id: string, label: string) => {
+    await click("#" + id);
     await evaluate(`(() => {
       const option = [...document.querySelectorAll('[role="option"]')].find(element => element.textContent.trim() === ${JSON.stringify(label)});
       if (!option) throw new Error("Missing Meta origin option");
@@ -124,6 +131,7 @@ async function main() {
     })()`);
     await click("#fixture-meta-origin");
   };
+  const selectMetaOrigin = (label: string) => selectSingle("conversion-filter-meta-origin", label);
   const visibleAdFilters = () => evaluate(`['facebook','campaign','ad-set','ad'].filter(key => document.getElementById('conversion-filter-' + key))`);
   try {
     for (const [width, height] of [[1365, 900], [390, 844], [844, 390]]) {
@@ -137,6 +145,14 @@ async function main() {
       assert.deepEqual(await result(), { ids: [1, 2, 3, 4, 5], count: 0, applied: false });
       await click("#open");
       assert.deepEqual(await visibleAdFilters(), []);
+      await selectSingle("conversion-filter-manager", "Pepito");
+      await click("#conversion-filter-gerencia");
+      assert.equal(await evaluate(`[...document.querySelectorAll('button[aria-pressed]')].some(button => button.textContent === "Gerencia B")`), false);
+      await click("#conversion-filter-gerencia");
+      await selectSingle("conversion-filter-manager", "Todos los gerentes");
+      await click("#conversion-filter-gerencia");
+      assert.equal(await evaluate(`[...document.querySelectorAll('button[aria-pressed]')].some(button => button.textContent === "Gerencia B")`), true);
+      await click("#conversion-filter-gerencia");
       await selectMetaOrigin("Si");
       assert.deepEqual(await visibleAdFilters(), ["facebook", "campaign", "ad-set", "ad"]);
       assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('label[for^="conversion-filter-"]')).map(label => label.htmlFor).slice(-5)`), ["conversion-filter-facebook", "conversion-filter-campaign", "conversion-filter-ad-set", "conversion-filter-ad", "conversion-filter-sex"]);

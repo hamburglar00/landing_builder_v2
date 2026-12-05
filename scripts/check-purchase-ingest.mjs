@@ -113,6 +113,18 @@ await test('worker rebuilds only in-process request with original time, full pay
   assert.equal(stats.completed, 1); assert.deepEqual(stored, before);
   assert.equal(db.calls[0].args.p_job_id, jobId); assert.equal(finishArgs(db).p_lease_token, token);
 });
+await test('the worker restores verified ownership only from the immutable receipt context', async () => {
+  for (const verified of [true, false]) {
+    const stored = job();
+    stored.payload.pbadmin_tracking_verified = true;
+    if (verified) stored.request_context.pbadmin_tracking_verified = true;
+    const stats = await api.processPurchaseIngestJobs(workerDb([stored]), async (_req, context) => {
+      assert.equal(context.pbadminTrackingVerified === true, verified);
+      return new Response('ok');
+    }, {jobId, limit: 1});
+    assert.equal(stats.completed, 1);
+  }
+});
 await test('deferred HTTP 202 completes receipt only after handler durable handoff', async () => {
   const db = workerDb([job()]);
   const stats = await api.processPurchaseIngestJobs(db, async () => new Response('deferred', { status: 202 }));
@@ -224,7 +236,7 @@ await test('active event lookup uses exact tenant and event, fails closed on mal
 
 // Exercise the real retry HTTP callback at its IO boundary, rather than matching
 // source text. Rows and transports are synthetic, with no production endpoints.
-function retryDb({ pending, error = null, deferred = false, linkedReceipt = false, receiptError = null, receiptOwner = userId, receiptPayload = payload, profilesUnavailable = '' } = {}) {
+function retryDb({ pending, error = null, deferred = false, linkedReceipt = false, receiptError = null, receiptOwner = userId, receiptPayload = payload, profilesUnavailable = '', verified = false } = {}) {
   const calls = [], replays = [], writes = [];
   let deferredAction = '';
   const inbox = deferred ? ['LEAD', 'PURCHASE'].map((action, index) => ({ id: index + 1, user_id: userId, action, status: 'deferred',
@@ -233,7 +245,9 @@ function retryDb({ pending, error = null, deferred = false, linkedReceipt = fals
     const purchase = inbox.find(row => row.action === 'PURCHASE'); assert.ok(purchase);
     purchase.purchase_ingest_job_id = jobId; purchase.payload_raw = JSON.stringify(payload).slice(0, 4000);
   }
+  if (verified) inbox.find(row => row.action === 'LEAD').pbadmin_tracking_verified = true;
   const receipts = linkedReceipt ? [{ id: jobId, user_id: receiptOwner, payload: structuredClone(receiptPayload) }] : [];
+  if (linkedReceipt && verified) receipts[0].request_context = { pbadmin_tracking_verified: true };
   const db = { calls, writes, replays, inbox, receiptReads: 0,
     async rpc(name, args) { calls.push({ name, args }); assert.equal(name, 'purchase_ingest_event_pending'); return { data: pending, error }; },
     from(table) {
@@ -272,6 +286,8 @@ function retryDb({ pending, error = null, deferred = false, linkedReceipt = fals
     assert.equal(new URL(url).origin, 'https://database.example.invalid'); assert.equal(new URL(url).pathname, '/functions/v1/conversions');
     assert.equal(init.headers.Authorization, 'Bearer fixture-service');
     const replay = JSON.parse(init.body); assert.equal(replay.event_time, eventTime);
+    assert.equal(init.headers['x-pbadmin-verified-replay-tenant'],
+      verified && (replay.action === 'LEAD' || linkedReceipt) ? userId : undefined);
     assert.equal(replay.__deferred_retry, true); assert.ok(JSON.stringify(replay).length > 4000);
     const row = inbox.find(row => row.id === replay.__inbox_id); assert.ok(row); row.status = 'processed';
     replays.push(replay.action); return new Response('deferred handled', { status: 202 });
@@ -298,6 +314,14 @@ await test('real deferred LEAD and PURCHASE replays use service authentication a
   const db = retryDb({ deferred: true });
   const response = await retry(db); assert.equal(response.status, 200, await response.clone().text());
   assert.deepEqual(db.replays, ['LEAD', 'PURCHASE']);
+});
+await test('deferred commercial ownership comes from the signed lead or a linked private purchase receipt', async () => {
+  for (const linkedReceipt of [false, true]) {
+    const db = retryDb({ deferred: true, verified: true, linkedReceipt });
+    const result = await retry(db);
+    assert.equal(result.status, 200);
+    assert.deepEqual(db.replays, ['LEAD', 'PURCHASE']);
+  }
 });
 
 await test('linked deferred Purchase replays full receipt despite truncated historical inbox JSON', async () => {
