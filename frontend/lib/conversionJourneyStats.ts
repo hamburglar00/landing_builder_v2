@@ -138,8 +138,9 @@ export function statisticsJourneyKey(row: ConversionRow): string {
   return person && agency ? `${scope(row)}::person:${lower(person)}::agency:${agency}` : `${scope(row)}::row:${row.id}`;
 }
 
-export function isStatisticsRepeat(row: ConversionRow): boolean {
-  return row.purchase_type === "repeat" || row.purchase_type !== "first" && text(row.observaciones).includes("REPEAT");
+export function isRepeatPurchase(row: { purchase_type?: string | null; observaciones?: string | null }): boolean {
+  if (row.purchase_type) return row.purchase_type === "repeat";
+  return text(row.observaciones).includes("REPEAT");
 }
 
 export function computeChannelFunnel(rows: ConversionRow[], channel: StatisticsChannel) {
@@ -182,7 +183,7 @@ export function computeChannelFunnel(rows: ConversionRow[], channel: StatisticsC
       const key = [...roots.keys()][0], current = journeys.get(key) ?? {};
       const time = stageDate(row, stage)?.getTime();
       if (time === undefined) continue;
-      const target = stage === "purchase" && isStatisticsRepeat(row) ? "repeat" : stage;
+      const target = stage === "purchase" && isRepeatPurchase(row) ? "repeat" : stage;
       current[target] = Math.min(current[target] ?? Infinity, time);
       journeys.set(key, current);
     }
@@ -241,7 +242,7 @@ export function computeStatisticsPurchasePlayers(rows: ConversionRow[]) {
     if (!text(row.purchase_event_id)) continue;
     const key = statisticsPlayerKey(row), time = stageDate(row, "purchase")?.getTime();
     if (time === undefined) continue;
-    if (isStatisticsRepeat(row)) repeats.push({ key, time });
+    if (isRepeatPurchase(row)) repeats.push({ key, time });
     else firsts.set(key, Math.min(firsts.get(key) ?? Infinity, time));
   }
   const repeatsFromFirst = repeats.filter(repeat => firsts.has(repeat.key) && repeat.time >= firsts.get(repeat.key)!);

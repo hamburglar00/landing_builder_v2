@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { estadoBadge } from "../components/conversiones/ConversionPageUi";
 import type { ConversionRow } from "../lib/conversionsDb";
 import type { MetaCapiTrace } from "../lib/conversionCapiTrace";
 import { getCapiColumn, readCapiColumn } from "../components/conversiones/conversionCapiColumns";
@@ -81,6 +83,17 @@ function trace(name: MetaCapiTrace["event_name"], event_time: number, milestone:
   return { event_id: `${name}-${event_time}`, event_name: name, event_time, source_milestone: milestone,
     delivery_status: "pending", http_status: null, events_received: null, input_payload: null, request_payload: null, response_payload: null };
 }
+
+test("purchase colors and badges use the stored type before historical notes", () => {
+  const purchase = { estado: "purchase", purchase_event_id: "paid", observaciones: "REPEAT" } as ConversionRow;
+  for (const [kind, repeat] of [["first", false], ["repeat", true], [null, true]] as const) {
+    const row = { ...purchase, purchase_type: kind };
+    assert.equal(conversionRowColor(row), repeat ? "bg-violet-950/20" : "bg-rose-950/18");
+    const badge = renderToStaticMarkup(estadoBadge(row));
+    assert.match(badge, repeat ? /bg-violet-950/ : /bg-rose-950/);
+    assert.match(badge, repeat ? />purchase repeat</ : />purchase</);
+  }
+});
 
 test("CAPI colors follow reached milestones even when pending or failed and keep purchases last", () => {
   const view = trace("ViewContent", 10, "landing_view");

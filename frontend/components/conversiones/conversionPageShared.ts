@@ -1,5 +1,6 @@
 import type { DateRange } from "@/components/conversiones/DateRangeFilter";
 import type { ConversionRow } from "@/lib/conversionsDb";
+import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
 import { internalConversionStage, internalEventName } from "@/lib/internalConversionEvents";
 import { selectedConversionEvent } from "./conversionCapiColumns";
 
@@ -508,8 +509,7 @@ type ColorRow = Parameters<typeof selectedConversionEvent>[0] & Parameters<typeo
 export function conversionRowColor(row: ColorRow): string {
   const selected = selectedConversionEvent(row);
   if (selected === "purchase" || internalConversionStage(row) === "purchase") {
-    const repeat = row.purchase_type === "repeat" || row.observaciones?.includes("REPEAT");
-    return repeat ? "bg-violet-950/20" : "bg-rose-950/18";
+    return isRepeatPurchase(row) ? "bg-violet-950/20" : "bg-rose-950/18";
   }
   switch (selected) {
     case "ViewContent": return "bg-blue-950/25";

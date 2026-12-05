@@ -44,7 +44,6 @@ import {
   ALL_COLUMNS,
   columnsForTableView,
   conversionMatchesTableSearch,
-  displayConversionStage,
   internalColumnValue,
   displayInternalConversionStage,
   displayMetaOriginEvidence,
@@ -221,10 +220,7 @@ function cellValue(
     case "timestamp": return <td key={col} className={dim} title={timestampText}>{timestampText}</td>;
     case "clientIP": return <td key={col} className={dimMono} title={tip(c.client_ip)}>{c.client_ip || "-"}</td>;
     case "agentuser": return <td key={col} className={dim} title={c.agent_user || "-"}>{truncateText(c.agent_user || "-", 35)}</td>;
-    case "estado": {
-      const isRepeat = c.purchase_type === "repeat" || c.observaciones?.includes("REPEAT");
-      return <td key={col} className={cell}>{estadoBadge(displayConversionStage(c), isRepeat)}</td>;
-    }
+    case "estado": return <td key={col} className={cell}>{estadoBadge(c)}</td>;
     case "valor": return <td key={col} className={`${cell} text-zinc-200`} title={tip(c.valor)}>{c.valor > 0 ? formatIntegerWithThousands(c.valor) : "-"}</td>;
     case "currency": return <td key={col} className={dimMono} title={tip(c.currency)}>{c.currency || "ARS"}</td>;
     case "workspace_resolution_source": return <td key={col} className={dim} title={tip(c.workspace_resolution_source)}>{friendlyWorkspaceResolutionSource(c.workspace_resolution_source)}</td>;

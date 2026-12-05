@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
+import type { ConversionRow } from "@/lib/conversionsDb";
+import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
 import {
   columnLabel,
   columnTooltip,
+  displayConversionStage,
   type ConversionColumnKey,
   type ConversionTableView,
 } from "@/components/conversiones/conversionPageShared";
@@ -346,7 +349,9 @@ export function ConversionPagination({
   );
 }
 
-export function estadoBadge(estado: string, isRepeat = false) {
+export function estadoBadge(row: ConversionRow) {
+  const estado = displayConversionStage(row);
+  const isRepeat = isRepeatPurchase(row);
   const normalized = estado === "LeadSubmitted" ? "lead" : estado === "CompleteRegistration" ? "registration" : estado;
   const extraClass = estado === "ViewContent" ? "bg-blue-950 text-blue-300"
     : estado === "InitiateCheckout" ? "bg-emerald-950 text-emerald-300" : null;
