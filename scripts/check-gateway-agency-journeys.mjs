@@ -719,6 +719,12 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
     assert.equal(uploadedReceipts.size, 2);
     assert.equal(confirmedReceipts.length, 2);
     const casino = page.frameLocator("#gateway-casino");
+    // Minimizing chat can legitimately offer installation while the player is choosing a game.
+    const closeSelector = '[role="dialog"][data-pwa-guide="install"] button.ig-btn[data-action="close"]';
+    await page.addLocatorHandler(page.locator(closeSelector), () => page.evaluate(selector => {
+      // Entering a game can dismiss the guide between the actionability check and this callback.
+      document.querySelector(selector)?.click();
+    }, closeSelector));
     await page.locator("#gateway-chat-backdrop").click({ position: { x: 5, y: 5 } });
     const bubble = page.locator("#gateway-chat-button");
     await bubble.waitFor({ state: "visible" });
