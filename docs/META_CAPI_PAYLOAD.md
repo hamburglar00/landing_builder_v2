@@ -67,12 +67,18 @@ continúan enviándose sin ese umbral.
 
 Cuando están activos Purchase, la clasificación first/repeat y Repeat Purchase,
 cada píxel puede limitar el envío de Repeat a Meta a 1–30 días de 24 horas
-desde la primera carga del mismo cliente, teléfono y moneda. `NULL` significa
-sin límite y es el valor por defecto. Se compara la fecha del evento original,
-también durante los reintentos; no se compara la fecha en que corre el retry.
+desde la primera carga del recorrido. Para una compra sin recorrido vinculado
+se consulta el historial compatible de la cuenta en esa gerencia y moneda.
+Si falta la gerencia se aplica el historial por teléfono del mismo cliente y moneda.
+`NULL` significa sin límite y es el valor por defecto. El envío inicial y el
+reintento usan la fecha original de la operación.
 
 Las filas de `conversions`, sus montos y las métricas internas no se alteran.
-Fuera del plazo se guarda el estado `skipped_repeat_purchase_outside_window`.
+Después del plazo se guarda el estado `skipped_repeat_purchase_outside_window`.
+Si la compra que abrió el recorrido se registró primero pero ocurrió después
+de la recompra, esta queda antes del inicio del plazo. En ese caso se guarda
+`skipped_repeat_purchase_before_first`. Un píxel sin límite de días admite
+esa recompra cuando cumple sus demás condiciones de envío.
 Para filas históricas sin `purchase_event_time`, se usa `created_at` como
 respaldo; si falta también esa fecha, el envío queda en error reintentable.
 Sin clasificación, la configuración actual

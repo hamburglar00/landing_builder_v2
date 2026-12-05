@@ -58,3 +58,8 @@ test("una entrega incierta muestra revisión pendiente en ámbar y no figura env
   const html = renderToStaticMarkup(statusText("unconfirmed_meta_receipt"));
   assert.equal(html, '<span class="text-amber-300">sin confirmación: requiere revisión</span>');
 });
+
+test("explica cuándo la recompra ocurrió antes de la primera compra registrada", () => {
+  const html = renderToStaticMarkup(statusText("skipped_repeat_purchase_before_first"));
+  assert.equal(html, '<span class="text-amber-300">omitido por fecha anterior a la primera compra</span>');
+});

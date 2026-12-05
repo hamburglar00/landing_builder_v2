@@ -385,6 +385,7 @@ export function statusText(status: string) {
   if (status === "skipped_purchase_capi_disabled") return <span className="text-amber-300">omitido: Purchase desactivado</span>;
   if (status === "skipped_purchase_below_min_amount") return <span className="text-amber-300">omitido: debajo del monto mínimo</span>;
   if (status === "skipped_repeat_purchase_outside_window") return <span className="text-amber-300">omitido: repeat fuera del plazo CAPI</span>;
+  if (status === "skipped_repeat_purchase_before_first") return <span className="text-amber-300">omitido por fecha anterior a la primera compra</span>;
   if (status === "skipped_chatrace_capi_disabled") return <span className="text-amber-300">omitido: Chatrace desactivado</span>;
   if (status === "skipped_workspace_conflict") return <span className="text-red-300">omitido: workspace en conflicto</span>;
   if (status === "skipped_workspace_capi_disabled") return <span className="text-amber-300">omitido: CAPI del workspace desactivado</span>;
