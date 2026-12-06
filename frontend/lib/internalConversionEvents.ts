@@ -82,7 +82,10 @@ export function internalConversionStage(row: EventRow) {
 }
 
 export function internalEventName(row: EventRow): string {
-  const stage = internalConversionStage(row);
+  return internalEventNameForStage(internalConversionStage(row));
+}
+
+export function internalEventNameForStage(stage: ReturnType<typeof internalConversionStage>): string {
   return stage === "contact" ? "cta_clicked" : stage === "lead" ? "conversation_started"
     : stage === "gateway_entry" ? "gateway_visible_entry"
     : stage === "purchase" ? "purchase_confirmed" : stage === "registration" ? "account_registered" : "";

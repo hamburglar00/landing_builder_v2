@@ -46,8 +46,8 @@ function capturedCtaMetaEvent(row: ConversionRow, id: string) {
   return undefined;
 }
 
-export function readConversionMilestone(row: ConversionRow, column: MilestoneColumn, channel: StatisticsChannel | null) {
-  const projected = projectInternalConversion(row);
+export function readConversionMilestone(row: ConversionRow, column: MilestoneColumn, channel: StatisticsChannel | null,
+  projected = projectInternalConversion(row)) {
   const traceSource = traceMilestone[column];
   const traces = traceSource ? row.capi_traces?.filter(trace => trace.source_milestone === traceSource) ?? [] : [];
   const requestedOrSent = column === "mkt_username_requested_at" || column === "mkt_username_sent_at";

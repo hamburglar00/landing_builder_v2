@@ -1,7 +1,7 @@
 import type { DateRange } from "@/components/conversiones/DateRangeFilter";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
-import { internalConversionStage, internalEventName } from "@/lib/internalConversionEvents";
+import { internalConversionStage, internalEventName, internalEventNameForStage, projectInternalConversion } from "@/lib/internalConversionEvents";
 import { capiColumnOrder, selectedConversionEvent } from "./conversionCapiColumns";
 import { conversionMilestones, isMilestoneColumn, milestoneColumns } from "./conversionMilestones";
 
@@ -547,9 +547,9 @@ type ColorRow = Parameters<typeof selectedConversionEvent>[0] & Parameters<typeo
   purchase_type?: string | null;
 };
 
-export function conversionRowColor(row: ColorRow): string {
+export function conversionRowColor(row: ColorRow, stage?: ReturnType<typeof internalConversionStage>): string {
   const selected = selectedConversionEvent(row);
-  if (selected === "purchase" || internalConversionStage(row) === "purchase") {
+  if (selected === "purchase" || (stage ?? internalConversionStage(row)) === "purchase") {
     return isRepeatPurchase(row) ? "bg-violet-950/20" : "bg-rose-950/18";
   }
   switch (selected) {
@@ -580,12 +580,25 @@ export function internalColumnValue(row: ConversionRow, column: ConversionColumn
   }
 }
 
+function internalMilestoneKey(row: Pick<ConversionRow, "mkt_username_requested_at" | "mkt_username_sent_at">,
+  stage: ReturnType<typeof internalConversionStage>) {
+  return stage !== "purchase" && row.mkt_username_sent_at ? "username_sent"
+    : stage !== "purchase" && row.mkt_username_requested_at ? "username_requested" : internalEventNameForStage(stage);
+}
+
+export function prepareConversionTableRow(row: ConversionRow) {
+  const projected = projectInternalConversion(row);
+  const stage = internalConversionStage(projected);
+  return { projected, stage, currentMilestone: internalMilestoneKey(row, stage) } as const;
+}
+
+export function formatInternalConversionStage(key: string, technical: boolean): string {
+  return (technical ? key : Object.values(conversionMilestones).find(milestone => milestone.key === key)?.label) || "Sin medición";
+}
+
 export function displayInternalConversionStage(row: Parameters<typeof internalEventName>[0] &
   Pick<ConversionRow, "mkt_username_requested_at" | "mkt_username_sent_at">, technical = false): string {
-  const stage = internalConversionStage(row);
-  const key = stage !== "purchase" && row.mkt_username_sent_at ? "username_sent"
-    : stage !== "purchase" && row.mkt_username_requested_at ? "username_requested" : internalEventName(row);
-  return (technical ? key : Object.values(conversionMilestones).find(milestone => milestone.key === key)?.label) || "Sin medición";
+  return formatInternalConversionStage(internalMilestoneKey(row, internalConversionStage(row)), technical);
 }
 
 export function displayMetaOriginEvidence(value: unknown, technical = false): string {
