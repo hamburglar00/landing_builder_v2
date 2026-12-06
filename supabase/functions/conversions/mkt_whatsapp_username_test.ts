@@ -214,3 +214,20 @@ Deno.test("logs a safe CAPI failure and retries after registering the milestone"
     console.error = originalError;
   }
 });
+
+Deno.test("a later signed observation keeps the first recorded timestamp", async () => {
+  const { db, lead } = fixture();
+  const deliveredTimes: number[] = [];
+  const send = ({ occurredAt }: { occurredAt: number }) => {
+    deliveredTimes.push(occurredAt);
+    return Promise.resolve();
+  };
+  for (const occurredAt of [time, time + 1]) {
+    const response = await recordMktWhatsAppUsername(
+      db, name, signed("requested", occurredAt, "PLAYER_USERNAME"), secret, send,
+    );
+    assertEquals(response.status, 200);
+  }
+  assertEquals(lead.mkt_username_requested_at, new Date(time * 1000).toISOString());
+  assertEquals(deliveredTimes, [time, time + 1]);
+});
