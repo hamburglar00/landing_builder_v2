@@ -233,7 +233,7 @@ test("one projection serves the row color, summary and cells without moving the 
   assert.equal(projections, 1);
 });
 
-test("legacy payloads and their times retain a technical entry point with the old permissions", () => {
+test("historical event times follow the milestone or JSON preference, never a hidden timestamp key", () => {
   const row = { lead_event_id: "message", lead_event_time: 1200, lead_payload_raw: '{"action":"LEAD"}',
     registration_event_id: "legacy", registration_event_time: 1300, registration_payload_raw: '{"action":"COMPLETEREGISTRATION"}',
   } as ConversionRow;
@@ -243,8 +243,9 @@ test("legacy payloads and their times retain a technical entry point with the ol
   assert.doesNotMatch(render(["conversation_started_event_time", "lead_payload_raw", "lead_event_time"]), /<button/);
   assert.match(render(["lead_payload_raw"]), /Ver datos adicionales del registro 154898/);
   assert.match(render(["registration_payload_raw", "confirmed_registration_event_time"]), /Ver datos adicionales del registro 154898/);
-  assert.match(render(["registration_event_time"]), /Ver datos adicionales del registro 154898/);
-  assert.doesNotMatch(render(["conversation_started_event_time", "confirmed_registration_event_time"]), /<button/);
+  assert.match(render(["confirmed_registration_event_time"]), /Ver datos adicionales del registro 154898/);
+  assert.doesNotMatch(render(["registration_event_time", "lead_event_time"]), /<button/);
+  assert.doesNotMatch(render(["conversation_started_event_time"]), /<button/);
   assert.doesNotMatch(render(["lead_payload_raw", "registration_payload_raw"], "friendly"), /<button/);
 });
 

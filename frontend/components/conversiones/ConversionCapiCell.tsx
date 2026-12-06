@@ -167,13 +167,13 @@ export function ConversionRowIdCell({ id, row, enabledColumns, view, channel, jo
       const capiColumn = getCapiColumn(payloadColumn);
       if (!capiColumn) continue;
       const allowPayload = enabledColumns.has(payloadColumn);
-      const allowTime = enabledColumns.has(`${capiColumn.prefix}_event_time`);
-      if (!allowPayload && !allowTime) continue;
+      const milestoneVisible = enabledColumns.has(column);
+      if (!allowPayload && !milestoneVisible) continue;
       const { incoming, traces, time } = readCapiColumn(row, capiColumn);
       if (!time && !incoming && !traces.length) continue;
-      const milestone = enabledColumns.has(column) ? readConversionMilestone(row, column, channel, journey.projected) : null;
+      const milestone = milestoneVisible ? readConversionMilestone(row, column, channel, journey.projected) : null;
       const historicalInput = allowPayload && incoming !== milestone?.incoming ? incoming : null;
-      const eventDate = allowTime && time !== milestone?.time ? eventDateLabel(time) : undefined;
+      const eventDate = time !== milestone?.time ? eventDateLabel(time) : undefined;
       const deliveryTraces = allowPayload ? traces : [];
       if (historicalInput || eventDate || deliveryTraces.length) {
         details.push({ label: capiColumn.name, historicalInput, eventDate, traces: deliveryTraces });
