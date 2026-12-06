@@ -22,6 +22,7 @@ try{
  db.sql('alter table public.conversions drop column conversation_started_event_id, drop column meta_origin_evidence;');
  db.sql(read('supabase/migrations/20261114185220_internal_journey_and_meta_origin_evidence.sql'));
  db.sql(read('supabase/migrations/20261116160158_meta_transport_log_metadata.sql'));
+ db.sql(read('supabase/migrations/20261125193655_atrio_meta_journey_events.sql'));
  // Run the queue and its RPCs with all cron scheduling excluded from the disposable database.
  db.sql(read('supabase/migrations/20261101000753_durable_purchase_ingest_queue.sql').split("\nselect cron.schedule(")[0]);
  db.sql('alter table public.conversions_config drop column capi_workspace_settings;');
@@ -75,6 +76,7 @@ try{
   const status=currency==='PYG'?'skipped_workspace_capi_disabled':'enviado';
   assert.equal(scalar('select purchase_status_capi from public.conversions'),status);
   assert.equal(app.sent.length,currency==='PYG'?0:3);
+  assert.equal(scalar("select count(*) from public.meta_purchase_delivery_history where status='sent'"),currency==='PYG'?'0':'1');
   assert.deepEqual(app.dbErrors,[]);
  });
  await check('cron cannot send pending PYG purchases, Contact or Lead; reenabling does not replay omitted events',async()=>{
