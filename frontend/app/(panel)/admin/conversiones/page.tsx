@@ -65,7 +65,7 @@ import {
   type ConversionTableView,
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
-import { ConversionCapiCell, renderConversionJourneyCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
+import { ConversionCapiCell, ConversionRowIdCell, renderConversionJourneyCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
 import { getCapiColumn } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
@@ -1521,7 +1521,8 @@ export default function AdminConversionesPage() {
                             key={c.id}
                             className={rowColor}
                           >
-                            <td className="px-2 py-1.5 whitespace-nowrap text-zinc-500 font-mono">{c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)}</td>
+                            <ConversionRowIdCell id={c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)}
+                              row={c} enabledColumns={ALLOWED_ADMIN_COLUMNS} view={tableView} channel={channel} journey={journey} />
                             <ConversionChannelCell channel={channel} />
                             {cellValue(c, "timestamp", tableView)}
                             {displayedColsWithoutTimestamp.map((col) =>

@@ -5,8 +5,8 @@ import { ModalShell } from "@/components/ui/PanelPrimitives";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { StatisticsChannel } from "@/lib/conversionJourneyStats";
-import { type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
-import { conversionMilestones, isMilestoneColumn, milestonePayloadColumns, readConversionMilestone, type MilestoneColumn } from "./conversionMilestones";
+import { getCapiColumn, type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
+import { conversionMilestones, isMilestoneColumn, milestoneColumns, milestonePayloadColumns, readConversionMilestone, type MilestoneColumn } from "./conversionMilestones";
 import { formatInternalConversionStage, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView, type prepareConversionTableRow } from "./conversionPageShared";
 import { statusText } from "./ConversionPageUi";
 
@@ -31,6 +31,14 @@ function capiResponseLabel(trace: MetaCapiTrace): string {
     ? "Motivo por el que se detuvo el reintento" : "Respuesta de Meta";
 }
 
+function eventDateLabel(value: number | string | null | undefined) {
+  if (!value) return undefined;
+  const date = new Date(typeof value === "number" ? value * 1000 : value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : undefined;
+}
+
+const detailButtonClass = "underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300";
+
 function ConversionMilestoneCells({ milestone, column, current, showPayload }: {
   milestone: ReturnType<typeof readConversionMilestone>;
   column: MilestoneColumn;
@@ -39,25 +47,28 @@ function ConversionMilestoneCells({ milestone, column, current, showPayload }: {
 }) {
   const [detail, setDetail] = useState<"payload" | "omission" | null>(null);
   const { label } = conversionMilestones[column];
-  const date = milestone.time ? new Date(typeof milestone.time === "number" ? milestone.time * 1000 : milestone.time) : null;
-  const title = date && Number.isFinite(date.getTime()) ? date.toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : undefined;
-  const value = date && title ? date.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
-    : milestone.occurred ? "Registrado" : milestone.unavailable;
+  const date = eventDateLabel(milestone.time);
   const { omissions } = milestone;
   const hasPayload = showPayload && Boolean(milestone.incoming || milestone.traces.some(trace => trace.input_payload));
   const payloadOpen = detail === "payload" && hasPayload;
-  const detailButtonClass = "rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300";
+  const omissionOpen = detail === "omission" && omissions.length > 0;
+  const eventMissing = ["No aplica", "Sin registro", "Sin consultar"].includes(milestone.label);
+  const eventLabel = eventMissing ? "-" : milestone.label;
+  const milestoneChip = "inline-block rounded-full bg-emerald-800 px-2 py-0.5 text-[10px] font-semibold text-white";
   return <>
-    <td className={`whitespace-nowrap px-2 py-1.5 ${current ? "bg-cyan-950/80 font-semibold text-cyan-100" : "text-zinc-400"}`}
-      aria-current={current ? "step" : undefined} title={title}>
-      {hasPayload ? <button type="button" className={detailButtonClass} aria-haspopup="dialog"
-        aria-label={`Ver detalle de ${label}`} onClick={() => setDetail("payload")}>{value}</button> : value}
+    <td className="whitespace-nowrap px-2 py-1.5 text-zinc-400"
+      aria-current={current ? "step" : undefined} title={date ?? (milestone.occurred ? undefined : milestone.unavailable)}>
+      {hasPayload ? <button type="button" className={`${detailButtonClass} ${current ? milestoneChip : ""}`} aria-haspopup="dialog"
+        aria-label={`Ver detalle de ${label}`} onClick={() => setDetail("payload")}>{milestone.incoming ? "Recibido" : "Ver resumen"}</button>
+        : current ? <span className={milestoneChip}>Registrado</span> : milestone.occurred ? "Registrado" : "-"}
     </td>
-    <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300">
+    <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300" title={eventMissing && omissions.length === 0 ? milestone.label : undefined}>
       {omissions.length ? <button type="button" className={detailButtonClass} aria-haspopup="dialog"
-        title={omissions.map(omission => omission.message).join(" · ")} onClick={() => setDetail("omission")}>{milestone.label}</button> : milestone.label}
-      {detail && <ModalShell open title={payloadOpen ? label : `Motivo de omisión · ${label}`} width="lg" onClose={() => setDetail(null)}>
+        aria-label={eventMissing ? `Ver motivo de omisión de ${label}` : undefined}
+        title={omissions.map(omission => omission.message).join(" · ")} onClick={() => setDetail("omission")}>{eventLabel}</button> : eventLabel}
+      {(payloadOpen || omissionOpen) && <ModalShell open title={payloadOpen ? label : `Motivo de omisión · ${label}`} width="lg" onClose={() => setDetail(null)}>
         <div className="space-y-4 whitespace-normal">
+          {payloadOpen && date && <p className="text-xs text-zinc-400">{date}</p>}
           {payloadOpen && milestone.incoming && <PayloadBlock label="JSON recibido por Builder" value={milestone.incoming} />}
           {omissions.map(omission => {
             const input = payloadOpen ? milestone.traces.find(trace => trace.event_id === omission.id)?.input_payload : null;
@@ -83,7 +94,7 @@ export function renderInternalConversionCell(row: ConversionRow, column: Convers
 export function renderConversionJourneyCell(row: ConversionRow, column: ConversionColumnKey, enabledColumns: ReadonlySet<ConversionColumnKey>,
   view: ConversionTableView, channel: StatisticsChannel | null, journey: ReturnType<typeof prepareConversionTableRow>) {
   if (column === "internal_event") {
-    return <td key={column} className="whitespace-nowrap px-2 py-1.5">{formatInternalConversionStage(journey.currentMilestone, view === "technical")}</td>;
+    return <td key={column} className="whitespace-nowrap px-2 py-1.5">{journey.currentMilestone ? formatInternalConversionStage(journey.currentMilestone, view === "technical") : "-"}</td>;
   }
   if (isMilestoneColumn(column)) {
     const payloadColumn = milestonePayloadColumns[column];
@@ -125,13 +136,75 @@ function ConversionAttributionCell({ row, stage, enabledColumns }: AttributionDe
   </td>;
 }
 
+function CapiDeliveryDetails({ traces }: { traces: MetaCapiTrace[] }) {
+  return traces.map(trace => (
+    <section key={trace.event_id} className="space-y-3 rounded-xl border border-zinc-800 p-3">
+      <h3 className="break-all text-sm font-semibold text-zinc-100">{trace.event_id}</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-zinc-300">
+        <dt>Fecha del evento</dt><dd>{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</dd>
+        <dt>Hito de origen</dt><dd>{trace.source_milestone || "Sin registro"}</dd>
+        <dt>Estado CAPI</dt><dd>{statusText(trace.delivery_status)}</dd>
+        <dt>HTTP</dt><dd>{trace.http_status ?? "Sin registro"}</dd>
+        <dt>Eventos recibidos por Meta</dt><dd>{trace.events_received ?? "Sin registro"}</dd>
+      </dl>
+      <PayloadBlock label="Entrada asociada al envío" value={trace.input_payload} />
+      <PayloadBlock label="Solicitud a Meta · campos técnicos sin user_data" value={trace.request_payload} />
+      <PayloadBlock label={capiResponseLabel(trace)} value={trace.response_payload} />
+    </section>
+  ));
+}
+
+export function ConversionRowIdCell({ id, row, enabledColumns, view, channel, journey }: {
+  id: number; row: ConversionRow; enabledColumns: ReadonlySet<ConversionColumnKey>;
+  view: ConversionTableView; channel: StatisticsChannel | null; journey: ReturnType<typeof prepareConversionTableRow>;
+}) {
+  const [open, setOpen] = useState(false);
+  const details = [];
+  if (view === "technical") {
+    for (const column of milestoneColumns) {
+      const payloadColumn = milestonePayloadColumns[column];
+      if (!payloadColumn) continue;
+      const capiColumn = getCapiColumn(payloadColumn);
+      if (!capiColumn) continue;
+      const allowPayload = enabledColumns.has(payloadColumn);
+      const allowTime = enabledColumns.has(`${capiColumn.prefix}_event_time`);
+      if (!allowPayload && !allowTime) continue;
+      const { incoming, traces, time } = readCapiColumn(row, capiColumn);
+      if (!time && !incoming && !traces.length) continue;
+      const milestone = enabledColumns.has(column) ? readConversionMilestone(row, column, channel, journey.projected) : null;
+      const historicalInput = allowPayload && incoming !== milestone?.incoming ? incoming : null;
+      const eventDate = allowTime && time !== milestone?.time ? eventDateLabel(time) : undefined;
+      const deliveryTraces = allowPayload ? traces : [];
+      if (historicalInput || eventDate || deliveryTraces.length) {
+        details.push({ label: capiColumn.name, historicalInput, eventDate, traces: deliveryTraces });
+      }
+    }
+  }
+
+  return <td className="whitespace-nowrap px-2 py-1.5 font-mono text-zinc-500">
+    {id}
+    {details.length > 0 && <button type="button" className={`ml-2 font-sans text-cyan-300 ${detailButtonClass}`}
+      aria-label={`Ver datos adicionales del registro ${id}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>Detalle</button>}
+    {open && details.length > 0 && <ModalShell open title={`Detalle del registro ${id}`} width="lg" onClose={() => setOpen(false)}>
+      <div className="space-y-5 whitespace-normal font-sans">
+        {details.map(({ label, historicalInput, eventDate, traces }) => <section key={label} className="space-y-2">
+          <h3 className="text-sm font-semibold text-zinc-100">{label}</h3>
+          {eventDate && <p className="text-xs text-zinc-400">Hora del evento · {eventDate}</p>}
+          {historicalInput && <PayloadBlock label="JSON histórico recibido por Builder" value={historicalInput} />}
+          <CapiDeliveryDetails traces={traces} />
+        </section>)}
+      </div>
+    </ModalShell>}
+  </td>;
+}
+
 export function ConversionCapiCell({ row, column }: { row: ConversionRow; column: CapiColumn }) {
   const [open, setOpen] = useState(false);
   const { value, incoming, traces } = readCapiColumn(row, column);
   const cell = "px-2 py-1.5 whitespace-nowrap";
   if (column.part === "status_capi") {
     const unread = !value && !row.capi_traces && (column.prefix === "view_content" || column.prefix === "initiate_checkout");
-    return <td className={cell} title={unread ? "No se pudo consultar la trazabilidad" : value || undefined}>{unread ? "Sin consultar" : statusText(value)}</td>;
+    return <td className={cell} title={unread ? "No se pudo consultar la trazabilidad" : value || undefined}>{statusText(value)}</td>;
   }
   if (column.part !== "payload_raw") {
     return <td className={`${cell} font-mono text-zinc-400`} title={value || undefined}>
@@ -150,21 +223,7 @@ export function ConversionCapiCell({ row, column }: { row: ConversionRow; column
       {open && <ModalShell open title={detailTitle} width="lg" onClose={() => setOpen(false)}>
         <div className="space-y-5 whitespace-normal">
           {incoming && <PayloadBlock label={isFirstMessage ? "JSON recibido por Builder · Primer mensaje" : "JSON recibido por Builder"} value={incoming} />}
-          {traces.map((trace) => (
-            <section key={trace.event_id} className="space-y-3 rounded-xl border border-zinc-800 p-3">
-              <h3 className="break-all text-sm font-semibold text-zinc-100">{trace.event_id}</h3>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs text-zinc-300">
-                <dt>Fecha del evento</dt><dd>{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</dd>
-                <dt>Hito de origen</dt><dd>{trace.source_milestone || "Sin registro"}</dd>
-                <dt>Estado CAPI</dt><dd>{statusText(trace.delivery_status)}</dd>
-                <dt>HTTP</dt><dd>{trace.http_status ?? "Sin registro"}</dd>
-                <dt>Eventos recibidos por Meta</dt><dd>{trace.events_received ?? "Sin registro"}</dd>
-              </dl>
-              <PayloadBlock label="Entrada asociada al envío" value={trace.input_payload} />
-              <PayloadBlock label="Solicitud a Meta · campos técnicos sin user_data" value={trace.request_payload} />
-              <PayloadBlock label={capiResponseLabel(trace)} value={trace.response_payload} />
-            </section>
-          ))}
+          <CapiDeliveryDetails traces={traces} />
         </div>
       </ModalShell>}
     </td>

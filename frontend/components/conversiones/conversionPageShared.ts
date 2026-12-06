@@ -3,7 +3,7 @@ import type { ConversionRow } from "@/lib/conversionsDb";
 import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
 import { internalConversionStage, internalEventName, internalEventNameForStage, projectInternalConversion } from "@/lib/internalConversionEvents";
 import { capiColumnOrder, selectedConversionEvent } from "./conversionCapiColumns";
-import { conversionMilestones, isMilestoneColumn, milestoneColumns } from "./conversionMilestones";
+import { conversionMilestones, isMilestoneColumn, milestoneColumns, milestonePayloadColumns } from "./conversionMilestones";
 
 const ADDITIONAL_TRACE_COLUMNS = [
   "view_content_event_id", "view_content_event_time", "view_content_status_capi", "view_content_payload_raw",
@@ -39,6 +39,12 @@ export const ATTRIBUTION_DETAIL_COLUMNS = [
 const DETAIL_ONLY_COLUMNS = new Set<ConversionColumnKey>([
   "lead_bot_phone", "lead_agency_id", "lead_incoming_promo_code",
   "purchase_bot_phone", "purchase_agency_id", "purchase_incoming_promo_code",
+  "lead_player_username", "lead_atrio_id", "lead_atrio_players_id",
+  "registration_bot_phone", "registration_player_username", "registration_agency_id",
+  "registration_incoming_promo_code", "registration_atrio_id", "registration_atrio_players_id",
+  "purchase_player_username", "purchase_atrio_id", "purchase_atrio_players_id",
+  "contact_event_time", "lead_event_time", "registration_event_time", "purchase_event_time",
+  ...Object.values(milestonePayloadColumns),
   ...ATTRIBUTION_DETAIL_COLUMNS,
 ]);
 
@@ -46,8 +52,9 @@ const GROUPED_TABLE_COLUMNS = [...milestoneColumns, ...capiColumnOrder];
 const groupedTableColumns = new Set<ConversionColumnKey>(GROUPED_TABLE_COLUMNS);
 
 function orderTableColumns(columns: readonly ConversionColumnKey[]): ConversionColumnKey[] {
-  const enabled = new Set(columns);
-  return [...columns.filter(column => !DETAIL_ONLY_COLUMNS.has(column) && !groupedTableColumns.has(column)),
+  const visible = columns.filter(column => !DETAIL_ONLY_COLUMNS.has(column));
+  const enabled = new Set(visible);
+  return [...visible.filter(column => !groupedTableColumns.has(column)),
     ...GROUPED_TABLE_COLUMNS.filter(column => enabled.has(column))];
 }
 

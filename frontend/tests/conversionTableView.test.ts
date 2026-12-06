@@ -3,8 +3,8 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { ConversionChannelCell, ConversionTableHeader, estadoBadge } from "../components/conversiones/ConversionPageUi";
-import { ConversionAttributionDetails, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
-import { ConversionColumnCheckbox } from "../components/conversiones/ConversionColumnCheckbox";
+import { ConversionAttributionDetails, ConversionRowIdCell, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
+import { ConversionColumnCheckbox, ConversionMilestonePayloadPermissions } from "../components/conversiones/ConversionColumnCheckbox";
 import { readConversionMilestone } from "../components/conversiones/conversionMilestones";
 import type { ConversionRow } from "../lib/conversionsDb";
 import type { MetaCapiTrace } from "../lib/conversionCapiTrace";
@@ -108,9 +108,11 @@ test("both table views place the channel after ID and keep each enabled mileston
   }
   const status = columnsForInteractiveTable(ALL_COLUMNS, "technical").filter(column => column.endsWith("_status_capi"));
   assert.deepEqual(status, ["view_content_status_capi", "contact_status_capi", "lead_status_capi", "registration_status_capi", "initiate_checkout_status_capi", "purchase_status_capi"]);
-  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "atrio" })), /bg-amber-950.*\/brand\/atrio\/icon\.svg.*Atrio/);
-  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "whatsapp" })), /bg-emerald-950.*\/whatsapp-icon\.png.*WhatsApp/);
-  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: null })), /Sin identificar/);
+  const atrio = renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "atrio" }));
+  const whatsapp = renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "whatsapp" }));
+  assert.match(atrio, /<td class="[^"]*"><span class="[^"]*rounded-full[^"]*text-white[^"]*bg-\[#785900\][^"]*"><img[^>]*width="8"[^>]*height="8"[^>]*\/brand\/atrio\/mark\.svg[^>]*\/>Atrio/);
+  assert.match(whatsapp, /<td class="[^"]*"><span class="[^"]*rounded-full[^"]*text-white[^"]*bg-\[#008069\][^"]*"><img[^>]*width="8"[^>]*height="8"[^>]*\/whatsapp-icon\.png[^>]*\/>WhatsApp/);
+  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: null })), /title="Canal sin identificar">-<\/td>/);
 });
 
 test("the client column picker has a tooltip for every option and keeps historical preference keys", () => {
@@ -124,6 +126,33 @@ test("the client column picker has a tooltip for every option and keeps historic
     column: "mkt_username_requested_at", checked: true, onChange() {},
   })), /title="Fecha del pedido de usuario[^\"]*columna contigua del evento de Meta/);
   assert.equal(columnLabel("lead_payload_raw", "technical"), "conversation_input_payload");
+});
+
+test("only the agreed duplicates leave the table, and JSON access is independently configurable", () => {
+  const hidden = [
+    "lead_player_username", "lead_atrio_id", "lead_atrio_players_id",
+    "registration_bot_phone", "registration_player_username", "registration_agency_id", "registration_incoming_promo_code",
+    "registration_atrio_id", "registration_atrio_players_id", "purchase_player_username", "purchase_atrio_id", "purchase_atrio_players_id",
+    "contact_event_time", "lead_event_time", "registration_event_time", "purchase_event_time",
+    "contact_payload_raw", "lead_payload_raw", "registration_payload_raw", "purchase_payload_raw",
+  ] as const;
+  for (const column of hidden) {
+    assert.ok(ALL_COLUMNS.includes(column));
+    assert.ok(!CONFIGURABLE_COLUMNS.includes(column));
+    assert.deepEqual(columnsForInteractiveTable([column], "technical"), []);
+    assert.ok(clearConfiguredTableColumns(new Set([column])).has(column));
+  }
+  for (const column of ["form_fn", "form_ln", "form_email", "form_phone", "clientIP", "agentuser", "sendContactPixel",
+    "fbp", "fbc", "ctwa_clid", "meta_pixel_id", "test_event_code", "lead_event_id", "registration_attribution_status",
+    "lead_attribution_status", "purchase_attribution_status"] as const) {
+    assert.ok(CONFIGURABLE_COLUMNS.includes(column));
+  }
+  const permissions = renderToStaticMarkup(createElement(ConversionMilestonePayloadPermissions, {
+    enabled: new Set<ConversionColumnKey>(["lead_payload_raw"]), onToggle() {},
+  }));
+  assert.match(permissions, /JSON de hitos en Vista técnica/);
+  assert.match(permissions, /checked=""\/><span[^>]*>Conversación iniciada<\/span>/);
+  assert.doesNotMatch(permissions, /lead_payload_raw|conversation_input_payload/);
 });
 
 test("clearing table columns preserves attribution detail and other hidden legacy preferences", () => {
@@ -196,11 +225,34 @@ test("one projection serves the row color, summary and cells without moving the 
   const summary = renderConversionJourneyCell(row, "internal_event", new Set(), "friendly", "whatsapp", journey);
   assert.doesNotMatch(renderToStaticMarkup(message), /aria-current/);
   assert.match(renderToStaticMarkup(hiddenJson), /aria-current="step"/);
+  assert.match(renderToStaticMarkup(hiddenJson), /<span class="[^"]*rounded-full bg-emerald-800[^"]*">Registrado<\/span>/);
   assert.doesNotMatch(renderToStaticMarkup(hiddenJson), /<button/);
-  assert.match(renderToStaticMarkup(visibleJson), /Ver detalle de Compra confirmada/);
+  assert.match(renderToStaticMarkup(visibleJson), /<button[^>]*rounded-full bg-emerald-800[^>]*aria-label="Ver detalle de Compra confirmada"[^>]*>Recibido<\/button>/);
   assert.match(renderToStaticMarkup(summary), /Compra confirmada/);
   assert.equal(conversionRowColor(row, journey.stage), conversionRowColor(rawRow));
   assert.equal(projections, 1);
+});
+
+test("legacy payloads and their times retain a technical entry point with the old permissions", () => {
+  const row = { lead_event_id: "message", lead_event_time: 1200, lead_payload_raw: '{"action":"LEAD"}',
+    registration_event_id: "legacy", registration_event_time: 1300, registration_payload_raw: '{"action":"COMPLETEREGISTRATION"}',
+  } as ConversionRow;
+  const render = (columns: ConversionColumnKey[], view: "technical" | "friendly" = "technical") =>
+    renderToStaticMarkup(createElement(ConversionRowIdCell, { id: 154898, row, enabledColumns: new Set(columns),
+      view, channel: "whatsapp", journey: prepareConversionTableRow(row) }));
+  assert.doesNotMatch(render(["conversation_started_event_time", "lead_payload_raw", "lead_event_time"]), /<button/);
+  assert.match(render(["lead_payload_raw"]), /Ver datos adicionales del registro 154898/);
+  assert.match(render(["registration_payload_raw", "confirmed_registration_event_time"]), /Ver datos adicionales del registro 154898/);
+  assert.match(render(["registration_event_time"]), /Ver datos adicionales del registro 154898/);
+  assert.doesNotMatch(render(["conversation_started_event_time", "confirmed_registration_event_time"]), /<button/);
+  assert.doesNotMatch(render(["lead_payload_raw", "registration_payload_raw"], "friendly"), /<button/);
+});
+
+test("absent milestones and associations display a dash with their explanation available", () => {
+  const row = {} as ConversionRow;
+  const html = renderToStaticMarkup(renderConversionJourneyCell(row, "gateway_entry_event_time",
+    new Set(["gateway_entry_event_time"]), "friendly", "whatsapp", prepareConversionTableRow(row)));
+  assert.equal([...html.matchAll(/title="No aplica">-<\/td>/g)].length, 2);
 });
 
 test("an omitted trace keeps the reason button and the technical JSON button in separate cells", () => {
