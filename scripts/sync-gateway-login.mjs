@@ -25,6 +25,7 @@ for (const repo of ["ases-gateway", "ganamos-gateway", "multi-skin-gateway"]) {
     "src/app/api/app-account/route.ts",
     "src/app/api/app-account/launch/route.ts",
     "src/lib/preparation-page.ts",
+    "src/lib/preparation-page.test.ts",
     "public/gateway-browser-transfer.js",
     ".github/workflows/gateway-app-session.yml",
   ];
