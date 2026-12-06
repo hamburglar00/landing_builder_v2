@@ -179,3 +179,37 @@ Deno.test("queues the external event only for credential delivery", async () => 
   await recordMktWhatsAppUsername(db, name, signed("sent"), secret, send);
   assertEquals(delivered, ["original:FX-4abc"]);
 });
+
+Deno.test("logs a safe CAPI failure and retries after registering the milestone", async () => {
+  const { db, lead } = fixture();
+  const originalError = console.error;
+  const logs: unknown[][] = [];
+  console.error = (...args: unknown[]) => { logs.push(args); };
+  try {
+    for (const code of ["42703", "private-error-code"]) {
+      const failure = await recordMktWhatsAppUsername(
+        db, name, signed("requested", time, "PLAYER_USERNAME"), secret,
+        () => Promise.reject({ code, message: "private request details" }),
+      );
+      assertEquals(failure.status, 503);
+      assertEquals(await failure.text(), "No se pudo registrar el envío a Meta");
+    }
+    assertEquals(logs, [
+      ["[conversions] WhatsApp milestone CAPI preparation failed", { milestone: "requested", exception_code: "42703" }],
+      ["[conversions] WhatsApp milestone CAPI preparation failed", { milestone: "requested", exception_code: "unknown" }],
+    ]);
+    const milestones: string[] = [];
+    const retry = await recordMktWhatsAppUsername(
+      db, name, signed("requested", time + 1, "PLAYER_USERNAME"), secret,
+      (event) => {
+        milestones.push(event.milestone ?? "");
+        return Promise.resolve();
+      },
+    );
+    assertEquals(retry.status, 200);
+    assertEquals(milestones, ["requested"]);
+    assertEquals(lead.mkt_username_requested_at, new Date(time * 1000).toISOString());
+  } finally {
+    console.error = originalError;
+  }
+});

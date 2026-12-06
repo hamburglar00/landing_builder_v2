@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { MktUsernameDelivery } from "./mkt_whatsapp_username.ts";
 import { metaJourneyReceipt } from "../_shared/meta-journey-receipt.ts";
+import { workspaceCapiEnabled } from "./workspace_capi.ts";
 
 export type WhatsappMilestoneMetaEvent = "off" | "Lead" | "CompleteRegistration" | "InitiateCheckout";
 export type WhatsappMilestoneMetaEvents = Record<
@@ -44,7 +45,7 @@ export async function sendMktWhatsAppUsernameMeta(
     ? mapping[mappingKey]
     : milestone === "sent" ? settings?.whatsapp_username_meta_event : null;
   if (!settings?.meta_access_token || (event !== "Lead" && event !== "CompleteRegistration" && event !== "InitiateCheckout") ||
-      workspaceResult.data?.capi_workspace_settings?.[source.currency] === false) return;
+      !workspaceCapiEnabled(workspaceResult.data ?? {}, source.currency)) return;
   if (settings.meta_ads_only_capi && source.from_meta_ads !== true) return;
   const fbc = /^fb\.1\.\d{13}\.[A-Za-z0-9_.-]{1,490}$/.test(source.fbc || "") ? source.fbc : "";
   const fbp = /^fb\.\d\.\d{13}\.\d{1,24}$/.test(source.fbp || "") ? source.fbp : "";
