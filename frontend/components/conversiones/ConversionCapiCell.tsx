@@ -42,16 +42,18 @@ export function WhatsappCapiOmissionCell({ label, value, omissions }: {
   omissions: MetaCapiTrace[];
 }) {
   const [open, setOpen] = useState(false);
+  const configured = omissions.some(trace => trace.event_name !== null);
+  const summary = configured ? "CAPI omitido" : omissions.length === 1 ? omissionText(omissions[0]) : "Ver motivo CAPI";
   return <td className="whitespace-nowrap px-2 py-1.5">
-    <button type="button" className="cursor-pointer text-left underline decoration-amber-700 underline-offset-2 focus-visible:outline"
+    <button type="button" className={`cursor-pointer text-left underline underline-offset-2 focus-visible:outline ${configured ? "decoration-amber-700" : "decoration-zinc-600"}`}
       aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>
       <span className="block font-mono text-zinc-400">{value}</span>
-      <span className="text-xs text-amber-300">CAPI omitido</span>
+      <span className={`text-xs ${configured ? "text-amber-300" : "text-zinc-400"}`}>{summary}</span>
     </button>
     {open && <ModalShell open title={label} width="lg" onClose={() => setOpen(false)}>
       <div className="space-y-4 whitespace-normal">
         {omissions.map(trace => <section key={trace.event_id} className="space-y-3 rounded-xl border border-zinc-800 p-3">
-          <p className="text-sm text-amber-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>
+          <p className={`text-sm ${trace.event_name ? "text-amber-300" : "text-zinc-300"}`}>{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>
           <p className="text-xs text-zinc-400">{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</p>
           <PayloadBlock label="Datos técnicos recibidos por Builder" value={trace.input_payload} />
         </section>)}

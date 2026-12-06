@@ -23,6 +23,11 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
     from(table: string) {
       let rows = tables[table];
       let selectedColumns: string[] | undefined;
+      let patch: Record<string, unknown> | undefined;
+      const updateRows = () => {
+        if (patch) for (const row of rows) Object.assign(row, patch);
+        return { error: null };
+      };
       const query = {
         select: (columns: string) => {
           if (table === "conversions" || table === "conversions_config") {
@@ -35,6 +40,7 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
         },
         eq: (key: string, value: unknown) => { rows = rows.filter((row) => row[key] === value); return query; },
         maybeSingle: async () => {
+          updateRows();
           const row = rows[0];
           const data = row && selectedColumns
             ? Object.fromEntries(selectedColumns.map((column) => [column, row[column]]))
@@ -46,12 +52,8 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
           else { rows.push(row); rows = [row]; }
           return query;
         },
-        update: (patch: Record<string, unknown>) => ({
-          eq: async (key: string, value: unknown) => {
-            for (const row of rows.filter((record) => record[key] === value)) Object.assign(row, patch);
-            return { error: null };
-          },
-        }),
+        update: (value: Record<string, unknown>) => { patch = value; return query; },
+        then: (resolve: (value: { error: null }) => void) => resolve(updateRows()),
       };
       return query;
     },
@@ -89,11 +91,6 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   tables.conversions[0].from_meta_ads = true;
   await expectOmission("pixel-capi-off", "pixel_capi_not_configured", "ARS");
   tables.conversions_pixel_configs[0].meta_access_token = "fixture";
-  const omissionsBefore = tables.atrio_meta_journey_events.length;
-  await sendMktWhatsAppUsernameMeta(db, { ...lead, leadId: "ars-capi-off" }, send);
-  assertEquals(sent.length, 0);
-  assertEquals(tables.atrio_meta_journey_events.length, omissionsBefore);
-
   tables.conversions_config[0].capi_workspace_settings = { ARS: true, PYG: false };
   tables.conversions[0].currency = "ZZZ";
   await expectOmission("fallback-pyg", "workspace_capi_disabled", "PYG");
@@ -154,6 +151,23 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   let attempts = 0;
   await sendMktWhatsAppUsernameMeta(db, network, () => { attempts++; return Promise.resolve(Response.json({ events_received: 1 })); });
   assertEquals(attempts, 0);
+
+  const redelivery = { ...lead, leadId: "ars-capi-off", inputTrace: { action: "PLAYER_USERNAME" } };
+  const claimsBeforeRedelivery = tables.atrio_meta_journey_events.length;
+  const requestsBeforeRedelivery = sent.length;
+  await Promise.all([
+    sendMktWhatsAppUsernameMeta(db, redelivery, send),
+    sendMktWhatsAppUsernameMeta(db, redelivery, send),
+  ]);
+  await sendMktWhatsAppUsernameMeta(db, redelivery, send);
+  assertEquals(sent.length, requestsBeforeRedelivery + 1);
+  assertEquals(tables.atrio_meta_journey_events.length, claimsBeforeRedelivery);
+  const [recoveredEvent] = sent.at(-1)!.body.data;
+  assertEquals(recoveredEvent.event_id, workspaceDisabled.event_id);
+  assertEquals(recoveredEvent.event_time, lead.occurredAt);
+  assertEquals(workspaceDisabled.delivery_status, "sent");
+  assertEquals(workspaceDisabled.response_payload, { events_received: 1 });
+
   tables.conversions[0].landing_id = null;
   const claimsBefore = tables.atrio_meta_journey_events.length;
   const requestsBefore = sent.length;
