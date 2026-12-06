@@ -23,7 +23,9 @@ El commit `27b08574` reutiliza el control común por moneda y registra el tipo d
 
 ## Builder — la prueba general de CAPI usa un esquema incompleto
 
-**06/12/2026, Argentina. Abierto.** `scripts/check-workspace-capi.mjs` pasa los tres primeros escenarios y falla al procesar el `LEAD` de PYG. El receptor devuelve HTTP 500 y PostgreSQL informa `42703` al buscar `conversions.cta_clicked_event_id`. El esquema reducido de `scripts/phase0/handler-schema.mjs` carece de esa columna, que existe en producción desde la migración `20261114185220`. Se reprodujo en Docker en la base `968f653c` y con el arreglo de hitos. Queda pendiente actualizar el esquema de la prueba y volver a ejecutar la suite completa. [Diagnóstico en Docker](https://github.com/hamburglar00/landing_builder_v2/actions/runs/47623934401)
+**06/12/2026, Argentina. Resuelto en la suite.** `scripts/check-workspace-capi.mjs` pasaba los tres primeros escenarios y fallaba al procesar el `LEAD` de PYG. El receptor devolvía HTTP 500 y PostgreSQL informaba `42703` al buscar `conversions.cta_clicked_event_id`. El esquema reducido de `scripts/phase0/handler-schema.mjs` carecía de esa columna, que existe en producción desde la migración `20261114185220`. El fallo se reprodujo en Docker en la base `968f653c` y con el arreglo de hitos. [Diagnóstico en Docker](https://github.com/hamburglar00/landing_builder_v2/actions/runs/47623934401)
+
+La suite aplica las migraciones de hitos, trazas, cola de compras e historial de envíos en su base descartable. El escenario `PURCHASE` comprueba el acuse HTTP 202 y ejecuta el proceso de la cola con Meta simulado. Una compra recibida sin `currency` conserva la moneda del recorrido. Con PYG apagado se guarda la compra y se omite CAPI. Con ARS activo se guarda también el envío en el historial. Pasaron los seis escenarios en PostgreSQL y PostgREST con Docker. [Suite corregida](https://github.com/hamburglar00/landing_builder_v2/actions/runs/47667729070)
 
 ## Builder — píxel distinto en una landing publicada y recompras entre gerencias
 
