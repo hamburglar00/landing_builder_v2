@@ -103,6 +103,9 @@ async function checkAndroidReturn(page, path, persisted = false) {
     assert.equal(new URL(page.url()).pathname, new URL(path, origin).pathname);
     assert.equal(await page.evaluate(() => window.gatewayBrowserTransfer.prepare()), true);
     await button.tap();
+    await dialog.getByRole("button", { name: "Continuar acá", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.fixtureExternalRequests.length), 1);
+    await dialog.getByRole("button", { name: "Abrir en el navegador", exact: true }).tap();
     await page.waitForFunction(() => window.fixtureExternalRequests.length === 2);
     assert.match((await page.evaluate(() => window.fixtureExternalRequests))[1], /#a\.R{43}#Intent/);
     assert.equal(issued, 2);
@@ -272,8 +275,8 @@ for (const engine of [chromium, webkit]) {
             await checkContinue(page, "/prepare?t=p1.fixture", android);
             await checkContinue(page, "/prepare?t=p1.fixture&returning", android);
             if (android) {
-              await checkAndroidReturn(page, "/prepare?t=p1.fixture");
-              await checkAndroidReturn(page, "/318", true);
+              await checkAndroidReturn(page, "/prepare?t=p1.fixture", true);
+              await checkAndroidReturn(page, "/318");
               await checkReceiptReturn(page, repo);
             }
             if (!android) await checkContinue(page, "/prepare?t=p1.fixture&control", false, true);

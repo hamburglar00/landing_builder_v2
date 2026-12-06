@@ -8,7 +8,7 @@ En los proyectos del workspace, consultar el [historial de incidentes y regresio
 
 - Las landings de Builder, Clásica y NexoBet solicitan omitir el autocompletado de nombre. WhatsApp conserva el campo telefónico opcional y su teclado. Atrio y NexoBet solicitan lo mismo para el formulario de mensajes. La hoja nativa depende de Facebook y se verifica en Android físico.
 - En Atrio y NexoBet «Cómo enviar tu comprobante» abre la guía desde la tarjeta bancaria. Esta decisión reemplaza la apertura automática que seguía a la copia. El gateway conserva el aviso de comprobante pendiente y vuelve al chat al regresar de la app bancaria. Conserva la guía si el jugador eligió abrirla o si debe recuperar un selector de archivos interrumpido.
-- Al volver al navegador interno desde una apertura de Chrome en Android, cerrar el diálogo de espera, habilitar el botón de acceso y preparar otro pase de la misma sesión. Si la página permanece visible tras un intento de apertura, ofrecer las alternativas existentes. El navegador interno conserva su confirmación de salida.
+- Al volver al navegador interno desde un intento de apertura de Chrome en Android, cerrar el diálogo de espera, habilitar el botón de acceso y preparar otro pase de la misma sesión. El siguiente toque permite elegir abrir el navegador o continuar ahí, incluso si Android ocultó la página mientras mostraba su confirmación. Si la página permaneció visible, se ofrecen ambas opciones en el diálogo existente. El navegador interno conserva su confirmación de salida.
 
 ## 04/12 — Salir del casino y volver desde la app instalada
 
