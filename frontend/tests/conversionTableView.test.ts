@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { estadoBadge } from "../components/conversiones/ConversionPageUi";
+import { createElement } from "react";
+import { ConversionChannelCell, ConversionTableHeader, estadoBadge } from "../components/conversiones/ConversionPageUi";
+import { ConversionMilestoneCells, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
+import { ConversionColumnCheckbox } from "../components/conversiones/ConversionColumnCheckbox";
+import { readConversionMilestone } from "../components/conversiones/conversionMilestones";
 import type { ConversionRow } from "../lib/conversionsDb";
 import type { MetaCapiTrace } from "../lib/conversionCapiTrace";
-import { getCapiColumn, readCapiColumn, whatsappCapiOmissions } from "../components/conversiones/conversionCapiColumns";
+import { getCapiColumn, readCapiColumn } from "../components/conversiones/conversionCapiColumns";
 import {
   ALL_COLUMNS,
+  CONFIGURABLE_COLUMNS,
   columnLabel,
   columnTooltip,
   columnsForTableView,
+  columnsForInteractiveTable,
+  interactiveTableColumnCount,
   FRIENDLY_HIDDEN_COLUMNS,
   displayConversionStage,
   displayInternalConversionStage,
@@ -42,9 +49,9 @@ test("the table and PDF distinguish operational stages from accepted Meta events
   const row = { internal_events_version: 1, cta_clicked_event_id: "cta", cta_clicked_event_time: 100,
     contact_event_id: "cta", lead_event_id: "cta", lead_status_capi: "enviado", estado: "lead" };
   assert.equal(displayConversionStage(row), "lead");
-  assert.equal(displayInternalConversionStage(row), "Contact · CTA");
+  assert.equal(displayInternalConversionStage(row), "Clic en el CTA");
   assert.equal(displayInternalConversionStage(row, true), "cta_clicked");
-  assert.equal(displayInternalConversionStage({ ...row, conversation_started_event_id: "human-message" }), "Mensaje recibido");
+  assert.equal(displayInternalConversionStage({ ...row, conversation_started_event_id: "human-message" }), "Conversación iniciada");
   assert.equal(displayMetaOriginEvidence({ classification: "meta_ads", method: "meta_campaign", parameters: ["utm_source", "utm_medium"], values: {} }), "meta_campaign · utm_source, utm_medium");
   assert.deepEqual(columnsForTableView(["phone", "estado"], "friendly"), ["phone", "internal_event", "estado"]);
 });
@@ -52,11 +59,11 @@ test("the table and PDF distinguish operational stages from accepted Meta events
 test("an internal conversation without a public event does not invent a Meta Lead", () => {
   const row = { internal_events_version: 1, conversation_started_event_id: "human-message", estado: "lead", lead_event_id: "" };
   assert.equal(displayConversionStage(row), "Sin evento Meta");
-  assert.equal(displayInternalConversionStage(row), "Mensaje recibido");
+  assert.equal(displayInternalConversionStage(row), "Conversación iniciada");
   assert.equal(displayConversionStage({ ...row, internal_events_version: null }), "lead");
   assert.equal(displayConversionStage({ ...row, lead_event_id: "actual-meta-lead" }), "lead");
   const registered = { ...row, conversation_started_event_id: "", confirmed_registration_event_id: "created-account" };
-  assert.equal(displayInternalConversionStage(registered), "Alta confirmada");
+  assert.equal(displayInternalConversionStage(registered), "Cuenta creada");
   assert.equal(displayConversionStage(registered), "Sin evento Meta");
 });
 
@@ -70,7 +77,7 @@ test("an unmapped gateway greeting keeps the selected CTA color without overridi
   assert.equal(displayInternalConversionStage(entry), "Ingresó al gateway");
   assert.equal(displayInternalConversionStage(entry, true), "gateway_visible_entry");
   assert.equal(conversionRowColor(entry), "bg-amber-950/18");
-  assert.equal(displayInternalConversionStage(message), "Mensaje recibido");
+  assert.equal(displayInternalConversionStage(message), "Conversación iniciada");
   assert.equal(conversionRowColor(message), conversionRowColor(entry));
   assert.equal(displayConversionStage(entry), displayConversionStage(cta));
   const paid = { ...message, purchase_confirmed_event_id: "purchase-a" };
@@ -83,6 +90,73 @@ function trace(name: MetaCapiTrace["event_name"], event_time: number, milestone:
   return { event_id: `${name}-${event_time}`, event_name: name, event_time, source_milestone: milestone,
     delivery_status: "pending", http_status: null, events_received: null, input_payload: null, request_payload: null, response_payload: null };
 }
+
+test("both table views place the channel after ID and keep each enabled milestone beside its own event", () => {
+  const enabled: ConversionColumnKey[] = ["phone", "mkt_username_requested_at", "lead_bot_phone", "lead_attribution_status"];
+  for (const view of ["technical", "friendly"] as const) {
+    const columns = columnsForInteractiveTable(enabled, view);
+    const html = renderToStaticMarkup(createElement(ConversionTableHeader, { columns, view }));
+    const headings = [...html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map(match => match[1]);
+    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
+    assert.deepEqual(headings.slice(-2), view === "technical" ? ["mkt_username_requested_at", "username_requested_meta_event"] : ["Pidió usuario", "Evento Meta · Pedido de usuario"]);
+    assert.equal(headings.length, interactiveTableColumnCount(columns));
+    assert.ok(!columns.includes("lead_bot_phone"));
+    assert.equal(columns.includes("lead_attribution_status"), view === "technical");
+  }
+  const status = columnsForInteractiveTable(ALL_COLUMNS, "technical").filter(column => column.endsWith("_status_capi"));
+  assert.deepEqual(status, ["view_content_status_capi", "contact_status_capi", "lead_status_capi", "registration_status_capi", "initiate_checkout_status_capi", "purchase_status_capi"]);
+  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "atrio" })), /bg-amber-950.*\/brand\/atrio\/icon\.svg.*Atrio/);
+  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "whatsapp" })), /bg-emerald-950.*\/whatsapp-icon\.png.*WhatsApp/);
+  assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: null })), /Sin identificar/);
+});
+
+test("the client column picker has a tooltip for every option and keeps historical preference keys", () => {
+  for (const column of CONFIGURABLE_COLUMNS) {
+    assert.notEqual(columnTooltip(column), column);
+    assert.ok(ALL_COLUMNS.includes(column));
+  }
+  assert.ok(ALL_COLUMNS.includes("lead_bot_phone"));
+  assert.ok(!CONFIGURABLE_COLUMNS.includes("lead_bot_phone"));
+  assert.match(renderToStaticMarkup(createElement(ConversionColumnCheckbox, {
+    column: "mkt_username_requested_at", checked: true, onChange() {},
+  })), /title="Fecha del pedido de usuario[^\"]*columna contigua del evento de Meta/);
+  assert.equal(columnLabel("lead_payload_raw", "technical"), "conversation_input_payload");
+});
+
+test("a milestone shows only its associated Meta event and respects recorded omissions", () => {
+  const skipped = { ...trace("InitiateCheckout", 12, "username_requested"), delivery_status: "skipped" as const };
+  const off = { ...trace(null, 13, "username_sent"), delivery_status: "skipped" as const, response_payload: { reason: "milestone_not_mapped" } };
+  const row = { capi_traces: [trace("ViewContent", 10, "landing_view"), skipped, off],
+    mkt_username_requested_at: "2026-01-01T00:00:12Z", mkt_username_sent_at: "2026-01-01T00:00:13Z" } as ConversionRow;
+  assert.equal(readConversionMilestone(row, "mkt_username_requested_at", "whatsapp").label, "InitiateCheckout · Omitido");
+  assert.equal(readConversionMilestone(row, "mkt_username_sent_at", "whatsapp").label, "No aplica");
+  assert.equal(readConversionMilestone({ ...row, capi_traces: undefined }, "mkt_username_sent_at", "whatsapp").label, "Sin consultar");
+  assert.equal(readConversionMilestone(row, "conversation_started_event_time", "whatsapp").label, "Sin registro");
+  assert.equal(readConversionMilestone({} as ConversionRow, "mkt_username_sent_at", "atrio").unavailable, "No aplica");
+  const captured = { internal_events_version: 1, cta_clicked_event_id: "cta", contact_event_id: "cta",
+    conversation_started_event_id: "atrio-conversation:first", lead_event_id: "later-observation",
+    contact_payload_raw: JSON.stringify({ source_platform: "landing", landing_cta_event_version: 1, cta_destination: "atrio",
+      contact_event_id: "cta", landing_cta_meta_event: "CompleteRegistration" }),
+    conversation_started_payload_raw: '{"action":"INTERNAL_CONVERSATION_STARTED"}', lead_payload_raw: '{"action":"LEAD"}',
+  } as ConversionRow;
+  assert.equal(readConversionMilestone(captured, "cta_clicked_event_time", "atrio").label, "CompleteRegistration");
+  assert.equal(readConversionMilestone(captured, "conversation_started_event_time", "atrio").label, "No aplica");
+  assert.equal(readConversionMilestone(captured, "conversation_started_event_time", "atrio").incoming, captured.conversation_started_payload_raw);
+  assert.equal(readConversionMilestone(captured, "confirmed_registration_event_time", "atrio").occurred, false);
+});
+
+test("a confirmed purchase stays highlighted after a late message and the JSON toggle stays scoped", () => {
+  const row = { internal_events_version: 1, conversation_started_event_id: "message", conversation_started_event_time: 200,
+    purchase_confirmed_event_id: "paid", purchase_confirmed_event_time: 100, purchase_event_id: "paid",
+    purchase_payload_raw: '{"action":"PURCHASE"}', purchase_status_capi: "enviado" } as ConversionRow;
+  const message = createElement(ConversionMilestoneCells, { row, column: "conversation_started_event_time", channel: "whatsapp", showPayload: true });
+  const hiddenJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", ["purchase_confirmed_event_time"], "technical", "whatsapp");
+  const visibleJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", ["purchase_confirmed_event_time", "purchase_payload_raw"], "technical", "whatsapp");
+  assert.doesNotMatch(renderToStaticMarkup(message), /aria-current/);
+  assert.match(renderToStaticMarkup(hiddenJson), /aria-current="step"/);
+  assert.doesNotMatch(renderToStaticMarkup(hiddenJson), /<button/);
+  assert.match(renderToStaticMarkup(visibleJson), /Ver detalle de Compra confirmada/);
+});
 
 test("purchase colors and badges use the stored type before historical notes", () => {
   const purchase = { estado: "purchase", purchase_event_id: "paid", observaciones: "REPEAT" } as ConversionRow;
@@ -124,8 +198,8 @@ test("a WhatsApp message routed through the journey sender does not invent a leg
   assert.equal(readCapiColumn(row as ConversionRow, getCapiColumn("lead_payload_raw")!).incoming, row.lead_payload_raw);
   const requested = { ...row, mkt_username_requested_at: "2026-12-01T00:01:00Z" };
   const delivered = { ...requested, mkt_username_sent_at: "2026-12-01T00:02:00Z" };
-  assert.equal(displayInternalConversionStage(requested), "Solicitud de usuario");
-  assert.equal(displayInternalConversionStage(delivered), "Usuario entregado");
+  assert.equal(displayInternalConversionStage(requested), "Pidió usuario");
+  assert.equal(displayInternalConversionStage(delivered), "Recibió usuario");
   assert.equal(displayInternalConversionStage(delivered, true), "username_sent");
   assert.equal(displayConversionStage(delivered), "ViewContent");
   assert.equal(displayInternalConversionStage({ ...delivered, purchase_confirmed_event_id: "purchase" }), "Compra confirmada");
@@ -158,9 +232,9 @@ test("omitted WhatsApp events appear in their milestone without replacing an att
   const skipped = { ...trace("Lead", 120, "username_requested"), delivery_status: "skipped" as const };
   const unmapped = { ...trace(null, 130, "username_sent"), delivery_status: "skipped" as const };
   const row = { internal_events_version: 1, estado: "lead", capi_traces: [sent, skipped, unmapped] } as ConversionRow;
-  assert.deepEqual(whatsappCapiOmissions(row, "mkt_username_requested_at"), [skipped]);
-  assert.deepEqual(whatsappCapiOmissions(row, "mkt_username_sent_at"), [unmapped]);
-  assert.deepEqual(whatsappCapiOmissions(row, "conversation_started_event_time"), []);
+  assert.deepEqual(readConversionMilestone(row, "mkt_username_requested_at", "whatsapp").traces, [skipped]);
+  assert.deepEqual(readConversionMilestone(row, "mkt_username_sent_at", "whatsapp").traces, [unmapped]);
+  assert.deepEqual(readConversionMilestone(row, "conversation_started_event_time", "whatsapp").traces.filter(trace => trace.delivery_status === "skipped"), []);
   assert.equal(readCapiColumn(row, getCapiColumn("lead_status_capi")!).value, "sent");
   assert.equal(displayConversionStage(row), "lead");
 });

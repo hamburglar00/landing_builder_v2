@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import Image from "next/image";
 import type { ConversionRow } from "@/lib/conversionsDb";
-import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
+import { isRepeatPurchase, type StatisticsChannel } from "@/lib/conversionJourneyStats";
+import { conversionMilestones, isMilestoneColumn } from "./conversionMilestones";
 import {
   columnLabel,
   columnTooltip,
@@ -226,6 +228,7 @@ export function ConversionTableHeader({
   view?: ConversionTableView;
 }) {
   const friendly = view === "friendly";
+  const headingClass = "px-2 py-2 font-medium text-zinc-300 whitespace-nowrap cursor-help";
   return (
     <thead
       className={`sticky top-0 z-20 ${
@@ -234,29 +237,43 @@ export function ConversionTableHeader({
     >
       <tr>
         <th
-          className="px-2 py-2 font-medium text-zinc-300 whitespace-nowrap cursor-help"
+          className={headingClass}
+          scope="col"
           title={columnTooltip("id", view)}
         >
           {friendly ? "Registro" : "ID"}
         </th>
+        <th className={headingClass} scope="col" title="Canal de atención identificado a partir del destino registrado o de los datos del recorrido.">
+          {friendly ? "Canal" : "attention_channel"}
+        </th>
         <th
-          className="px-2 py-2 font-medium text-zinc-300 whitespace-nowrap cursor-help"
+          className={headingClass}
+          scope="col"
           title={columnTooltip("timestamp", view)}
         >
           {friendly ? "Fecha y hora" : "timestamp"}
         </th>
-        {columns.map((column) => (
-          <th
-            key={column}
-            className="px-2 py-2 font-medium text-zinc-300 whitespace-nowrap cursor-help"
-            title={columnTooltip(column, view)}
-          >
-            {columnLabel(column, view)}
-          </th>
-        ))}
+        {columns.map((column) => <Fragment key={column}>
+          <th className={headingClass} scope="col" title={columnTooltip(column, view)}>{columnLabel(column, view)}</th>
+          {isMilestoneColumn(column) && <th className={headingClass} scope="col"
+            title={`Evento Meta registrado para el hito «${conversionMilestones[column].label}». El resultado del envío está en las columnas de estado CAPI.`}>
+            {friendly ? `Evento Meta · ${conversionMilestones[column].eventLabel}` : `${conversionMilestones[column].key}_meta_event`}
+          </th>}
+        </Fragment>)}
       </tr>
     </thead>
   );
+}
+
+export function ConversionChannelCell({ channel }: { channel: StatisticsChannel | null }) {
+  if (!channel) return <td className="whitespace-nowrap px-2 py-1.5 text-zinc-400">Sin identificar</td>;
+  const atrio = channel === "atrio";
+  return <td className={`whitespace-nowrap px-2 py-1.5 font-semibold ${atrio ? "bg-amber-950/75 text-amber-200" : "bg-emerald-950/75 text-emerald-200"}`}>
+    <span className="inline-flex items-center gap-1.5">
+      <Image alt="" src={atrio ? "/brand/atrio/icon.svg" : "/whatsapp-icon.png"} width={16} height={16} unoptimized />
+      {atrio ? "Atrio" : "WhatsApp"}
+    </span>
+  </td>;
 }
 
 export function ConversionTableViewToggle({

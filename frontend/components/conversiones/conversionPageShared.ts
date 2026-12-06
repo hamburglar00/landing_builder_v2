@@ -2,7 +2,8 @@ import type { DateRange } from "@/components/conversiones/DateRangeFilter";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
 import { internalConversionStage, internalEventName } from "@/lib/internalConversionEvents";
-import { selectedConversionEvent } from "./conversionCapiColumns";
+import { capiColumnOrder, selectedConversionEvent } from "./conversionCapiColumns";
+import { conversionMilestones, isMilestoneColumn, milestoneColumns } from "./conversionMilestones";
 
 const ADDITIONAL_TRACE_COLUMNS = [
   "view_content_event_id", "view_content_event_time", "view_content_status_capi", "view_content_payload_raw",
@@ -24,12 +25,38 @@ export const ALL_COLUMNS = [
   "cuit_cuil","inferred_sex","sex_source",
   "internal_event","meta_origin_evidence",
   "cta_clicked_event_id","cta_clicked_event_time","conversation_started_event_id","conversation_started_event_time","purchase_confirmed_event_id","purchase_confirmed_event_time",
-  ...ADDITIONAL_TRACE_COLUMNS,
+  ...ADDITIONAL_TRACE_COLUMNS, "confirmed_registration_event_time", "gateway_entry_event_time",
 ] as const;
 
 export type ConversionColumnKey = (typeof ALL_COLUMNS)[number];
 
 export type ConversionTableView = "technical" | "friendly";
+
+const DETAIL_ONLY_COLUMNS = new Set<ConversionColumnKey>([
+  "lead_bot_phone", "lead_agency_id", "lead_gerencia_label", "lead_incoming_promo_code", "lead_attribution_conversion_id",
+  "purchase_bot_phone", "purchase_agency_id", "purchase_gerencia_label", "purchase_incoming_promo_code", "purchase_attribution_conversion_id",
+]);
+
+const GROUPED_TABLE_COLUMNS = [...milestoneColumns, ...capiColumnOrder];
+const groupedTableColumns = new Set<ConversionColumnKey>(GROUPED_TABLE_COLUMNS);
+
+function orderTableColumns(columns: readonly ConversionColumnKey[]): ConversionColumnKey[] {
+  const enabled = new Set(columns);
+  return [...columns.filter(column => !DETAIL_ONLY_COLUMNS.has(column) && !groupedTableColumns.has(column)),
+    ...GROUPED_TABLE_COLUMNS.filter(column => enabled.has(column))];
+}
+
+export const CONFIGURABLE_COLUMNS = orderTableColumns(ALL_COLUMNS);
+
+export function columnsForInteractiveTable(columns: readonly ConversionColumnKey[], view: ConversionTableView) {
+  const visible = new Set(columnsForTableView(columns, view));
+  return orderTableColumns(view === "technical" ? columns : [...visible, ...columns.filter(column =>
+    isMilestoneColumn(column) && !visible.has(column))]);
+}
+
+export function interactiveTableColumnCount(columns: readonly ConversionColumnKey[]) {
+  return 3 + columns.length + columns.filter(isMilestoneColumn).length;
+}
 
 export const FRIENDLY_HIDDEN_COLUMNS = new Set<ConversionColumnKey>([
   "zip",
@@ -112,6 +139,8 @@ export const FRIENDLY_HIDDEN_COLUMNS = new Set<ConversionColumnKey>([
 ]);
 
 const FRIENDLY_COLUMN_LABELS: Record<ConversionColumnKey, string> = {
+  confirmed_registration_event_time: "Cuenta creada",
+  gateway_entry_event_time: "Ingresó al gateway",
   phone: "Teléfono",
   email: "Correo electrónico",
   form_fn: "Nombre formulario",
@@ -247,6 +276,8 @@ export function columnsForTableView(
 }
 
 export const COLUMN_NOTES: Partial<Record<ConversionColumnKey | "id", string>> = {
+  confirmed_registration_event_time: "Fecha confirmada de creación de la cuenta en el casino.",
+  gateway_entry_event_time: "Fecha en que Atrio registró el ingreso visible al gateway.",
   view_content_event_id: "Identificador de ViewContent registrado para este recorrido.",
   view_content_event_time: "Hora Unix del ViewContent más reciente.",
   view_content_status_capi: "Estado del envío de ViewContent a Meta.",
@@ -303,7 +334,7 @@ export const COLUMN_NOTES: Partial<Record<ConversionColumnKey | "id", string>> =
   contact_payload_raw: "Captura original del CTA para trazabilidad, incluido el evento de Meta congelado cuando el destino es Atrio.",
   lead_event_id: "Event ID del Lead enviado por CAPI.",
   lead_event_time: "Event time (unix) del Lead.",
-  lead_payload_raw: "Payload crudo recibido para action=LEAD (trazabilidad).",
+  lead_payload_raw: "JSON del primer mensaje de WhatsApp, incluidos LEAD histórico y FIRST_CUSTOMER_MESSAGE. En recorridos antiguos también puede contener la captura que originó el Lead de Meta.",
   purchase_event_id: "Event ID del Purchase enviado por CAPI.",
   purchase_event_time: "Event time (unix) del Purchase.",
   purchase_payload_raw: "Payload crudo recibido para action=PURCHASE (trazabilidad).",
@@ -524,11 +555,8 @@ export function conversionRowColor(row: ColorRow): string {
 export function internalColumnValue(row: ConversionRow, column: ConversionColumnKey): string | undefined {
   switch (column) {
     case "cta_clicked_event_id":
-    case "cta_clicked_event_time":
     case "conversation_started_event_id":
-    case "conversation_started_event_time":
     case "purchase_confirmed_event_id":
-    case "purchase_confirmed_event_time":
     case "lead_player_username":
     case "purchase_player_username":
     case "registration_player_username":
@@ -539,21 +567,15 @@ export function internalColumnValue(row: ConversionRow, column: ConversionColumn
     case "registration_attribution_status":
     case "registration_attribution_conversion_id":
       return String(row[column] ?? "") || "-";
-    case "mkt_username_requested_at":
-    case "mkt_username_sent_at":
-      return row[column] ? new Date(row[column]).toLocaleString("es-AR") : "-";
   }
 }
 
 export function displayInternalConversionStage(row: Parameters<typeof internalEventName>[0] &
   Pick<ConversionRow, "mkt_username_requested_at" | "mkt_username_sent_at">, technical = false): string {
   const stage = internalConversionStage(row);
-  if (stage !== "purchase" && row.mkt_username_sent_at) return technical ? "username_sent" : "Usuario entregado";
-  if (stage !== "purchase" && row.mkt_username_requested_at) return technical ? "username_requested" : "Solicitud de usuario";
-  if (technical) return internalEventName(row) || "Sin medición";
-  return stage === "contact" ? "Contact · CTA" : stage === "lead" ? "Mensaje recibido"
-    : stage === "gateway_entry" ? "Ingresó al gateway"
-    : stage === "purchase" ? "Compra confirmada" : stage === "registration" ? "Alta confirmada" : "Sin medición";
+  const key = stage !== "purchase" && row.mkt_username_sent_at ? "username_sent"
+    : stage !== "purchase" && row.mkt_username_requested_at ? "username_requested" : internalEventName(row);
+  return (technical ? key : Object.values(conversionMilestones).find(milestone => milestone.key === key)?.label) || "Sin medición";
 }
 
 export function displayMetaOriginEvidence(value: unknown, technical = false): string {
@@ -589,7 +611,12 @@ export function columnLabel(
   col: ConversionColumnKey,
   view: ConversionTableView = "technical",
 ): string {
+  if (isMilestoneColumn(col)) return view === "friendly" ? conversionMilestones[col].label : col;
   if (view === "friendly") return FRIENDLY_COLUMN_LABELS[col];
+  if (col === "contact_payload_raw") return "cta_input_payload";
+  if (col === "lead_payload_raw") return "conversation_input_payload";
+  if (col === "lead_attribution_status") return "conversation_attribution_status";
+  if (col === "purchase_payload_raw") return "purchase_confirmed_input_payload";
   if (col === "landing_resolution") return "Resolución de landing";
   if (col === "currency") return "Workspace";
   if (col === "workspace_resolution_source") return "Como se resolvio el workspace";

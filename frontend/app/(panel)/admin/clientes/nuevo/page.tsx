@@ -7,11 +7,12 @@ import { useRouter } from "next/navigation";
 import { invokeFunction } from "@/lib/supabaseFunctions";
 import { supabase } from "@/lib/supabaseClient";
 import { PageHeader } from "@/components/ui/PanelPrimitives";
-import { ALL_COLUMNS } from "@/components/conversiones/conversionPageShared";
+import { CONFIGURABLE_COLUMNS, type ConversionColumnKey } from "@/components/conversiones/conversionPageShared";
+import { ConversionColumnCheckbox } from "@/components/conversiones/ConversionColumnCheckbox";
 import { ClientModulePermissionsFields } from "@/components/clients/ClientModulePermissions";
 import { DEFAULT_CLIENT_MODULE_PERMISSIONS } from "@/lib/clientModules";
 
-type ColKey = (typeof ALL_COLUMNS)[number];
+type ColKey = ConversionColumnKey;
 
 const DEFAULT_VISIBLE_COLUMNS: ColKey[] = [
   "phone",
@@ -210,16 +211,8 @@ export default function NuevoClientePage() {
             </div>
             <p className="text-[11px] text-zinc-500">Columnas visibles en Tabla de Conversiones</p>
             <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-              {ALL_COLUMNS.map((col) => (
-                <label key={col} className="inline-flex items-center gap-2 rounded border border-zinc-800 px-2 py-1 text-[11px] text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={visibleCols.has(col)}
-                    onChange={() => toggleColumn(col)}
-                  />
-                  <span className="font-mono">{col}</span>
-                </label>
-              ))}
+              {CONFIGURABLE_COLUMNS.map(col => <ConversionColumnCheckbox key={col} column={col}
+                checked={visibleCols.has(col)} onChange={() => toggleColumn(col)} />)}
             </div>
           </div>
 

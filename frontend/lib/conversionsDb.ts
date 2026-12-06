@@ -149,6 +149,7 @@ export interface ConversionRow extends InternalEventFields {
   purchase_pbadmin_journey_id?: string | null;
   purchase_journey_start_id?: string | null;
   capi_traces?: MetaCapiTrace[];
+  conversation_started_payload_raw?: string | null;
   mkt_username_requested_at?: string | null;
   mkt_username_sent_at?: string | null;
   confirmed_registration_event_id?: string | null;
@@ -1055,39 +1056,34 @@ async function fetchConversionPageInternal({
   return (data ?? []) as unknown as ConversionRow[];
 }
 
-async function fetchConversionRowsInternal({
-  userId,
-  limit,
-  range,
-  visibleFrom,
-}: ConversionQueryScope & {
+type ConversionRowQuery = ConversionQueryScope & {
   limit?: number;
   range?: FetchDateRange;
   visibleFrom?: Date | string | null;
-}): Promise<ConversionRow[]> {
-  return fetchConversionRowsWithClient(supabase, { userId, limit, range, visibleFrom });
+  includeConversationPayload?: boolean;
+};
+
+async function fetchConversionRowsInternal(query: ConversionRowQuery): Promise<ConversionRow[]> {
+  return fetchConversionRowsWithClient(supabase, query);
 }
 
 /** Separate client boundary lets reporting queries be exercised without production data. */
 export async function fetchConversionRowsWithClient(
   client: Pick<typeof supabase, "from">,
-  { userId, limit, range, visibleFrom }: ConversionQueryScope & {
-    limit?: number;
-    range?: FetchDateRange;
-    visibleFrom?: Date | string | null;
-  },
+  { userId, limit, range, visibleFrom, includeConversationPayload }: ConversionRowQuery,
 ): Promise<ConversionRow[]> {
   const pageSize = 1000;
   const rows: ConversionRow[] = [];
   const startIso = toIsoIfValid(range?.start);
   const endIso = toIsoIfValid(range?.end);
   const visibleIso = toIsoIfValid(visibleFrom);
+  const columns = includeConversationPayload ? `${CONVERSIONS_SELECT}, conversation_started_payload_raw` : CONVERSIONS_SELECT;
   let offset = 0;
 
   while (true) {
     let query = client
       .from("conversions")
-      .select(CONVERSIONS_SELECT);
+      .select(columns);
     if (userId !== undefined) query = query.eq("user_id", userId);
     query = query.order("created_at", { ascending: false });
     if (visibleIso) query = query.gte("created_at", visibleIso);
@@ -1130,7 +1126,7 @@ export async function fetchConversionRowsWithClient(
     const seen = new Set(rows.map(row => row.id));
     for (let offset = 0; offset < promos.length; offset += 100) {
       for (let page = 0; ; page += pageSize) {
-        let query = client.from("conversions").select(CONVERSIONS_SELECT)
+        let query = client.from("conversions").select(columns)
           .in("promo_code", promos.slice(offset, offset + 100))
           .order("created_at", { ascending: false }).order("id", { ascending: false });
         if (userId !== undefined) query = query.eq("user_id", userId);
@@ -1271,6 +1267,7 @@ export async function fetchConversionsFiltered(
   hiddenBy: string,
   limit?: number,
   range?: FetchDateRange,
+  options?: Pick<ConversionRowQuery, "includeConversationPayload">,
 ): Promise<ConversionRow[]> {
   const visibleFrom = await fetchConversionViewVisibleFrom(hiddenBy);
   const rows = await fetchConversionRowsInternal({
@@ -1278,6 +1275,7 @@ export async function fetchConversionsFiltered(
     limit,
     range,
     visibleFrom,
+    ...options,
   });
   return excludeHiddenConversions(rows, hiddenBy);
 }
@@ -1287,12 +1285,14 @@ export async function fetchConversionsForAdminFiltered(
   hiddenBy: string,
   limit?: number,
   range?: FetchDateRange,
+  options?: Pick<ConversionRowQuery, "includeConversationPayload">,
 ): Promise<ConversionRow[]> {
   const visibleFrom = await fetchConversionViewVisibleFrom(hiddenBy);
   const rows = await fetchConversionRowsInternal({
     limit,
     range,
     visibleFrom,
+    ...options,
   });
   return excludeHiddenConversions(rows, hiddenBy);
 }

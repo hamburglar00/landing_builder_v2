@@ -8,7 +8,8 @@ import { useParams, useRouter } from "next/navigation";
 import { invokeFunction } from "@/lib/supabaseFunctions";
 import { supabase } from "@/lib/supabaseClient";
 import { PageHeader } from "@/components/ui/PanelPrimitives";
-import { ALL_COLUMNS } from "@/components/conversiones/conversionPageShared";
+import { ALL_COLUMNS, CONFIGURABLE_COLUMNS } from "@/components/conversiones/conversionPageShared";
+import { ConversionColumnCheckbox } from "@/components/conversiones/ConversionColumnCheckbox";
 import { ClientModulePermissionsFields } from "@/components/clients/ClientModulePermissions";
 import { DEFAULT_CLIENT_MODULE_PERMISSIONS, normalizeClientModulePermissions, type ClientModulePermissions } from "@/lib/clientModules";
 
@@ -91,7 +92,7 @@ export default function AdminClientManagePage() {
   const [graceDays, setGraceDays] = useState(5);
   const [renewing, setRenewing] = useState(false);
 
-  const visibleCount = useMemo(() => visibleCols.size, [visibleCols]);
+  const visibleCount = useMemo(() => CONFIGURABLE_COLUMNS.filter(column => visibleCols.has(column)).length, [visibleCols]);
 
   useEffect(() => {
     let mounted = true;
@@ -516,12 +517,12 @@ export default function AdminClientManagePage() {
         <section className="rounded-lg border border-zinc-800 p-3">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-zinc-200">
-              Columnas visibles en Tabla de Conversiones ({visibleCount}/{ALL_COLUMNS.length})
+              Columnas visibles en Tabla de Conversiones ({visibleCount}/{CONFIGURABLE_COLUMNS.length})
             </h3>
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setVisibleCols(new Set(ALL_COLUMNS))}
+                onClick={() => setVisibleCols(current => new Set([...current, ...CONFIGURABLE_COLUMNS]))}
                 className="rounded-md border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
               >
                 Todas
@@ -536,17 +537,8 @@ export default function AdminClientManagePage() {
             </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {ALL_COLUMNS.map((col) => (
-              <label key={col} className="inline-flex items-center gap-2 rounded border border-zinc-800 bg-zinc-900/40 px-2 py-1.5 text-[11px] text-zinc-300">
-                <input
-                  type="checkbox"
-                  checked={visibleCols.has(col)}
-                  onChange={() => toggleColumn(col)}
-                  className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900"
-                />
-                <span>{col}</span>
-              </label>
-            ))}
+            {CONFIGURABLE_COLUMNS.map(col => <ConversionColumnCheckbox key={col} column={col}
+              checked={visibleCols.has(col)} onChange={() => toggleColumn(col)} />)}
           </div>
         </section>
 

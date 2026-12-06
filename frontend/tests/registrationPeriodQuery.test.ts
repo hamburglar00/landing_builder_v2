@@ -14,7 +14,7 @@ function fixture(conversions: any[], registrations: any[]) {
     let values = table === 'conversions' ? [...conversions] : [...registrations];
     const call: any = {table,filters:[]}; calls.push(call);
     const q: any = {
-      select:()=>q, order:()=>q,
+      select:(columns:string)=>{call.columns=columns;return q;}, order:()=>q,
       eq:(k:string,v:any)=>{call.filters.push([k,v]);values=values.filter(r=>r[k]===v);return q;},
       gte:(k:string,v:any)=>{values=values.filter(r=>r[k]>=v);return q;},
       lte:(k:string,v:any)=>{values=values.filter(r=>r[k]<=v);return q;},
@@ -35,6 +35,17 @@ test('includes an account confirmed today with yesterday CTA, and counts only th
   const scoped=scopeStatisticsStages(rows,range);
   assert.equal(scoped.length,1); assert.equal(scoped[0].registration_event_id,'internal-account:account');
   assert.equal(scoped[0].contact_event_id,''); assert.equal(scoped[0].lead_event_id,'');
+});
+test('reads the conversation JSON only for the visible table and includes rows found through a later account registration',async()=>{
+  const {fetchConversionRowsWithClient}=await import('../lib/conversionsDb');
+  for (const includeConversationPayload of [false,true]) {
+    const f=fixture([row('old')],[outcome('account')]);
+    const rows=await fetchConversionRowsWithClient(f.client,{userId:'owner',range,includeConversationPayload});
+    assert.deepEqual(rows.map(item=>item.id),['old']);
+    const reads=f.calls.filter(call=>call.table==='conversions');
+    assert.equal(reads.length,2);
+    for (const call of reads) assert.equal(call.columns.includes('conversation_started_payload_raw'),includeConversationPayload);
+  }
 });
 test('matches owner, landing and complete promo together; deduplicates the existing row',async()=>{
   const {fetchConversionRowsWithClient}=await import('../lib/conversionsDb');
