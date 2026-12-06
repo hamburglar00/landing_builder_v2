@@ -36,7 +36,8 @@ export type WhatsappCapiDelivery = {
 
 export const WHATSAPP_PIXEL_FIELDS =
   "meta_access_token,meta_api_version,meta_ads_only_capi,whatsapp_username_meta_event,whatsapp_milestone_meta_events";
-const MAX_ATTEMPTS = 6;
+const RETRY_DELAYS_MINUTES = [5, 30, 120, 720, 2880] as const;
+const MAX_ATTEMPTS = 1 + RETRY_DELAYS_MINUTES.length;
 const MAX_EVENT_AGE_SECONDS = 7 * 86400;
 const LEASE_MS = 60_000;
 
@@ -63,7 +64,8 @@ export async function deliverWhatsappCapi(
     .update(patch).eq("event_id", job.event_id).eq("user_id", job.user_id)
     .eq("delivery_status", "pending").eq("whatsapp_delivery_attempts", attempt);
 
-  const expired = job.event_time < Math.floor(now / 1000) - MAX_EVENT_AGE_SECONDS;
+  const expiresAt = (job.event_time + MAX_EVENT_AGE_SECONDS) * 1000;
+  const expired = now >= expiresAt;
   if (attempts >= MAX_ATTEMPTS || expired || !job.conversion_id) {
     const result = await update({
       ...clearQueue(), delivery_status: "failed",
@@ -72,14 +74,6 @@ export async function deliverWhatsappCapi(
     if (result.error) throw result.error;
     return;
   }
-
-  const attempt = attempts + 1;
-  const claim = await update({
-    whatsapp_delivery_attempts: attempt,
-    whatsapp_delivery_due_at: new Date(now + LEASE_MS).toISOString(),
-  }, attempts).lte("whatsapp_delivery_due_at", new Date(now).toISOString()).select("event_id").maybeSingle();
-  if (claim.error) throw claim.error;
-  if (!claim.data) return;
 
   const payload = job.whatsapp_delivery_payload;
   let settings: WhatsappPixelSettings | null = initialSettings ?? null;
@@ -101,13 +95,33 @@ export async function deliverWhatsappCapi(
       const result = await update({
         ...clearQueue(), delivery_status: "failed",
         response_payload: { outcome: "retry_stopped", reason, currency: payload.currency },
-      }, attempt);
+      }, attempts).lte("whatsapp_delivery_due_at", new Date(now).toISOString());
       if (result.error) throw result.error;
       return;
     }
   }
 
-  if (Date.now() - now >= LEASE_MS - META_CAPI_FETCH_TIMEOUT_MS) return;
+  const attempt = attempts + 1;
+  const claimAt = Date.now();
+  const leaseUntil = new Date(claimAt + LEASE_MS).toISOString();
+  const claim = await update({
+    whatsapp_delivery_attempts: attempt,
+    whatsapp_delivery_due_at: leaseUntil,
+  }, attempts).lte("whatsapp_delivery_due_at", new Date(now).toISOString()).select("event_id").maybeSingle();
+  if (claim.error) throw claim.error;
+  if (!claim.data) return;
+
+  // The database may acknowledge a claim too late to start the request safely.
+  // Return the attempt only while this worker still owns the lease.
+  const sendAt = Date.now();
+  if (sendAt >= expiresAt || sendAt - claimAt >= LEASE_MS - META_CAPI_FETCH_TIMEOUT_MS) {
+    const released = await update({
+      whatsapp_delivery_attempts: attempts,
+      whatsapp_delivery_due_at: new Date(sendAt).toISOString(),
+    }, attempt).eq("whatsapp_delivery_due_at", leaseUntil);
+    if (released.error) throw released.error;
+    return;
+  }
   const apiVersion = settings?.meta_api_version ?? "";
   const version = /^v\d{1,3}\.\d{1,2}$/.test(apiVersion) ? apiVersion : "v25.0";
   let httpStatus: number | null = null;
@@ -128,14 +142,15 @@ export async function deliverWhatsappCapi(
     accepted = typeof reply.events_received === "number" ? reply.events_received : null;
   } catch { /* Network failures can be retried with the original event identity. */ }
 
-  const shouldRetry = retryable && attempt < MAX_ATTEMPTS;
+  const delayMinutes = RETRY_DELAYS_MINUTES[attempt - 1];
+  const shouldRetry = retryable && delayMinutes !== undefined;
   const result = await update({
     ...(shouldRetry ? {
-      whatsapp_delivery_due_at: new Date(Date.now() + Math.min(60, 5 * 2 ** (attempt - 1)) * 60_000).toISOString(),
+      whatsapp_delivery_due_at: new Date(Math.min(Date.now() + delayMinutes * 60_000, expiresAt)).toISOString(),
     } : clearQueue()),
     delivery_status: delivered ? "sent" : shouldRetry ? "pending" : "failed",
     http_status: httpStatus, events_received: accepted, response_payload: reply,
-  }, attempt);
+  }, attempt).eq("whatsapp_delivery_due_at", leaseUntil);
   if (result.error) throw result.error;
 }
 

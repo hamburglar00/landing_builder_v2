@@ -87,6 +87,7 @@ Deno.serve(async (req) => {
     });
   }
 
+  let whatsappRetry: Promise<void> | undefined;
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SERVICE_ROLE_KEY");
@@ -124,7 +125,7 @@ Deno.serve(async (req) => {
     const db = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const whatsappRetry = retryWhatsappCapi(db).catch(() => {
+    whatsappRetry = retryWhatsappCapi(db).catch(() => {
       // This queue can be unavailable during rollout without failing legacy retries.
       console.error("[retry-failed-conversions] WhatsApp CAPI queue unavailable");
     });
@@ -1506,8 +1507,6 @@ Deno.serve(async (req) => {
       }
     }
 
-    await whatsappRetry;
-
     return new Response(
       JSON.stringify({
         success: true,
@@ -1546,6 +1545,8 @@ Deno.serve(async (req) => {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
+  } finally {
+    await whatsappRetry;
   }
 });
 

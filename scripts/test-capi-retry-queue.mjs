@@ -10,7 +10,8 @@ import { runInNewContext } from "node:vm";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(join(root, "frontend/package.json"));
 const ts = require("typescript");
-const { PGlite } = await import(process.env.PGLITE_MODULE
+const handlerOnly = process.argv.includes("--handler-only");
+const { PGlite } = handlerOnly ? {} : await import(process.env.PGLITE_MODULE
   ? pathToFileURL(process.env.PGLITE_MODULE).href : "@electric-sql/pglite");
 const read = file => readFileSync(join(root, file), "utf8");
 const migration = read("supabase/migrations/20261110145852_optimize_contact_capi_retry_queue.sql");
@@ -21,7 +22,7 @@ const predicate = "contact_capi_retryable = true and (contact_status_capi = 'err
 const selection = `select id from public.conversions where ${predicate} order by created_at asc`;
 const results = [];
 const test = async (name, fn) => { await fn(); results.push(name); console.log("PASS " + name); };
-const db = new PGlite();
+const db = PGlite ? new PGlite() : null;
 let planBefore, planAfter;
 const rows = async sql => (await db.query(sql)).rows;
 const ids = async sql => (await rows(sql)).map(row => row.id);
@@ -29,7 +30,7 @@ const plan = async () => (await rows("explain (format json) " + selection + " li
 const nodes = node => [node, ...(node.Plans ?? []).flatMap(nodes)];
 const quote = value => value === null ? "null" : typeof value === "string"
   ? "'" + value.replaceAll("'", "''") + "'" : String(value);
-try {
+if (db) try {
   await db.exec(`
     create table public.conversions (
       id integer primary key, created_at timestamptz not null,
@@ -150,23 +151,48 @@ const sensitive = "private-client@example.invalid secret-token 5491100000000";
 for (const [phase,ordinal,responseMessage] of [
   ["contact_selection",1,"Error al buscar Contact CAPI retry"],
   ["lead_selection",2,"Error al buscar Lead CAPI retry"],
-  ["purchase_selection",3,"Error al buscar conversiones"]
-]) await test(phase + ": original HTTP failure, closed SQLSTATE diagnostic, no writes or sends", async () => {
+  ["purchase_selection",3,"Error al buscar conversiones"],
+  ["unexpected",1,"Error inesperado"],
+]) await test(phase + ": waits for WhatsApp and returns the original HTTP failure", async () => {
   logs.length=0; const queries=[];
+  const whatsappStarted=Promise.withResolvers();
+  const whatsappSelection=Promise.withResolvers();
+  const legacyFailure=Promise.withResolvers();
   activeDb={from(table){
+    if(table==="atrio_meta_journey_events"){
+      const query={then(resolve){
+        whatsappStarted.resolve();
+        return whatsappSelection.promise.then(resolve);
+      }};
+      for(const method of ["select","eq","lte","order","limit"]) query[method]=()=>query;
+      return query;
+    }
     assert.equal(table,"conversions");
     const calls=[],position=queries.length+1;
     queries.push(calls);
-    const query={then:yes=>Promise.resolve({data:[],error:position===ordinal?
-      {code:"57014",message:sensitive,details:sensitive,hint:sensitive}:null}).then(yes)};
+    const query={then(resolve,reject){
+      if(position!==ordinal) return Promise.resolve({data:[],error:null}).then(resolve);
+      legacyFailure.resolve();
+      if(phase==="unexpected") return Promise.reject(Error("synthetic unexpected failure")).then(resolve,reject);
+      return Promise.resolve({data:[],error:{code:"57014",message:sensitive,details:sensitive,hint:sensitive}}).then(resolve);
+    }};
     for(const method of ["select","eq","or","lt","order","limit","in","gt"])
       query[method]=(...args)=>{calls.push([method,...args]);return query;};
     query.update=()=>{writes++;throw Error("Write forbidden");};
     return query;
   },rpc(){writes++;throw Error("RPC forbidden");}};
-  const response=await handlers["retry-failed-conversions"](new Request("https://fixture.invalid/functions/v1/retry-failed-conversions",{
+  let responded=false;
+  const responsePending=handlers["retry-failed-conversions"](new Request("https://fixture.invalid/functions/v1/retry-failed-conversions",{
     method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cron_secret:"fixture-cron"})
-  }));
+  })).then(response=>{responded=true;return response;});
+  try {
+    await Promise.all([whatsappStarted.promise,legacyFailure.promise]);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(responded,false,"Cron must wait for WhatsApp before returning the legacy failure");
+  } finally {
+    whatsappSelection.resolve({data:[],error:null});
+  }
+  const response=await responsePending;
   assert.equal(response.status,500);
   assert.deepEqual(await response.json(),{error:responseMessage});
   assert.equal(queries.length,ordinal);
@@ -184,7 +210,8 @@ for (const [phase,ordinal,responseMessage] of [
     assert.ok(callsForQueue.some(call=>JSON.stringify(call)===JSON.stringify(["limit",100])));
   }
   assert.equal(logs.length,1);
-  assert.deepEqual(JSON.parse(logs[0]),{event:"capi_retry_queue_selection_failed",version:1,phase,sqlstate:"57014"});
+  if(phase==="unexpected") assert.match(logs[0],/^retry-failed-conversions error:/);
+  else assert.deepEqual(JSON.parse(logs[0]),{event:"capi_retry_queue_selection_failed",version:1,phase,sqlstate:"57014"});
   assert.equal(writes,0);assert.equal(networkRequests,0);
 });
 await test("diagnostics accept only known SQLSTATEs and never copy messages/details/hints or unknown codes", async () => {
@@ -202,6 +229,7 @@ await test("diagnostics accept only known SQLSTATEs and never copy messages/deta
   assert.equal(JSON.parse(logs[0]).sqlstate,"unknown");
 });
 console.log(JSON.stringify({passed:results.length,failed:0,productionWrites:0,realNetworkRequests:networkRequests,
-  fixtureRows:26875,planCostBefore:planBefore["Total Cost"],planCostAfter:planAfter["Total Cost"],
-  limitations:["In-memory PostgreSQL does not certify writer concurrency, live production IO or Edge isolation."],
+  ...(db ? {fixtureRows:26875,planCostBefore:planBefore["Total Cost"],planCostAfter:planAfter["Total Cost"]} : {}),
+  limitations:[handlerOnly ? "Handler tests use a synthetic database and transport." :
+    "In-memory PostgreSQL does not certify writer concurrency, live production IO or Edge isolation."],
   tests:results},null,2));
