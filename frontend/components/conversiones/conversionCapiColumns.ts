@@ -46,11 +46,12 @@ export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiC
   const incoming = prefix === "lead" ? row.lead_payload_raw : legacyPrefix ? row[`${legacyPrefix}_payload_raw`] : null;
   const legacyTime = legacyPrefix ? row[`${legacyPrefix}_event_time`] : null;
   const hasNewerTrace = latest && latest.event_time >= (legacyTime ?? 0);
+  const time = hasNewerTrace ? latest.event_time : legacyTime;
   let value = "";
   if (part === "event_id") value = (hasNewerTrace ? latest.event_id : legacyPrefix && row[`${legacyPrefix}_event_id`]) || "";
-  if (part === "event_time") value = String((hasNewerTrace ? latest.event_time : legacyTime) ?? "");
+  if (part === "event_time") value = String(time ?? "");
   if (part === "status_capi") value = (hasNewerTrace ? latest.delivery_status : legacyPrefix && row[`${legacyPrefix}_status_capi`]) || "";
-  return { value, incoming, traces };
+  return { value, incoming, traces, time };
 }
 
 type StageRow = LeadEvidence & Partial<Pick<ConversionRow,

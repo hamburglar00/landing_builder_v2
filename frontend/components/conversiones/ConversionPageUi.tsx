@@ -266,11 +266,11 @@ export function ConversionTableHeader({
 }
 
 export function ConversionChannelCell({ channel }: { channel: StatisticsChannel | null }) {
-  if (!channel) return <td className="whitespace-nowrap px-2 py-1.5 text-zinc-400">Sin identificar</td>;
+  if (!channel) return <td className="whitespace-nowrap px-2 py-1.5 text-zinc-400" title="Canal sin identificar">-</td>;
   const atrio = channel === "atrio";
-  return <td className={`whitespace-nowrap px-2 py-1.5 font-semibold ${atrio ? "bg-amber-950/75 text-amber-200" : "bg-emerald-950/75 text-emerald-200"}`}>
-    <span className="inline-flex items-center gap-1.5">
-      <Image alt="" src={atrio ? "/brand/atrio/icon.svg" : "/whatsapp-icon.png"} width={16} height={16} unoptimized />
+  return <td className="whitespace-nowrap px-2 py-1.5">
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${atrio ? "bg-[#785900]" : "bg-[#008069]"}`}>
+      <Image alt="" src={atrio ? "/brand/atrio/mark.svg" : "/whatsapp-icon.png"} width={8} height={8} unoptimized />
       {atrio ? "Atrio" : "WhatsApp"}
     </span>
   </td>;

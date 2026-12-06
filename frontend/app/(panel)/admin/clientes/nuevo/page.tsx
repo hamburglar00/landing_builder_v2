@@ -8,7 +8,7 @@ import { invokeFunction } from "@/lib/supabaseFunctions";
 import { supabase } from "@/lib/supabaseClient";
 import { PageHeader } from "@/components/ui/PanelPrimitives";
 import { ATTRIBUTION_DETAIL_COLUMNS, CONFIGURABLE_COLUMNS, type ConversionColumnKey } from "@/components/conversiones/conversionPageShared";
-import { ConversionColumnCheckbox } from "@/components/conversiones/ConversionColumnCheckbox";
+import { ConversionColumnCheckbox, ConversionMilestonePayloadPermissions } from "@/components/conversiones/ConversionColumnCheckbox";
 import { ClientModulePermissionsFields } from "@/components/clients/ClientModulePermissions";
 import { DEFAULT_CLIENT_MODULE_PERMISSIONS } from "@/lib/clientModules";
 
@@ -214,6 +214,7 @@ export default function NuevoClientePage() {
               {CONFIGURABLE_COLUMNS.map(col => <ConversionColumnCheckbox key={col} column={col}
                 checked={visibleCols.has(col)} onChange={() => toggleColumn(col)} />)}
             </div>
+            <ConversionMilestonePayloadPermissions enabled={visibleCols} onToggle={toggleColumn} />
             <fieldset>
               <legend className="mb-2 text-[11px] text-zinc-500">Datos del detalle de atribución</legend>
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">

@@ -9,7 +9,7 @@ import { invokeFunction } from "@/lib/supabaseFunctions";
 import { supabase } from "@/lib/supabaseClient";
 import { PageHeader } from "@/components/ui/PanelPrimitives";
 import { ALL_COLUMNS, ATTRIBUTION_DETAIL_COLUMNS, CONFIGURABLE_COLUMNS, clearConfiguredTableColumns } from "@/components/conversiones/conversionPageShared";
-import { ConversionColumnCheckbox } from "@/components/conversiones/ConversionColumnCheckbox";
+import { ConversionColumnCheckbox, ConversionMilestonePayloadPermissions } from "@/components/conversiones/ConversionColumnCheckbox";
 import { ClientModulePermissionsFields } from "@/components/clients/ClientModulePermissions";
 import { DEFAULT_CLIENT_MODULE_PERMISSIONS, normalizeClientModulePermissions, type ClientModulePermissions } from "@/lib/clientModules";
 
@@ -540,6 +540,7 @@ export default function AdminClientManagePage() {
             {CONFIGURABLE_COLUMNS.map(col => <ConversionColumnCheckbox key={col} column={col}
               checked={visibleCols.has(col)} onChange={() => toggleColumn(col)} />)}
           </div>
+          <ConversionMilestonePayloadPermissions enabled={visibleCols} onToggle={toggleColumn} />
           <fieldset className="mt-4">
             <legend className="mb-2 text-xs font-semibold text-zinc-200">Datos del detalle de atribución</legend>
             <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
