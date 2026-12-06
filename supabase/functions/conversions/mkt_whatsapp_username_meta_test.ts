@@ -16,19 +16,19 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
       user_id: lead.userId, pixel_id: "123456789", meta_access_token: "fixture",
       meta_ads_only_capi: true, whatsapp_username_meta_event: "off",
     }],
-    conversions_config: [{ user_id: lead.userId, capi_workspace_settings: { ARS: false } }],
+    conversions_config: [{ user_id: lead.userId, meta_currency: "PYG", capi_workspace_settings: { ARS: false } }],
     atrio_meta_journey_events: [],
   };
   const db = {
     from(table: string) {
       let rows = tables[table];
-      let conversionColumns: string[] | undefined;
+      let selectedColumns: string[] | undefined;
       const query = {
         select: (columns: string) => {
-          if (table === "conversions") {
-            conversionColumns = columns.split(",");
-            for (const column of conversionColumns) {
-              assert(Object.hasOwn(tables.conversions[0], column), `Unknown conversions column: ${column}`);
+          if (table === "conversions" || table === "conversions_config") {
+            selectedColumns = columns.split(",");
+            for (const column of selectedColumns) {
+              assert(Object.hasOwn(tables[table][0], column), `Unknown ${table} column: ${column}`);
             }
           }
           return query;
@@ -36,8 +36,8 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
         eq: (key: string, value: unknown) => { rows = rows.filter((row) => row[key] === value); return query; },
         maybeSingle: async () => {
           const row = rows[0];
-          const data = row && conversionColumns
-            ? Object.fromEntries(conversionColumns.map((column) => [column, row[column]]))
+          const data = row && selectedColumns
+            ? Object.fromEntries(selectedColumns.map((column) => [column, row[column]]))
             : row ?? null;
           return { data, error: null };
         },
@@ -71,11 +71,16 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(sent.length, 0);
 
   tables.conversions[0].from_meta_ads = true;
-  tables.conversions_config[0].capi_workspace_settings = { ARS: false, USD: true };
+  tables.conversions_config[0].capi_workspace_settings = { ARS: false, PYG: true };
   await sendMktWhatsAppUsernameMeta(db, lead, send);
   assertEquals(sent.length, 0);
   assertEquals(tables.atrio_meta_journey_events.length, 0);
-  tables.conversions_config[0].capi_workspace_settings = { ARS: true, USD: false };
+  tables.conversions_config[0].capi_workspace_settings = { ARS: true, PYG: false };
+  tables.conversions[0].currency = "ZZZ";
+  await sendMktWhatsAppUsernameMeta(db, lead, send);
+  assertEquals(sent.length, 0);
+  assertEquals(tables.atrio_meta_journey_events.length, 0);
+  tables.conversions[0].currency = "ARS";
   await Promise.all([sendMktWhatsAppUsernameMeta(db, lead, send), sendMktWhatsAppUsernameMeta(db, lead, send)]);
   tables.conversions_pixel_configs[0].whatsapp_username_meta_event = "CompleteRegistration";
   await sendMktWhatsAppUsernameMeta(db, lead, send);

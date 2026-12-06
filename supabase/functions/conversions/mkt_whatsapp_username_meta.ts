@@ -32,7 +32,7 @@ export async function sendMktWhatsAppUsernameMeta(
     db.from("conversions_pixel_configs")
       .select("meta_access_token,meta_api_version,meta_ads_only_capi,whatsapp_username_meta_event,whatsapp_milestone_meta_events")
       .eq("user_id", lead.userId).eq("pixel_id", pixel).maybeSingle(),
-    db.from("conversions_config").select("capi_workspace_settings")
+    db.from("conversions_config").select("capi_workspace_settings,meta_currency")
       .eq("user_id", lead.userId).maybeSingle(),
   ]);
   if (pixelResult.error || workspaceResult.error) throw pixelResult.error ?? workspaceResult.error;
