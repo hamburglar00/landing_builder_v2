@@ -203,16 +203,43 @@ test("one projection serves the row color, summary and cells without moving the 
   assert.equal(projections, 1);
 });
 
-test("the friendly view has a button inside the associated event cell only for a recorded omission", () => {
+test("an omitted trace keeps the reason button and the technical JSON button in separate cells", () => {
   const omitted: MetaCapiTrace = { ...trace("InitiateCheckout", 12, "username_requested"), delivery_status: "skipped",
     response_payload: { reason: "workspace_capi_disabled", currency: "ARS" }, input_payload: { field: "fixture-private" } };
   const row = { mkt_username_requested_at: "2026-01-01T00:00:12Z", capi_traces: [omitted] } as ConversionRow;
-  const render = (candidate: ConversionRow) => renderToStaticMarkup(renderConversionJourneyCell(candidate, "mkt_username_requested_at",
-    new Set(["mkt_username_requested_at"]), "friendly", "whatsapp", prepareConversionTableRow(candidate)));
-  assert.doesNotMatch(render(row).split("</td>")[0], /<button/);
-  assert.match(render(row), /<button[^>]+aria-haspopup="dialog"[^>]*>InitiateCheckout · Omitido<\/button>/);
-  assert.doesNotMatch(render(row), /fixture-private/);
+  const render = (candidate: ConversionRow, view: "technical" | "friendly" = "friendly") => renderToStaticMarkup(renderConversionJourneyCell(candidate,
+    "mkt_username_requested_at", new Set(["mkt_username_requested_at"]), view, "whatsapp", prepareConversionTableRow(candidate)));
+  const [friendlyDate, friendlyEvent] = render(row).split("</td>");
+  const [technicalDate, technicalEvent] = render(row, "technical").split("</td>");
+  assert.doesNotMatch(friendlyDate, /<button/);
+  assert.match(technicalDate, /<button[^>]+aria-label="Ver detalle de Pidió usuario"/);
+  assert.equal(friendlyEvent, technicalEvent);
+  assert.match(technicalEvent, /<button[^>]+aria-haspopup="dialog"[^>]*>InitiateCheckout · Omitido<\/button>/);
+  assert.doesNotMatch(technicalEvent, /aria-label|fixture-private/);
   assert.doesNotMatch(render({ ...row, capi_traces: [{ ...omitted, delivery_status: "sent" }] }), /<button/);
+});
+
+test("historical omitted statuses open a reason from their own event cell without a trace", () => {
+  const cases = [
+    ["cta_clicked_event_time", { contact_event_id: "cta", contact_status_capi: "skipped_contact_capi_disabled" }, "Contact", /Contact está desactivado/],
+    ["conversation_started_event_time", { lead_event_id: "message", lead_status_capi: "skipped_lead_capi_disabled", capi_traces: [trace("ViewContent", 1, "landing_view")] }, "Lead", /Lead está desactivado/],
+    ["confirmed_registration_event_time", { confirmed_registration_event_id: "account", registration_event_id: "account", registration_status_capi: "skipped_registration_capi_disabled" }, "CompleteRegistration", /CompleteRegistration está desactivado/],
+    ["purchase_confirmed_event_time", { purchase_event_id: "paid", purchase_status_capi: "skipped_purchase_below_min_amount" }, "Purchase", /debajo del importe mínimo/],
+    ["purchase_confirmed_event_time", { purchase_event_id: "paid", purchase_status_capi: "skipped_unknown_old_status" }, "Purchase", /sin un motivo disponible/],
+  ] as const;
+  for (const [column, fields, event, message] of cases) {
+    const row = fields as ConversionRow;
+    const journey = prepareConversionTableRow(row);
+    const milestone = readConversionMilestone(row, column, "whatsapp", journey.projected);
+    assert.equal(milestone.omissions.length, 1);
+    assert.equal(milestone.omissions[0].eventName, event);
+    assert.match(milestone.omissions[0].message, message);
+    const html = renderToStaticMarkup(renderConversionJourneyCell(row, column, new Set([column]), "friendly", "whatsapp", journey));
+    const [dateCell, eventCell] = html.split("</td>");
+    assert.doesNotMatch(dateCell, /<button/);
+    assert.match(eventCell, new RegExp(`<button[^>]*>${event} · Omitido</button>`));
+    assert.match(eventCell, message);
+  }
 });
 
 test("purchase colors and badges use the stored type before historical notes", () => {
