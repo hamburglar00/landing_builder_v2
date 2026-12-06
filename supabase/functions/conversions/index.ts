@@ -1,6 +1,7 @@
 import { MKT_WHATSAPP_USERNAME_ACTION, PLAYER_USERNAME_ACTION, recordMktWhatsAppUsername } from "./mkt_whatsapp_username.ts";
 import { sendMktWhatsAppUsernameMeta, type WhatsappMilestoneMetaEvents } from "./mkt_whatsapp_username_meta.ts";
-import { evaluateMetaReceipt, requiresMetaReceiptReview } from "./meta_receipt.ts";
+import { requiresMetaReceiptReview } from "./meta_receipt.ts";
+import { META_CAPI_FETCH_TIMEOUT_MS, postMetaCapi } from "./meta_capi_transport.ts";
 import { metaTransportLog, type MetaTransportLogFields } from "./meta_transport_log.ts";
 import {
   createClient,
@@ -430,7 +431,6 @@ const fromMetaAdsForRow = (
   ctwaClid: unknown,
 ): boolean => toBool(explicit) || Boolean(normalizeCtwaClid(ctwaClid));
 const META_CAPI_MAX_EVENT_AGE_SECONDS = 7 * 24 * 60 * 60;
-const META_CAPI_FETCH_TIMEOUT_MS = 8000;
 const PURCHASE_UNPROTECTED_OBSERVATION =
   "PURCHASE SIN IDENTIFICADOR ESTABLE (DEDUPE NO GARANTIZADO)";
 const META_CRAWLER_CONTACT_STATUS = "skipped_meta_crawler";
@@ -4359,27 +4359,10 @@ async function sendToMetaCAPI(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     transport = metaTransportLog(apiUrl, attempt);
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(
-        () => controller.abort(),
-        META_CAPI_FETCH_TIMEOUT_MS,
-      );
-      const res = await (async () => {
-        try {
-          return await fetch(apiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            signal: controller.signal,
-          });
-        } finally {
-          clearTimeout(timeout);
-        }
-      })();
-
+      const { response: res, responseText: resText, receipt } = await postMetaCapi(apiUrl, metaPayloadRaw, {
+        timeoutMs: META_CAPI_FETCH_TIMEOUT_MS,
+      });
       transport = metaTransportLog(apiUrl, attempt, res);
-      const resText = await res.text();
-      const receipt = evaluateMetaReceipt(res.status, resText);
 
       if (receipt.accepted) {
         const { data: current } = await db.from("conversions").select(

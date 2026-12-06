@@ -1,4 +1,6 @@
-import { evaluateMetaReceipt, requiresMetaReceiptReview } from "../conversions/meta_receipt.ts";
+import { requiresMetaReceiptReview } from "../conversions/meta_receipt.ts";
+import { postMetaCapi } from "../conversions/meta_capi_transport.ts";
+import { retryWhatsappCapi } from "../conversions/whatsapp_meta_capi_delivery.ts";
 import { metaTransportLog, type MetaTransportLogFields } from "../conversions/meta_transport_log.ts";
 import {
   createClient,
@@ -121,6 +123,10 @@ Deno.serve(async (req) => {
 
     const db = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
+    });
+    const whatsappRetry = retryWhatsappCapi(db).catch(() => {
+      // This queue can be unavailable during rollout without failing legacy retries.
+      console.error("[retry-failed-conversions] WhatsApp CAPI queue unavailable");
     });
 
     const { data: contactRetryRowsData, error: contactRetryError } = await db
@@ -957,19 +963,13 @@ Deno.serve(async (req) => {
 
       let transport = metaTransportLog(metaReq.apiUrl, 1);
       try {
-        const res = await fetch(metaReq.apiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(metaReq.body),
-        });
+        const { response: res, responseText: resText, receipt } = await postMetaCapi(metaReq.apiUrl, JSON.stringify(metaReq.body));
         transport = metaTransportLog(metaReq.apiUrl, 1, res);
-        const resText = await res.text();
 
         const successMsg = isRepeat
           ? "✅ PURCHASE REPEAT OK"
           : "✅ PURCHASE OK";
 
-        const receipt = evaluateMetaReceipt(res.status, resText);
         if (receipt.accepted) {
           const obs = appendObs(row.observaciones ?? "", successMsg);
           await db.from("conversions").update({
@@ -1506,6 +1506,8 @@ Deno.serve(async (req) => {
       }
     }
 
+    await whatsappRetry;
+
     return new Response(
       JSON.stringify({
         success: true,
@@ -2041,14 +2043,8 @@ async function retrySingleContactLeadCapiEvent(
   };
 
   try {
-    const res = await fetch(metaReq.apiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(metaReq.body),
-    });
+    const { response: res, responseText: resText, receipt } = await postMetaCapi(metaReq.apiUrl, metaPayloadRaw);
     transport = metaTransportLog(metaReq.apiUrl, 1, res);
-    const resText = await res.text();
-    const receipt = evaluateMetaReceipt(res.status, resText);
 
     if (receipt.accepted) {
       stats[succeededKey]++;

@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { sendMktWhatsAppUsernameMeta } from "./mkt_whatsapp_username_meta.ts";
+import { retryWhatsappCapi } from "./whatsapp_meta_capi_delivery.ts";
 
 Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the event once", async () => {
   const lead = {
@@ -26,7 +27,7 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
       let patch: Record<string, unknown> | undefined;
       const updateRows = () => {
         if (patch) for (const row of rows) Object.assign(row, patch);
-        return { error: null };
+        return { data: rows, error: null };
       };
       const query = {
         select: (columns: string) => {
@@ -39,6 +40,12 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
           return query;
         },
         eq: (key: string, value: unknown) => { rows = rows.filter((row) => row[key] === value); return query; },
+        lte: (key: string, value: string) => {
+          rows = rows.filter(row => typeof row[key] === "string" && String(row[key]) <= value);
+          return query;
+        },
+        order: (key: string) => { rows = [...rows].sort((a, b) => String(a[key]).localeCompare(String(b[key]))); return query; },
+        limit: (count: number) => { rows = rows.slice(0, count); return query; },
         maybeSingle: async () => {
           updateRows();
           const row = rows[0];
@@ -49,11 +56,15 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
         },
         upsert: (row: Record<string, unknown>) => {
           if (rows.some((current) => current.event_id === row.event_id)) rows = [];
-          else { rows.push(row); rows = [row]; }
+          else {
+            const inserted = { delivery_status: "pending", whatsapp_delivery_attempts: 0, ...row };
+            rows.push(inserted);
+            rows = [inserted];
+          }
           return query;
         },
         update: (value: Record<string, unknown>) => { patch = value; return query; },
-        then: (resolve: (value: { error: null }) => void) => resolve(updateRows()),
+        then: (resolve: (value: { data: Record<string, unknown>[]; error: null }) => void) => resolve(updateRows()),
       };
       return query;
     },
@@ -143,14 +154,64 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   const failed = tables.atrio_meta_journey_events.at(-1)!;
   assertEquals(failed.delivery_status, "failed");
   assertEquals(failed.http_status, 400);
+  assertEquals(failed.whatsapp_delivery_payload, null);
   assertEquals(failed.input_payload, rejection.inputTrace);
   assertEquals(failed.response_payload, { error: { code: 100, error_subcode: 2 }, fbtrace_id: "Trace-1" });
   const network = { ...firstMessage, leadId: "timeout-test" };
-  await sendMktWhatsAppUsernameMeta(db, network, async () => { throw Error("private network failure"); });
-  assertEquals(tables.atrio_meta_journey_events.at(-1)?.response_payload, { outcome: "transport_error" });
+  let originalBody = "";
+  await sendMktWhatsAppUsernameMeta(db, network, async (_url, options) => {
+    originalBody = String((options as { body?: string } | undefined)?.body);
+    throw Error("private network failure");
+  });
+  const pending = tables.atrio_meta_journey_events.at(-1)!;
+  assertEquals(pending.response_payload, { outcome: "transport_error" });
+  assertEquals(pending.delivery_status, "pending");
   let attempts = 0;
   await sendMktWhatsAppUsernameMeta(db, network, () => { attempts++; return Promise.resolve(Response.json({ events_received: 1 })); });
   assertEquals(attempts, 0);
+  const retry: typeof fetch = async (_url, options) => {
+    attempts++;
+    const init = options as RequestInit | undefined;
+    assertEquals(init?.body, originalBody);
+    assertEquals(new Headers(init?.headers).get("Authorization"), "Bearer rotated-fixture");
+    return Response.json({ events_received: 1 });
+  };
+  await retryWhatsappCapi(db, retry);
+  assertEquals(attempts, 0);
+  tables.conversions_pixel_configs[0].meta_access_token = "rotated-fixture";
+  pending.whatsapp_delivery_due_at = new Date(0).toISOString();
+  await Promise.all([retryWhatsappCapi(db, retry), retryWhatsappCapi(db, retry)]);
+  assertEquals(attempts, 1);
+  assertEquals(pending.whatsapp_delivery_attempts, 2);
+  assertEquals(pending.delivery_status, "sent");
+  assertEquals(pending.whatsapp_delivery_payload, null);
+  assertEquals(pending.whatsapp_delivery_due_at, null);
+
+  const optOut = { ...firstMessage, leadId: "opt-out-while-pending" };
+  await sendMktWhatsAppUsernameMeta(db, optOut, async () => Response.json({ error: { code: 4 } }, { status: 429 }));
+  const stopped = tables.atrio_meta_journey_events.at(-1)!;
+  stopped.whatsapp_delivery_due_at = new Date(0).toISOString();
+  tables.conversions_config[0].capi_workspace_settings = { ARS: false };
+  await retryWhatsappCapi(db, retry);
+  assertEquals(attempts, 1);
+  assertEquals(stopped.delivery_status, "failed");
+  assertEquals(stopped.response_payload, { outcome: "retry_stopped", reason: "workspace_capi_disabled", currency: "ARS" });
+  assertEquals(stopped.whatsapp_delivery_payload, null);
+  tables.conversions_config[0].capi_workspace_settings = { ARS: true };
+  const limited = { ...firstMessage, leadId: "retry-budget" };
+  await sendMktWhatsAppUsernameMeta(db, limited, async () => Response.json({ error: { code: 2 } }, { status: 503 }));
+  const lastAttempt = tables.atrio_meta_journey_events.at(-1)!;
+  lastAttempt.whatsapp_delivery_attempts = 5;
+  lastAttempt.whatsapp_delivery_due_at = new Date(0).toISOString();
+  let lastCalls = 0;
+  for (const _ of [1, 2]) await retryWhatsappCapi(db, () => {
+    lastCalls++;
+    return Promise.resolve(Response.json({ error: { code: 2 } }, { status: 503 }));
+  });
+  assertEquals(lastCalls, 1);
+  assertEquals(lastAttempt.whatsapp_delivery_attempts, 6);
+  assertEquals(lastAttempt.delivery_status, "failed");
+  assertEquals(lastAttempt.whatsapp_delivery_payload, null);
 
   const redelivery = { ...lead, leadId: "ars-capi-off", inputTrace: { action: "PLAYER_USERNAME" } };
   const claimsBeforeRedelivery = tables.atrio_meta_journey_events.length;
