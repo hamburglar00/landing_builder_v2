@@ -61,12 +61,15 @@ export async function sendMktWhatsAppUsernameMeta(
     lead.leadId,
   ].join(":"));
   const eventFields = { event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat" };
-  const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
-    event_id: eventId, user_id: lead.userId, landing_id: source.landing_id,
+  const trace = {
+    landing_id: source.landing_id,
     pixel_id: validPixel ? pixel : "", event_name: event, event_time: lead.occurredAt,
-    conversion_id: lead.conversionId, source_milestone: mappingKey,
+    source_milestone: mappingKey,
     input_payload: lead.inputTrace ?? null,
     request_payload: omissionReason ? null : { data: [eventFields] },
+  };
+  const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
+    ...trace, event_id: eventId, user_id: lead.userId, conversion_id: lead.conversionId,
     ...(omissionReason ? {
       delivery_status: "skipped",
       response_payload: {
@@ -76,7 +79,17 @@ export async function sendMktWhatsAppUsernameMeta(
     } : {}),
   }, { onConflict: "event_id", ignoreDuplicates: true }).select("event_id").maybeSingle();
   if (error) throw error;
-  if (!claim || omissionReason || !event || !settings) return;
+  if (omissionReason || !event || !settings) return;
+  if (!claim) {
+    // A new delivery can become eligible after a configuration change. The
+    // status filter makes this transition single-writer across concurrent sends.
+    const resumed = await db.from("atrio_meta_journey_events")
+      .update({ ...trace, delivery_status: "pending", response_payload: null })
+      .eq("event_id", eventId).eq("user_id", lead.userId).eq("conversion_id", lead.conversionId)
+      .eq("delivery_status", "skipped").select("event_id").maybeSingle();
+    if (resumed.error) throw resumed.error;
+    if (!resumed.data) return;
+  }
 
   const fbc = /^fb\.1\.\d{13}\.[A-Za-z0-9_.-]{1,490}$/.test(source.fbc || "") ? source.fbc : "";
   const fbp = /^fb\.\d\.\d{13}\.\d{1,24}$/.test(source.fbp || "") ? source.fbp : "";
