@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { ConversionChannelCell, ConversionTableHeader, estadoBadge } from "../components/conversiones/ConversionPageUi";
-import { ConversionAttributionDetails, ConversionMilestoneCells, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
+import { ConversionAttributionDetails, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
 import { ConversionColumnCheckbox } from "../components/conversiones/ConversionColumnCheckbox";
 import { readConversionMilestone } from "../components/conversiones/conversionMilestones";
 import type { ConversionRow } from "../lib/conversionsDb";
@@ -19,6 +19,7 @@ import {
   columnsForInteractiveTable,
   clearConfiguredTableColumns,
   interactiveTableColumnCount,
+  prepareConversionTableRow,
   FRIENDLY_HIDDEN_COLUMNS,
   displayConversionStage,
   displayInternalConversionStage,
@@ -182,17 +183,36 @@ test("a milestone shows only its associated Meta event and respects recorded omi
   assert.equal(readConversionMilestone(captured, "confirmed_registration_event_time", "atrio").occurred, false);
 });
 
-test("a confirmed purchase stays highlighted after a late message and the JSON toggle stays scoped", () => {
-  const row = { internal_events_version: 1, conversation_started_event_id: "message", conversation_started_event_time: 200,
+test("one projection serves the row color, summary and cells without moving the highlight after a late message", () => {
+  const rawRow = { internal_events_version: 1, conversation_started_event_id: "message", conversation_started_event_time: 200,
     purchase_confirmed_event_id: "paid", purchase_confirmed_event_time: 100, purchase_event_id: "paid",
     purchase_payload_raw: '{"action":"PURCHASE"}', purchase_status_capi: "enviado" } as ConversionRow;
-  const message = createElement(ConversionMilestoneCells, { row, column: "conversation_started_event_time", channel: "whatsapp", showPayload: true });
-  const hiddenJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", new Set(["purchase_confirmed_event_time"]), "technical", "whatsapp");
-  const visibleJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", new Set(["purchase_confirmed_event_time", "purchase_payload_raw"]), "technical", "whatsapp");
+  let projections = 0;
+  const row = new Proxy(rawRow, { ownKeys(target) { projections++; return Reflect.ownKeys(target); } });
+  const journey = prepareConversionTableRow(row);
+  const message = renderConversionJourneyCell(row, "conversation_started_event_time", new Set(), "technical", "whatsapp", journey);
+  const hiddenJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", new Set(["purchase_confirmed_event_time"]), "technical", "whatsapp", journey);
+  const visibleJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", new Set(["purchase_confirmed_event_time", "purchase_payload_raw"]), "technical", "whatsapp", journey);
+  const summary = renderConversionJourneyCell(row, "internal_event", new Set(), "friendly", "whatsapp", journey);
   assert.doesNotMatch(renderToStaticMarkup(message), /aria-current/);
   assert.match(renderToStaticMarkup(hiddenJson), /aria-current="step"/);
   assert.doesNotMatch(renderToStaticMarkup(hiddenJson), /<button/);
   assert.match(renderToStaticMarkup(visibleJson), /Ver detalle de Compra confirmada/);
+  assert.match(renderToStaticMarkup(summary), /Compra confirmada/);
+  assert.equal(conversionRowColor(row, journey.stage), conversionRowColor(rawRow));
+  assert.equal(projections, 1);
+});
+
+test("the friendly view has a button inside the associated event cell only for a recorded omission", () => {
+  const omitted: MetaCapiTrace = { ...trace("InitiateCheckout", 12, "username_requested"), delivery_status: "skipped",
+    response_payload: { reason: "workspace_capi_disabled", currency: "ARS" }, input_payload: { field: "fixture-private" } };
+  const row = { mkt_username_requested_at: "2026-01-01T00:00:12Z", capi_traces: [omitted] } as ConversionRow;
+  const render = (candidate: ConversionRow) => renderToStaticMarkup(renderConversionJourneyCell(candidate, "mkt_username_requested_at",
+    new Set(["mkt_username_requested_at"]), "friendly", "whatsapp", prepareConversionTableRow(candidate)));
+  assert.doesNotMatch(render(row).split("</td>")[0], /<button/);
+  assert.match(render(row), /<button[^>]+aria-haspopup="dialog"[^>]*>InitiateCheckout · Omitido<\/button>/);
+  assert.doesNotMatch(render(row), /fixture-private/);
+  assert.doesNotMatch(render({ ...row, capi_traces: [{ ...omitted, delivery_status: "sent" }] }), /<button/);
 });
 
 test("purchase colors and badges use the stored type before historical notes", () => {

@@ -7,7 +7,7 @@ import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
 import { conversionMilestones, isMilestoneColumn, milestonePayloadColumns, readConversionMilestone, type MilestoneColumn } from "./conversionMilestones";
-import { displayInternalConversionStage, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView } from "./conversionPageShared";
+import { formatInternalConversionStage, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView, type prepareConversionTableRow } from "./conversionPageShared";
 import { statusText } from "./ConversionPageUi";
 
 function pretty(value: unknown) {
@@ -45,41 +45,45 @@ function capiResponseLabel(trace: MetaCapiTrace): string {
     ? "Motivo por el que se detuvo el reintento" : "Respuesta de Meta";
 }
 
-export function ConversionMilestoneCells({ row, column, channel, showPayload }: {
-  row: ConversionRow;
+function ConversionMilestoneCells({ milestone, column, current, showPayload }: {
+  milestone: ReturnType<typeof readConversionMilestone>;
   column: MilestoneColumn;
-  channel: StatisticsChannel | null;
+  current: boolean;
   showPayload: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const { key, label } = conversionMilestones[column];
-  const milestone = readConversionMilestone(row, column, channel);
-  const current = milestone.occurred && displayInternalConversionStage(row, true) === key;
+  const [detail, setDetail] = useState<"payload" | "omission" | null>(null);
+  const { label } = conversionMilestones[column];
   const date = milestone.time ? new Date(typeof milestone.time === "number" ? milestone.time * 1000 : milestone.time) : null;
   const title = date && Number.isFinite(date.getTime()) ? date.toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : undefined;
-  const value = title ? date!.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
+  const value = date && title ? date.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
     : milestone.occurred ? "Registrado" : milestone.unavailable;
   const omissions = milestone.traces.filter(trace => trace.delivery_status === "skipped");
-  const hasDetails = (showPayload && Boolean(milestone.incoming || milestone.traces.some(trace => trace.input_payload))) || omissions.length > 0;
+  const hasPayload = showPayload && Boolean(milestone.incoming || milestone.traces.some(trace => trace.input_payload));
+  const payloadOpen = detail === "payload" && hasPayload;
+  const detailTraces = payloadOpen ? milestone.traces : omissions;
+  const detailButtonClass = "rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300";
   return <>
     <td className={`whitespace-nowrap px-2 py-1.5 ${current ? "bg-cyan-950/80 font-semibold text-cyan-100" : "text-zinc-400"}`}
       aria-current={current ? "step" : undefined} title={title}>
-      {hasDetails ? <button type="button" className="rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
-        aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>{value}</button> : value}
-      {open && <ModalShell open title={label} width="lg" onClose={() => setOpen(false)}>
+      {hasPayload ? <button type="button" className={detailButtonClass} aria-haspopup="dialog"
+        aria-label={`Ver detalle de ${label}`} onClick={() => setDetail("payload")}>{value}</button> : value}
+    </td>
+    <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300">
+      {omissions.length ? <button type="button" className={detailButtonClass} aria-haspopup="dialog"
+        title={omissions.map(omissionText).join(" · ")} onClick={() => setDetail("omission")}>{milestone.label}</button> : milestone.label}
+      {detail && <ModalShell open title={payloadOpen ? label : `Motivo de omisión · ${label}`} width="lg" onClose={() => setDetail(null)}>
         <div className="space-y-4 whitespace-normal">
-          {showPayload && milestone.incoming && <PayloadBlock label="JSON recibido por Builder" value={milestone.incoming} />}
-          {milestone.traces.map(trace => (
-            (trace.delivery_status === "skipped" || showPayload && trace.input_payload) &&
+          {payloadOpen && milestone.incoming && <PayloadBlock label="JSON recibido por Builder" value={milestone.incoming} />}
+          {detailTraces.map(trace => (
+            (trace.delivery_status === "skipped" || payloadOpen && trace.input_payload) &&
               <section key={trace.event_id} className="space-y-2 rounded-xl border border-zinc-800 p-3">
                 {trace.delivery_status === "skipped" && <p className="text-sm text-zinc-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>}
-                {showPayload && trace.input_payload && <PayloadBlock label="Resumen técnico recibido" value={trace.input_payload} />}
+                {payloadOpen && trace.input_payload && <PayloadBlock label="Resumen técnico recibido" value={trace.input_payload} />}
               </section>
           ))}
         </div>
       </ModalShell>}
     </td>
-    <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300" title={omissions.map(omissionText).join(" · ") || undefined}>{milestone.label}</td>
   </>;
 }
 
@@ -89,11 +93,16 @@ export function renderInternalConversionCell(row: ConversionRow, column: Convers
 }
 
 export function renderConversionJourneyCell(row: ConversionRow, column: ConversionColumnKey, enabledColumns: ReadonlySet<ConversionColumnKey>,
-  view: ConversionTableView, channel: StatisticsChannel | null) {
+  view: ConversionTableView, channel: StatisticsChannel | null, journey: ReturnType<typeof prepareConversionTableRow>) {
+  if (column === "internal_event") {
+    return <td key={column} className="whitespace-nowrap px-2 py-1.5">{formatInternalConversionStage(journey.currentMilestone, view === "technical")}</td>;
+  }
   if (isMilestoneColumn(column)) {
     const payloadColumn = milestonePayloadColumns[column];
     const showPayload = view === "technical" && (!payloadColumn || enabledColumns.has(payloadColumn));
-    return <ConversionMilestoneCells key={column} row={row} column={column} channel={channel} showPayload={showPayload} />;
+    const milestone = readConversionMilestone(row, column, channel, journey.projected);
+    return <ConversionMilestoneCells key={column} milestone={milestone} column={column}
+      current={milestone.occurred && journey.currentMilestone === conversionMilestones[column].key} showPayload={showPayload} />;
   }
   if (column === "lead_attribution_status" || column === "purchase_attribution_status") {
     return <ConversionAttributionCell key={column} row={row} stage={column === "lead_attribution_status" ? "lead" : "purchase"}

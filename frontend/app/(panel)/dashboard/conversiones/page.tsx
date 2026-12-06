@@ -45,8 +45,8 @@ import {
   columnsForInteractiveTable,
   columnsForTableView,
   interactiveTableColumnCount,
+  prepareConversionTableRow,
   conversionMatchesTableSearch,
-  displayInternalConversionStage,
   displayMetaOriginEvidence,
   formatIntegerWithThousands,
   friendlyPixelAttributionSource,
@@ -235,7 +235,6 @@ function cellValue(
   if (milestone) return milestone;
 
   switch (col) {
-    case "internal_event": return <td key={col} className={cell}>{displayInternalConversionStage(c, view === "technical")}</td>;
     case "meta_origin_evidence": return <td key={col} className={dim} title={displayMetaOriginEvidence(c.meta_origin_evidence, true)}>{displayMetaOriginEvidence(c.meta_origin_evidence, view === "technical")}</td>;
     case "phone": return <td key={col} className={`${mono} text-zinc-200`} title={tip(c.phone)}>{c.phone || "-"}</td>;
     case "email": return <td key={col} className={dim} title={tip(c.email)}>{c.email || "-"}</td>;
@@ -1818,7 +1817,8 @@ export default function DashboardConversionesPage() {
                   </tr>
                 ) : pagedConversions.map((c, idx) => {
                   const channel = resolveTableChannel(c);
-                  const rowColor = conversionRowColor(c);
+                  const journey = prepareConversionTableRow(c);
+                  const rowColor = conversionRowColor(c, journey.stage);
                   return (
                     <tr
                       key={c.id}
@@ -1830,7 +1830,7 @@ export default function DashboardConversionesPage() {
                       {displayedColsWithoutTimestamp.map((col) =>
                         col === "email" ? (
                           <EditableConversionEmailCell key={col} row={c} onSaved={(id, email) => setConversions((prev) => prev.map((r) => (r.id === id ? { ...r, email } : r)))} />
-                        ) : renderConversionJourneyCell(c, col, visibleCols, tableView, channel) ?? cellValue(c, col, tableView)
+                        ) : renderConversionJourneyCell(c, col, visibleCols, tableView, channel, journey) ?? cellValue(c, col, tableView)
                       )}
                     </tr>
                   );
