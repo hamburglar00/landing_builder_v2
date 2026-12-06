@@ -18,6 +18,10 @@ const results=[];
 async function check(name,fn){await fn();results.push(name);console.log('PASS '+name);}
 try{
  handlerSchema(db);
+ // The shared fixture infers these two columns from TypeScript. Use the real migration for their types and triggers.
+ db.sql('alter table public.conversions drop column conversation_started_event_id, drop column meta_origin_evidence;');
+ db.sql(read('supabase/migrations/20261114185220_internal_journey_and_meta_origin_evidence.sql'));
+ db.sql(read('supabase/migrations/20261116160158_meta_transport_log_metadata.sql'));
  db.sql('alter table public.conversions_config drop column capi_workspace_settings;');
  db.sql(read('supabase/migrations/20261026202514_workspace_capi_control.sql'));
  db.sql(`insert into auth.users(id) values('${owner}'),('${other}');insert into public.profiles values('${owner}','client','synthetic-client'),('${other}','client','synthetic-other');
@@ -58,7 +62,7 @@ try{
   reset();db.sql(`update public.landings set workspace_currency='${currency}';`);
   for(const action of ['CONTACT','LEAD','PURCHASE']){
    const r=await app.request('conversions',{...base(currency),action,event_id:'synthetic-contact-'+currency,action_event_id:'synthetic-'+currency+'-'+action,promo_code:'SYNTHETIC-'+currency,...(action==='PURCHASE'?{amount:12345,transaction_id:'synthetic-'+currency}: {})});
-   assert.equal(r.status,200,JSON.stringify(r));
+   assert.equal(r.status,200,JSON.stringify({action,currency,response:r,dbErrors:app.dbErrors,logs:app.logs.slice(-5)}));
   }
   assert.equal(scalar("select count(*) from public.conversions where estado='purchase'"),'1');
   const status=currency==='PYG'?'skipped_workspace_capi_disabled':'enviado';
