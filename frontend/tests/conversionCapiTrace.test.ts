@@ -19,6 +19,8 @@ before(async () => {
   await db.exec(await readFile(migration, "utf8"));
   const omissions = new URL("../../supabase/migrations/20261206155145_whatsapp_milestone_capi_omissions.sql", import.meta.url);
   await db.exec(await readFile(omissions, "utf8"));
+  const retries = new URL("../../supabase/migrations/20261206161338_whatsapp_capi_delivery_retries.sql", import.meta.url);
+  await db.exec(await readFile(retries, "utf8"));
   await db.query("insert into profiles values ($1,'client'),($2,'client'),($3,'admin')",[owner,other,admin]);
   for (const [id, user, promo, kind] of [[first,owner,'PROMO-1','first'],[later,owner,'PROMO-2',null],
       [repeat,owner,'PROMO-1','repeat'],[foreign,other,'PROMO-1',null],[uuid(0),owner,'PROMO-0',null]]) {
@@ -93,6 +95,29 @@ test("un hito omitido sin evento se lee solo desde su conversión autorizada", a
     assert.deepEqual(await read(other, [later]), []);
     await assert.rejects(db.query("update atrio_meta_journey_events set delivery_status='pending' where event_id=$1", [eventId]),
       /atrio_meta_journey_events_attempt_shape_check/);
+  } finally {
+    await db.query("delete from atrio_meta_journey_events where event_id=$1", [eventId]);
+  }
+});
+test("la cola admite una sola reserva por intento y mantiene privado el JSON preparado", async () => {
+  const eventId = hash("queued request");
+  await db.query(`insert into atrio_meta_journey_events(event_id,user_id,landing_id,pixel_id,event_name,
+    event_time,conversion_id,source_milestone,whatsapp_delivery_payload,whatsapp_delivery_due_at)
+    values ($1,$2,$3,'12345','InitiateCheckout',15,$4,'username_requested','{"body":{"data":[{"user_data":{"ph":["synthetic"]}}]}}',now())`,
+  [eventId, owner, landing, later]);
+  try {
+    const claim = `update atrio_meta_journey_events set whatsapp_delivery_attempts=1, whatsapp_delivery_due_at=now()+interval '1 minute'
+     where event_id=$1 and user_id=$2 and delivery_status='pending' and whatsapp_delivery_attempts=0
+     and whatsapp_delivery_due_at<=now() returning event_id`;
+    assert.equal((await db.query(claim, [eventId, owner])).rows.length, 1);
+    assert.equal((await db.query(claim, [eventId, owner])).rows.length, 0);
+    const [row] = await read(owner, [later]);
+    assert.equal(row.capi_traces.length, 1);
+    assert.doesNotMatch(JSON.stringify(row), /whatsapp_delivery_|user_data|synthetic/);
+    await assert.rejects(db.query("update atrio_meta_journey_events set delivery_status='sent' where event_id=$1", [eventId]),
+      /whatsapp_capi_queue_shape/);
+    await db.query(`update atrio_meta_journey_events set delivery_status='sent',
+      whatsapp_delivery_payload=null, whatsapp_delivery_due_at=null where event_id=$1`, [eventId]);
   } finally {
     await db.query("delete from atrio_meta_journey_events where event_id=$1", [eventId]);
   }

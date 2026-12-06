@@ -4,8 +4,8 @@ import { useState } from "react";
 import { ModalShell } from "@/components/ui/PanelPrimitives";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
-import { type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
-import { truncateId, truncateText } from "./conversionPageShared";
+import { type CapiColumn, readCapiColumn, whatsappCapiOmissions } from "./conversionCapiColumns";
+import { columnLabel, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView } from "./conversionPageShared";
 import { statusText } from "./ConversionPageUi";
 
 function pretty(value: unknown) {
@@ -28,12 +28,19 @@ function omissionText(trace: MetaCapiTrace): string {
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) return "Omitido";
   switch (outcome.reason) {
     case "milestone_not_mapped": return "Sin evento CAPI configurado";
+    case "milestone_mapping_changed": return "Cambió el evento CAPI asignado al hito";
     case "workspace_capi_disabled": return `CAPI desactivado en ${outcome.currency ?? "el workspace"}`;
     case "origin_filtered": return "El origen queda fuera del filtro del píxel";
     case "pixel_unavailable": return "El recorrido no tiene un píxel asignado";
     case "pixel_capi_not_configured": return "CAPI sin configurar en el píxel";
     default: return "Omitido";
   }
+}
+
+function capiResponseLabel(trace: MetaCapiTrace): string {
+  const outcome = trace.response_payload;
+  return outcome && typeof outcome === "object" && !Array.isArray(outcome) && outcome.outcome === "retry_stopped"
+    ? "Motivo por el que se detuvo el reintento" : "Respuesta de Meta";
 }
 
 export function WhatsappCapiOmissionCell({ label, value, omissions }: {
@@ -44,22 +51,33 @@ export function WhatsappCapiOmissionCell({ label, value, omissions }: {
   const [open, setOpen] = useState(false);
   const configured = omissions.some(trace => trace.event_name !== null);
   const summary = configured ? "CAPI omitido" : omissions.length === 1 ? omissionText(omissions[0]) : "Ver motivo CAPI";
+  const title = omissions.length ? new Date(omissions[0].event_time * 1000)
+    .toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : value;
   return <td className="whitespace-nowrap px-2 py-1.5">
-    <button type="button" className={`cursor-pointer text-left underline underline-offset-2 focus-visible:outline ${configured ? "decoration-amber-700" : "decoration-zinc-600"}`}
-      aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>
+    <button type="button" className="cursor-pointer rounded-sm text-left underline decoration-zinc-600 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+      title={title} aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>
       <span className="block font-mono text-zinc-400">{value}</span>
-      <span className={`text-xs ${configured ? "text-amber-300" : "text-zinc-400"}`}>{summary}</span>
+      <span className="text-xs text-zinc-400">{summary}</span>
     </button>
     {open && <ModalShell open title={label} width="lg" onClose={() => setOpen(false)}>
       <div className="space-y-4 whitespace-normal">
         {omissions.map(trace => <section key={trace.event_id} className="space-y-3 rounded-xl border border-zinc-800 p-3">
-          <p className={`text-sm ${trace.event_name ? "text-amber-300" : "text-zinc-300"}`}>{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>
+          <p className="text-sm text-zinc-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>
           <p className="text-xs text-zinc-400">{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</p>
           <PayloadBlock label="Datos técnicos recibidos por Builder" value={trace.input_payload} />
         </section>)}
       </div>
     </ModalShell>}
   </td>;
+}
+
+export function renderInternalConversionCell(row: ConversionRow, column: ConversionColumnKey, view: ConversionTableView, className: string) {
+  const value = internalColumnValue(row, column);
+  if (value === undefined) return null;
+  const omissions = view === "technical" ? whatsappCapiOmissions(row, column) : [];
+  return omissions.length
+    ? <WhatsappCapiOmissionCell key={column} label={columnLabel(column, "friendly")} value={value} omissions={omissions} />
+    : <td key={column} className={className} title={value}>{value}</td>;
 }
 
 export function ConversionCapiCell({ row, column }: { row: ConversionRow; column: CapiColumn }) {
@@ -98,7 +116,7 @@ export function ConversionCapiCell({ row, column }: { row: ConversionRow; column
               </dl>
               <PayloadBlock label="Entrada asociada al envío" value={trace.input_payload} />
               <PayloadBlock label="Solicitud a Meta · campos técnicos sin user_data" value={trace.request_payload} />
-              <PayloadBlock label="Respuesta de Meta" value={trace.response_payload} />
+              <PayloadBlock label={capiResponseLabel(trace)} value={trace.response_payload} />
             </section>
           ))}
         </div>
