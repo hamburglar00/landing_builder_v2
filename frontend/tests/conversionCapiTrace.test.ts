@@ -17,6 +17,8 @@ before(async () => {
   await db.exec(await readFile(new URL("../../scripts/fixtures/conversion-trace.sql", import.meta.url), "utf8"));
   const migration = new URL("../../supabase/migrations/20261204160520_conversion_capi_traces.sql", import.meta.url);
   await db.exec(await readFile(migration, "utf8"));
+  const omissions = new URL("../../supabase/migrations/20261206155145_whatsapp_milestone_capi_omissions.sql", import.meta.url);
+  await db.exec(await readFile(omissions, "utf8"));
   await db.query("insert into profiles values ($1,'client'),($2,'client'),($3,'admin')",[owner,other,admin]);
   for (const [id, user, promo, kind] of [[first,owner,'PROMO-1','first'],[later,owner,'PROMO-2',null],
       [repeat,owner,'PROMO-1','repeat'],[foreign,other,'PROMO-1',null],[uuid(0),owner,'PROMO-0',null]]) {
@@ -45,7 +47,7 @@ before(async () => {
     [hash(owner+':'+landing+':ad'),visit]);
 });
 after(async () => db?.close());
-type Evidence = {conversion_id:string; capi_traces: {event_name:string; source_milestone:string; input_payload:unknown; request_payload:unknown; response_payload:unknown}[]; mkt_username_requested_at:Date|null};
+type Evidence = {conversion_id:string; capi_traces: {event_name:string|null; source_milestone:string; input_payload:unknown; request_payload:unknown; response_payload:unknown}[]; mkt_username_requested_at:Date|null};
 async function read(viewer: string, ids: string[]) {
   return db.transaction(async trx => {
     await trx.exec("set local role authenticated");
@@ -77,6 +79,23 @@ test("clientes, administradores, petición anónima y límite del lote",async()=
   const privileges=await db.query<{ledger:boolean; anon_rpc:boolean}>(
     "select has_table_privilege('authenticated','public.atrio_meta_journey_events','select') ledger, has_function_privilege('anon','public.read_conversion_capi_traces(uuid[])','execute') anon_rpc");
   assert.deepEqual(privileges.rows,[{ledger:false,anon_rpc:false}]);
+});
+test("un hito omitido sin evento se lee solo desde su conversión autorizada", async () => {
+  const eventId = hash("skipped request");
+  await db.query(`insert into atrio_meta_journey_events(event_id,user_id,landing_id,pixel_id,event_name,
+    event_time,delivery_status,conversion_id,source_milestone,response_payload)
+    values ($1,$2,$3,'12345',null,15,'skipped',$4,'username_requested','{"reason":"milestone_not_mapped"}')`,
+  [eventId, owner, landing, later]);
+  try {
+    const [row] = await read(owner, [later]);
+    assert.equal(row.capi_traces[0].event_name, null);
+    assert.deepEqual(row.capi_traces[0].response_payload, { reason: "milestone_not_mapped" });
+    assert.deepEqual(await read(other, [later]), []);
+    await assert.rejects(db.query("update atrio_meta_journey_events set delivery_status='pending' where event_id=$1", [eventId]),
+      /atrio_meta_journey_events_attempt_shape_check/);
+  } finally {
+    await db.query("delete from atrio_meta_journey_events where event_id=$1", [eventId]);
+  }
 });
 test("enriquece por lotes y mantiene orden, filas y los casos sin información",async()=>{
   const rows = Array.from({length:251},(_,i)=>({id:uuid(i)} as ConversionRow));

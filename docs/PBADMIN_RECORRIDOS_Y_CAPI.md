@@ -85,3 +85,9 @@ Se midió la búsqueda del pago anterior de `20261205163041` con `EXPLAIN (ANALY
 ## Orden de publicación
 
 Aplicar las migraciones pendientes de Builder en orden. Este cambio requiere `20261205052732`, `20261205055634` y `20261205163041`. Después se publican el receptor, el reintento y el panel. El alta de usuarios requiere que MySQL tenga la migración existente de `users.full_name` antes de ofrecer el campo en Panel3. La implementación de API2 se entrega en local para su despliegue por el programador.
+
+## Omisiones CAPI de hitos de WhatsApp
+
+El pedido o la entrega de usuario y el primer mensaje son hitos de Builder. Si su configuración prevé un evento de Meta, el emisor evalúa el píxel, el workspace y el filtro de origen antes de enviarlo. Para los recorridos verificados, una omisión queda en la trazabilidad del hito como `skipped`. Se guarda el motivo y, cuando existe, el nombre del evento configurado. El detalle aparece en la columna del hito en Conversiones → Vista técnica. La omisión conserva los datos técnicos que recibió Builder y carece de solicitud, estado HTTP y acuse de Meta.
+
+Una omisión y un envío usan la misma identidad del hito. Al repetir el mismo aviso se conserva el resultado registrado. La omisión no reemplaza otro envío CAPI ni modifica el color de la fila. El despliegue va en este orden: migración `20261206155145`, frontend de Builder y función `conversions`.

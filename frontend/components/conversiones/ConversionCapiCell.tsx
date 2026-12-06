@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ModalShell } from "@/components/ui/PanelPrimitives";
 import type { ConversionRow } from "@/lib/conversionsDb";
+import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import { type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
 import { truncateId, truncateText } from "./conversionPageShared";
 import { statusText } from "./ConversionPageUi";
@@ -20,6 +21,43 @@ function PayloadBlock({ label, value }: { label: string; value: unknown }) {
         <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/35 p-3 text-xs text-zinc-200">{pretty(value)}</pre>}
     </div>
   );
+}
+
+function omissionText(trace: MetaCapiTrace): string {
+  const outcome = trace.response_payload;
+  if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) return "Omitido";
+  switch (outcome.reason) {
+    case "milestone_not_mapped": return "Sin evento CAPI configurado";
+    case "workspace_capi_disabled": return `CAPI desactivado en ${outcome.currency ?? "el workspace"}`;
+    case "origin_filtered": return "El origen queda fuera del filtro del píxel";
+    case "pixel_unavailable": return "El recorrido no tiene un píxel asignado";
+    case "pixel_capi_not_configured": return "CAPI sin configurar en el píxel";
+    default: return "Omitido";
+  }
+}
+
+export function WhatsappCapiOmissionCell({ label, value, omissions }: {
+  label: string;
+  value: string;
+  omissions: MetaCapiTrace[];
+}) {
+  const [open, setOpen] = useState(false);
+  return <td className="whitespace-nowrap px-2 py-1.5">
+    <button type="button" className="cursor-pointer text-left underline decoration-amber-700 underline-offset-2 focus-visible:outline"
+      aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>
+      <span className="block font-mono text-zinc-400">{value}</span>
+      <span className="text-xs text-amber-300">CAPI omitido</span>
+    </button>
+    {open && <ModalShell open title={label} width="lg" onClose={() => setOpen(false)}>
+      <div className="space-y-4 whitespace-normal">
+        {omissions.map(trace => <section key={trace.event_id} className="space-y-3 rounded-xl border border-zinc-800 p-3">
+          <p className="text-sm text-amber-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>
+          <p className="text-xs text-zinc-400">{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</p>
+          <PayloadBlock label="Datos técnicos recibidos por Builder" value={trace.input_payload} />
+        </section>)}
+      </div>
+    </ModalShell>}
+  </td>;
 }
 
 export function ConversionCapiCell({ row, column }: { row: ConversionRow; column: CapiColumn }) {

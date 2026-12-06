@@ -23,6 +23,18 @@ export function getCapiColumn(key: string) {
   return columns.get(key);
 }
 
+const whatsappMilestoneColumns = new Map([
+  ["conversation_started_event_time", "first_message"],
+  ["mkt_username_requested_at", "username_requested"],
+  ["mkt_username_sent_at", "username_sent"],
+]);
+
+export function whatsappCapiOmissions(row: ConversionRow, column: string) {
+  const milestone = whatsappMilestoneColumns.get(column);
+  return milestone ? row.capi_traces?.filter(trace =>
+    trace.source_milestone === milestone && trace.delivery_status === "skipped") ?? [] : [];
+}
+
 type LeadEvidence = Partial<Pick<ConversionRow, "lead_event_id" | "conversation_started_event_id" | "lead_status_capi" | "lead_atrio_id" | "atrio_id" | "source_platform" | "lead_attribution_status">>;
 
 function firstMessageWithoutLegacyLead(row: LeadEvidence) {
@@ -34,7 +46,7 @@ function firstMessageWithoutLegacyLead(row: LeadEvidence) {
 }
 
 export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiColumn) {
-  const traces = row.capi_traces?.filter((trace) => trace.event_name === name) ?? [];
+  const traces = row.capi_traces?.filter((trace) => trace.event_name === name && trace.delivery_status !== "skipped") ?? [];
   const latest = traces.at(-1);
   const legacyPrefix = prefix === "view_content" || prefix === "initiate_checkout" ||
     (prefix === "lead" && firstMessageWithoutLegacyLead(row)) ? null : prefix;
@@ -59,7 +71,7 @@ type StageRow = LeadEvidence & Partial<Pick<ConversionRow,
 /** Delivery results and pixel settings may change after the milestone was recorded. */
 export function selectedConversionEvent(row: StageRow): string {
   const state = String(row.estado ?? "").trim();
-  const latest = row.capi_traces?.at(-1);
+  const latest = row.capi_traces?.filter(trace => trace.delivery_status !== "skipped").at(-1);
   if (row.internal_events_version !== 1 && !latest) return stageLabel(state, row.source_platform);
   if (row.purchase_event_id || (state === "purchase" && row.internal_events_version !== 1)) return "purchase";
   // A landing CTA can persist the same ID for Contact and its selected advertising event.
@@ -75,7 +87,7 @@ export function selectedConversionEvent(row: StageRow): string {
     if ((event.time ?? 0) === (best.time ?? 0) && (event.name === state || best.name !== state)) return event;
     return best;
   }, undefined);
-  if (latest && (!current || latest.event_time > (current.time ?? 0) ||
+  if (latest?.event_name && (!current || latest.event_time > (current.time ?? 0) ||
     (latest.event_time === (current.time ?? 0) && latest.source_milestone !== "landing_view"))) {
     return latest.event_name === "Lead" ? "lead" : latest.event_name;
   }
