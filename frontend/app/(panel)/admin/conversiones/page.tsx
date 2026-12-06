@@ -140,6 +140,7 @@ const TAB_LABELS: Record<Tab, string> = {
 const CLEAR_VIEW_CONFIRM_MESSAGE =
   "Vas a limpiar la vista de Conversiones.\n\nSe ocultaran los registros que ves ahora en esta seccion.\n\nEsta accion NO borra datos de la base.\nSolo deja de mostrarlos en la vista.\n\nQueres continuar?";
 const TABLE_VIEW_STORAGE_KEY = "conversion-table-view:admin";
+const ALLOWED_ADMIN_COLUMNS = new Set(ALL_COLUMNS);
 const URL_TABS = new Set<Tab>([
   "funnel",
   "seguimiento",
@@ -1526,7 +1527,7 @@ export default function AdminConversionesPage() {
                             {displayedColsWithoutTimestamp.map((col) =>
                               col === "email" ? (
                                 <EditableConversionEmailCell key={col} row={c} onSaved={(id, email) => setConversions((prev) => prev.map((r) => (r.id === id ? { ...r, email } : r)))} />
-                              ) : renderConversionJourneyCell(c, col, displayedColsWithoutTimestamp, tableView, channel) ?? cellValue(c, col, tableView)
+                              ) : renderConversionJourneyCell(c, col, ALLOWED_ADMIN_COLUMNS, tableView, channel) ?? cellValue(c, col, tableView)
                             )}
                           </tr>
                         );

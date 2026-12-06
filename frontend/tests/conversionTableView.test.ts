@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { ConversionChannelCell, ConversionTableHeader, estadoBadge } from "../components/conversiones/ConversionPageUi";
-import { ConversionMilestoneCells, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
+import { ConversionAttributionDetails, ConversionMilestoneCells, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
 import { ConversionColumnCheckbox } from "../components/conversiones/ConversionColumnCheckbox";
 import { readConversionMilestone } from "../components/conversiones/conversionMilestones";
 import type { ConversionRow } from "../lib/conversionsDb";
@@ -11,11 +11,13 @@ import type { MetaCapiTrace } from "../lib/conversionCapiTrace";
 import { getCapiColumn, readCapiColumn } from "../components/conversiones/conversionCapiColumns";
 import {
   ALL_COLUMNS,
+  ATTRIBUTION_DETAIL_COLUMNS,
   CONFIGURABLE_COLUMNS,
   columnLabel,
   columnTooltip,
   columnsForTableView,
   columnsForInteractiveTable,
+  clearConfiguredTableColumns,
   interactiveTableColumnCount,
   FRIENDLY_HIDDEN_COLUMNS,
   displayConversionStage,
@@ -111,7 +113,7 @@ test("both table views place the channel after ID and keep each enabled mileston
 });
 
 test("the client column picker has a tooltip for every option and keeps historical preference keys", () => {
-  for (const column of CONFIGURABLE_COLUMNS) {
+  for (const column of [...CONFIGURABLE_COLUMNS, ...ATTRIBUTION_DETAIL_COLUMNS]) {
     assert.notEqual(columnTooltip(column), column);
     assert.ok(ALL_COLUMNS.includes(column));
   }
@@ -121,6 +123,41 @@ test("the client column picker has a tooltip for every option and keeps historic
     column: "mkt_username_requested_at", checked: true, onChange() {},
   })), /title="Fecha del pedido de usuario[^\"]*columna contigua del evento de Meta/);
   assert.equal(columnLabel("lead_payload_raw", "technical"), "conversation_input_payload");
+});
+
+test("clearing table columns preserves attribution detail and other hidden legacy preferences", () => {
+  const previous = new Set<ConversionColumnKey>(["phone", "lead_attribution_status", "lead_gerencia_label", "lead_bot_phone", "purchase_attribution_conversion_id"]);
+  const next = clearConfiguredTableColumns(previous);
+  assert.deepEqual([...next], ["lead_gerencia_label", "lead_bot_phone", "purchase_attribution_conversion_id"]);
+  assert.equal(previous.size, 5);
+  assert.ok(!columnsForInteractiveTable([...next], "technical").length);
+});
+
+test("the attribution detail only displays enabled gerencia and reference fields for its stage", () => {
+  const row = { lead_attribution_status: "lead-match", lead_gerencia_label: "Conversación A", lead_attribution_conversion_id: "lead-origin",
+    purchase_attribution_status: "purchase-match", purchase_gerencia_label: "Compra B", purchase_attribution_conversion_id: "purchase-origin" } as ConversionRow;
+  for (const stage of ["lead", "purchase"] as const) {
+    const gerencia = `${stage}_gerencia_label` as const;
+    const reference = `${stage}_attribution_conversion_id` as const;
+    const render = (enabledColumns: ConversionColumnKey[]) => renderToStaticMarkup(createElement(ConversionAttributionDetails,
+      { row, stage, enabledColumns: new Set(enabledColumns) }));
+    const resolutionOnly = render([`${stage}_attribution_status`]);
+    assert.ok(resolutionOnly.includes(`${stage}-match`));
+    assert.doesNotMatch(resolutionOnly, /Gerencia resuelta|Fila de referencia|lead-origin|purchase-origin|Conversación A|Compra B/);
+    assert.ok(render([gerencia]).includes(row[gerencia]!));
+    assert.doesNotMatch(render([gerencia]), /Fila de referencia/);
+    assert.ok(render([reference]).includes(row[reference]!));
+    assert.doesNotMatch(render([reference]), /Gerencia resuelta/);
+    assert.ok(render([...ALL_COLUMNS]).includes(row[gerencia]!));
+    assert.ok(render([...ALL_COLUMNS]).includes(row[reference]!));
+  }
+});
+
+test("Atrio milestone timestamps stay in the interactive table and out of the PDF column list", () => {
+  const columns = ["confirmed_registration_event_time", "gateway_entry_event_time"] as const;
+  assert.deepEqual(columnsForTableView(columns, "friendly"), []);
+  assert.deepEqual(columnsForInteractiveTable(columns, "friendly"), [...columns]);
+  assert.deepEqual(columnsForInteractiveTable(columns, "technical"), [...columns]);
 });
 
 test("a milestone shows only its associated Meta event and respects recorded omissions", () => {
@@ -150,8 +187,8 @@ test("a confirmed purchase stays highlighted after a late message and the JSON t
     purchase_confirmed_event_id: "paid", purchase_confirmed_event_time: 100, purchase_event_id: "paid",
     purchase_payload_raw: '{"action":"PURCHASE"}', purchase_status_capi: "enviado" } as ConversionRow;
   const message = createElement(ConversionMilestoneCells, { row, column: "conversation_started_event_time", channel: "whatsapp", showPayload: true });
-  const hiddenJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", ["purchase_confirmed_event_time"], "technical", "whatsapp");
-  const visibleJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", ["purchase_confirmed_event_time", "purchase_payload_raw"], "technical", "whatsapp");
+  const hiddenJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", new Set(["purchase_confirmed_event_time"]), "technical", "whatsapp");
+  const visibleJson = renderConversionJourneyCell(row, "purchase_confirmed_event_time", new Set(["purchase_confirmed_event_time", "purchase_payload_raw"]), "technical", "whatsapp");
   assert.doesNotMatch(renderToStaticMarkup(message), /aria-current/);
   assert.match(renderToStaticMarkup(hiddenJson), /aria-current="step"/);
   assert.doesNotMatch(renderToStaticMarkup(hiddenJson), /<button/);
@@ -314,6 +351,7 @@ const EXPECTED_HIDDEN_COLUMNS: ConversionColumnKey[] = [
   "purchase_attribution_status",
   "purchase_attribution_conversion_id",
   "cta_clicked_event_id", "cta_clicked_event_time",
+  "confirmed_registration_event_time", "gateway_entry_event_time",
   "conversation_started_event_id", "conversation_started_event_time",
   "purchase_confirmed_event_id", "purchase_confirmed_event_time",
   "view_content_event_id", "view_content_event_time", "view_content_status_capi", "view_content_payload_raw",
@@ -321,7 +359,7 @@ const EXPECTED_HIDDEN_COLUMNS: ConversionColumnKey[] = [
   "mkt_username_requested_at", "mkt_username_sent_at",
 ];
 
-test("la vista reducida oculta exactamente las columnas técnicas solicitadas", () => {
+test("la selección reducida que usa el PDF conserva las columnas técnicas excluidas", () => {
   assert.deepEqual(
     [...FRIENDLY_HIDDEN_COLUMNS],
     EXPECTED_HIDDEN_COLUMNS,
