@@ -1830,7 +1830,7 @@ export default function DashboardConversionesPage() {
                       {displayedColsWithoutTimestamp.map((col) =>
                         col === "email" ? (
                           <EditableConversionEmailCell key={col} row={c} onSaved={(id, email) => setConversions((prev) => prev.map((r) => (r.id === id ? { ...r, email } : r)))} />
-                        ) : renderConversionJourneyCell(c, col, displayedColsWithoutTimestamp, tableView, channel) ?? cellValue(c, col, tableView)
+                        ) : renderConversionJourneyCell(c, col, visibleCols, tableView, channel) ?? cellValue(c, col, tableView)
                       )}
                     </tr>
                   );

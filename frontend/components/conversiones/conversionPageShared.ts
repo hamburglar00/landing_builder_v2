@@ -32,9 +32,14 @@ export type ConversionColumnKey = (typeof ALL_COLUMNS)[number];
 
 export type ConversionTableView = "technical" | "friendly";
 
+export const ATTRIBUTION_DETAIL_COLUMNS = [
+  "lead_gerencia_label", "lead_attribution_conversion_id", "purchase_gerencia_label", "purchase_attribution_conversion_id",
+] as const satisfies readonly ConversionColumnKey[];
+
 const DETAIL_ONLY_COLUMNS = new Set<ConversionColumnKey>([
-  "lead_bot_phone", "lead_agency_id", "lead_gerencia_label", "lead_incoming_promo_code", "lead_attribution_conversion_id",
-  "purchase_bot_phone", "purchase_agency_id", "purchase_gerencia_label", "purchase_incoming_promo_code", "purchase_attribution_conversion_id",
+  "lead_bot_phone", "lead_agency_id", "lead_incoming_promo_code",
+  "purchase_bot_phone", "purchase_agency_id", "purchase_incoming_promo_code",
+  ...ATTRIBUTION_DETAIL_COLUMNS,
 ]);
 
 const GROUPED_TABLE_COLUMNS = [...milestoneColumns, ...capiColumnOrder];
@@ -47,6 +52,10 @@ function orderTableColumns(columns: readonly ConversionColumnKey[]): ConversionC
 }
 
 export const CONFIGURABLE_COLUMNS = orderTableColumns(ALL_COLUMNS);
+
+export function clearConfiguredTableColumns(current: ReadonlySet<ConversionColumnKey>) {
+  return new Set([...current].filter(column => DETAIL_ONLY_COLUMNS.has(column)));
+}
 
 export function columnsForInteractiveTable(columns: readonly ConversionColumnKey[], view: ConversionTableView) {
   const visible = new Set(columnsForTableView(columns, view));
@@ -133,6 +142,7 @@ export const FRIENDLY_HIDDEN_COLUMNS = new Set<ConversionColumnKey>([
   "purchase_attribution_status",
   "purchase_attribution_conversion_id",
   "cta_clicked_event_id", "cta_clicked_event_time",
+  "confirmed_registration_event_time", "gateway_entry_event_time",
   "conversation_started_event_id", "conversation_started_event_time",
   "purchase_confirmed_event_id", "purchase_confirmed_event_time",
   ...ADDITIONAL_TRACE_COLUMNS,

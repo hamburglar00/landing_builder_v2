@@ -88,20 +88,33 @@ export function renderInternalConversionCell(row: ConversionRow, column: Convers
   return value === undefined ? null : <td key={column} className={className} title={value}>{value}</td>;
 }
 
-export function renderConversionJourneyCell(row: ConversionRow, column: ConversionColumnKey, columns: readonly ConversionColumnKey[],
+export function renderConversionJourneyCell(row: ConversionRow, column: ConversionColumnKey, enabledColumns: ReadonlySet<ConversionColumnKey>,
   view: ConversionTableView, channel: StatisticsChannel | null) {
   if (isMilestoneColumn(column)) {
     const payloadColumn = milestonePayloadColumns[column];
-    const showPayload = view === "technical" && (!payloadColumn || columns.includes(payloadColumn));
+    const showPayload = view === "technical" && (!payloadColumn || enabledColumns.has(payloadColumn));
     return <ConversionMilestoneCells key={column} row={row} column={column} channel={channel} showPayload={showPayload} />;
   }
   if (column === "lead_attribution_status" || column === "purchase_attribution_status") {
-    return <ConversionAttributionCell key={column} row={row} stage={column === "lead_attribution_status" ? "lead" : "purchase"} />;
+    return <ConversionAttributionCell key={column} row={row} stage={column === "lead_attribution_status" ? "lead" : "purchase"}
+      enabledColumns={enabledColumns} />;
   }
   return null;
 }
 
-export function ConversionAttributionCell({ row, stage }: { row: ConversionRow; stage: "lead" | "purchase" }) {
+type AttributionDetailProps = { row: ConversionRow; stage: "lead" | "purchase"; enabledColumns: ReadonlySet<ConversionColumnKey> };
+
+export function ConversionAttributionDetails({ row, stage, enabledColumns }: AttributionDetailProps) {
+  const gerencia = `${stage}_gerencia_label` as const;
+  const reference = `${stage}_attribution_conversion_id` as const;
+  return <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 whitespace-normal text-sm text-zinc-200">
+    <dt>Cómo se resolvió</dt><dd className="break-all font-mono">{row[`${stage}_attribution_status`]}</dd>
+    {enabledColumns.has(gerencia) && <><dt>Gerencia resuelta</dt><dd>{row[gerencia] || "Sin registro"}</dd></>}
+    {enabledColumns.has(reference) && <><dt>Fila de referencia</dt><dd className="break-all font-mono">{row[reference] || "Sin registro"}</dd></>}
+  </dl>;
+}
+
+function ConversionAttributionCell({ row, stage, enabledColumns }: AttributionDetailProps) {
   const [open, setOpen] = useState(false);
   const value = row[`${stage}_attribution_status`];
   const title = stage === "lead" ? "Atribución de la conversación" : "Atribución de la compra";
@@ -110,11 +123,7 @@ export function ConversionAttributionCell({ row, stage }: { row: ConversionRow; 
       className="rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
       onClick={() => setOpen(true)}>{truncateText(value, 32)}</button> : "-"}
     {open && <ModalShell open title={title} width="lg" onClose={() => setOpen(false)}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 whitespace-normal text-sm text-zinc-200">
-        <dt>Cómo se resolvió</dt><dd className="break-all font-mono">{value}</dd>
-        <dt>Gerencia resuelta</dt><dd>{row[`${stage}_gerencia_label`] || "Sin registro"}</dd>
-        <dt>Fila de referencia</dt><dd className="break-all font-mono">{row[`${stage}_attribution_conversion_id`] || "Sin registro"}</dd>
-      </dl>
+      <ConversionAttributionDetails row={row} stage={stage} enabledColumns={enabledColumns} />
     </ModalShell>}
   </td>;
 }
