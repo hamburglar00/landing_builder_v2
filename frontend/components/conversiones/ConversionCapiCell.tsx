@@ -25,20 +25,6 @@ function PayloadBlock({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-function omissionText(trace: MetaCapiTrace): string {
-  const outcome = trace.response_payload;
-  if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) return "Omitido";
-  switch (outcome.reason) {
-    case "milestone_not_mapped": return "Sin evento CAPI configurado";
-    case "milestone_mapping_changed": return "Cambió el evento CAPI asignado al hito";
-    case "workspace_capi_disabled": return `CAPI desactivado en ${outcome.currency ?? "el workspace"}`;
-    case "origin_filtered": return "El origen queda fuera del filtro del píxel";
-    case "pixel_unavailable": return "El recorrido no tiene un píxel asignado";
-    case "pixel_capi_not_configured": return "CAPI sin configurar en el píxel";
-    default: return "Omitido";
-  }
-}
-
 function capiResponseLabel(trace: MetaCapiTrace): string {
   const outcome = trace.response_payload;
   return outcome && typeof outcome === "object" && !Array.isArray(outcome) && outcome.outcome === "retry_stopped"
@@ -57,10 +43,9 @@ function ConversionMilestoneCells({ milestone, column, current, showPayload }: {
   const title = date && Number.isFinite(date.getTime()) ? date.toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : undefined;
   const value = date && title ? date.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
     : milestone.occurred ? "Registrado" : milestone.unavailable;
-  const omissions = milestone.traces.filter(trace => trace.delivery_status === "skipped");
+  const { omissions } = milestone;
   const hasPayload = showPayload && Boolean(milestone.incoming || milestone.traces.some(trace => trace.input_payload));
   const payloadOpen = detail === "payload" && hasPayload;
-  const detailTraces = payloadOpen ? milestone.traces : omissions;
   const detailButtonClass = "rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300";
   return <>
     <td className={`whitespace-nowrap px-2 py-1.5 ${current ? "bg-cyan-950/80 font-semibold text-cyan-100" : "text-zinc-400"}`}
@@ -70,16 +55,19 @@ function ConversionMilestoneCells({ milestone, column, current, showPayload }: {
     </td>
     <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300">
       {omissions.length ? <button type="button" className={detailButtonClass} aria-haspopup="dialog"
-        title={omissions.map(omissionText).join(" · ")} onClick={() => setDetail("omission")}>{milestone.label}</button> : milestone.label}
+        title={omissions.map(omission => omission.message).join(" · ")} onClick={() => setDetail("omission")}>{milestone.label}</button> : milestone.label}
       {detail && <ModalShell open title={payloadOpen ? label : `Motivo de omisión · ${label}`} width="lg" onClose={() => setDetail(null)}>
         <div className="space-y-4 whitespace-normal">
           {payloadOpen && milestone.incoming && <PayloadBlock label="JSON recibido por Builder" value={milestone.incoming} />}
-          {detailTraces.map(trace => (
-            (trace.delivery_status === "skipped" || payloadOpen && trace.input_payload) &&
-              <section key={trace.event_id} className="space-y-2 rounded-xl border border-zinc-800 p-3">
-                {trace.delivery_status === "skipped" && <p className="text-sm text-zinc-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>}
-                {payloadOpen && trace.input_payload && <PayloadBlock label="Resumen técnico recibido" value={trace.input_payload} />}
-              </section>
+          {omissions.map(omission => {
+            const input = payloadOpen ? milestone.traces.find(trace => trace.event_id === omission.id)?.input_payload : null;
+            return <section key={omission.id} className="space-y-2 rounded-xl border border-zinc-800 p-3">
+              <p className="text-sm text-zinc-300">{omission.eventName && `${omission.eventName} · `}{omission.message}</p>
+              {input && <PayloadBlock label="Resumen técnico recibido" value={input} />}
+            </section>;
+          })}
+          {payloadOpen && milestone.traces.map(trace => trace.delivery_status !== "skipped" && trace.input_payload && (
+            <PayloadBlock key={trace.event_id} label="Resumen técnico recibido" value={trace.input_payload} />
           ))}
         </div>
       </ModalShell>}

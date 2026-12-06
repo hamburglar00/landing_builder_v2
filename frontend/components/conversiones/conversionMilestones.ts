@@ -1,4 +1,5 @@
 import type { ConversionRow } from "@/lib/conversionsDb";
+import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { isAdvertisingCtaStage, projectInternalConversion } from "@/lib/internalConversionEvents";
 
@@ -33,6 +34,44 @@ export const milestonePayloadColumns: Partial<Record<MilestoneColumn, MilestoneP
   conversation_started_event_time: "lead_payload_raw",
   purchase_confirmed_event_time: "purchase_payload_raw",
 };
+
+const unspecifiedOmission = "Builder registró la omisión sin un motivo disponible.";
+const rowOmissionReasons: Record<string, string> = {
+  skipped_contact_capi_disabled: "El envío de Contact está desactivado.",
+  skipped_lead_capi_disabled: "El envío de Lead está desactivado.",
+  skipped_registration_capi_disabled: "El envío de CompleteRegistration está desactivado.",
+  skipped_purchase_capi_disabled: "El envío de Purchase está desactivado.",
+  skipped_first_purchase_capi_disabled: "El envío de primeras compras está desactivado.",
+  skipped_repeat_purchase_capi_disabled: "El envío de recompras está desactivado.",
+  skipped_purchase_below_min_amount: "La compra quedó por debajo del importe mínimo configurado.",
+  skipped_repeat_purchase_before_first: "La fecha de esta carga es anterior a la primera compra registrada.",
+  skipped_repeat_purchase_outside_window: "La recompra quedó fuera del plazo configurado para CAPI.",
+  skipped_workspace_capi_disabled: "CAPI está desactivado en el workspace.",
+  skipped_workspace_conflict: "El workspace informado en el evento no coincide con el del recorrido.",
+  skipped_chatrace_capi_disabled: "El envío CAPI está desactivado para Chatrace.",
+  skipped_whatsapp_cloud_api_contact: "El circuito de WhatsApp Cloud API omite el envío de Contact.",
+  skipped_meta_crawler: "La visita se identificó como una solicitud automatizada de Meta.",
+  skipped_missing_ctwa_clid: "Faltó el identificador del clic del anuncio de WhatsApp (ctwa_clid).",
+  skipped_no_trusted_pixel: "Builder no pudo verificar un píxel para este recorrido.",
+  skipped_not_meta_ads: "El origen queda fuera del filtro de anuncios de Meta.",
+  skipped_old_event_time: "El evento quedó fuera del plazo aceptado para el envío.",
+};
+
+type MilestoneOmission = { id: string; eventName: string | null; message: string };
+
+function traceOmission(trace: MetaCapiTrace) {
+  const outcome = trace.response_payload;
+  const detail = outcome && typeof outcome === "object" && !Array.isArray(outcome) ? outcome : null;
+  switch (detail?.reason) {
+    case "milestone_not_mapped": return "Sin evento CAPI configurado";
+    case "milestone_mapping_changed": return "Cambió el evento CAPI asignado al hito";
+    case "workspace_capi_disabled": return `CAPI desactivado en ${typeof detail.currency === "string" ? detail.currency : "el workspace"}`;
+    case "origin_filtered": return "El origen queda fuera del filtro del píxel";
+    case "pixel_unavailable": return "El recorrido no tiene un píxel asignado";
+    case "pixel_capi_not_configured": return "CAPI sin configurar en el píxel";
+    default: return unspecifiedOmission;
+  }
+}
 
 function capturedCtaMetaEvent(row: ConversionRow, id: string) {
   try {
@@ -113,17 +152,25 @@ export function readConversionMilestone(row: ConversionRow, column: MilestoneCol
       break;
   }
   const occurred = Boolean(id || time || traces.length);
+  const omissions: MilestoneOmission[] = [];
+  const omittedStatus = traces.length === 0 && status?.startsWith("skipped") ? status : undefined;
   const values = traces.length ? [...new Set(traces.map(trace => {
+    if (trace.delivery_status === "skipped") {
+      omissions.push({ id: trace.event_id, eventName: trace.event_name, message: traceOmission(trace) });
+    }
     if (trace.event_name) return trace.delivery_status === "skipped" ? `${trace.event_name} · Omitido` : trace.event_name;
     const reason = trace.response_payload && typeof trace.response_payload === "object" &&
       !Array.isArray(trace.response_payload) ? trace.response_payload.reason : null;
     return reason === "milestone_not_mapped" ? "No aplica" : "Omitido";
-  }))] : event ? [status?.startsWith("skipped") ? `${event} · Omitido` : event] : [];
+  }))] : event ? [omittedStatus ? `${event} · Omitido` : event] : [];
+  if (event && omittedStatus) {
+    omissions.push({ id: omittedStatus, eventName: event, message: rowOmissionReasons[omittedStatus] ?? unspecifiedOmission });
+  }
   const messageWasInternal = column === "conversation_started_event_time" && id?.startsWith("atrio-conversation:");
   const unavailable = !occurred && notApplicable ? "No aplica" : "Sin registro";
   const unknownEvent = occurred && traceSource && !row.capi_traces ? "Sin consultar" : unavailable;
   return {
-    occurred, time: time ?? traces[0]?.event_time, incoming, traces,
+    occurred, time: time ?? traces[0]?.event_time, incoming, traces, omissions,
     label: values.join(" / ") || (messageWasInternal ? "No aplica" : unknownEvent),
     unavailable,
   };
