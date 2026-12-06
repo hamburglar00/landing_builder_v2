@@ -186,9 +186,10 @@ Deno.test("logs a safe CAPI failure and retries after registering the milestone"
   const logs: unknown[][] = [];
   console.error = (...args: unknown[]) => { logs.push(args); };
   try {
+    const body = JSON.stringify(signed("requested", time, "PLAYER_USERNAME"));
     for (const code of ["42703", "private-error-code"]) {
       const failure = await recordMktWhatsAppUsername(
-        db, name, signed("requested", time, "PLAYER_USERNAME"), secret,
+        db, name, JSON.parse(body), secret,
         () => Promise.reject({ code, message: "private request details" }),
       );
       assertEquals(failure.status, 503);
@@ -198,16 +199,16 @@ Deno.test("logs a safe CAPI failure and retries after registering the milestone"
       ["[conversions] WhatsApp milestone CAPI preparation failed", { milestone: "requested", exception_code: "42703" }],
       ["[conversions] WhatsApp milestone CAPI preparation failed", { milestone: "requested", exception_code: "unknown" }],
     ]);
-    const milestones: string[] = [];
+    const milestones: { milestone: string; occurredAt: number }[] = [];
     const retry = await recordMktWhatsAppUsername(
-      db, name, signed("requested", time + 1, "PLAYER_USERNAME"), secret,
-      (event) => {
-        milestones.push(event.milestone ?? "");
+      db, name, JSON.parse(body), secret,
+      ({ milestone, occurredAt }) => {
+        milestones.push({ milestone: milestone ?? "", occurredAt });
         return Promise.resolve();
       },
     );
     assertEquals(retry.status, 200);
-    assertEquals(milestones, ["requested"]);
+    assertEquals(milestones, [{ milestone: "requested", occurredAt: time }]);
     assertEquals(lead.mkt_username_requested_at, new Date(time * 1000).toISOString());
   } finally {
     console.error = originalError;
