@@ -70,6 +70,13 @@ try{
     const nexoEntry=nexo.nexoLandingEntryPresentation(config,'https://fixture.local',['https://fixture.local']);
     const html=engine==='nexo'?`<style>${template===8?nexo.TEMPLATE8_CRITICAL_CSS:nexo.TEMPLATE9_CSS}</style>${template===8?nexo.renderTemplate8View({slug:config.name,config}):nexo.renderTemplate9View(config)}${nexoEntry.overlay}`:engine==='builder'?builder.renderPublicLandingHtml({slug:config.name,config}):classic.renderClassicPublicLandingHtml({slug:config.name,config},'function getOrCreateDeviceId(){return "44444444-4444-4444-8444-444444444444";}');
     await page.setContent(noScripts(html));
+    if(template===9){
+     assert.equal(await page.locator('[data-template7-form]').getAttribute('autocomplete'),'off');
+     const name=page.locator('[data-template7-name]');
+     assert.equal(await name.getAttribute('autocomplete'),'off');
+     assert.equal(await name.getAttribute('enterkeyhint'),'go');
+     assert.equal(await name.getAttribute('required'),'');
+    }
     if(engine==='nexo'){
      await page.addScriptTag({content:`(function(){${nexoEntry.script}if(${template}===8){selectNexoEntryPresentation(1);document.querySelector('[data-template8-grid]').hidden=true;document.querySelector('[data-template8-entry]').hidden=false;}nexoEntryTransition.start('creating');})();`});
     }else if(template===8){

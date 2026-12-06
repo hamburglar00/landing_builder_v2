@@ -68,6 +68,72 @@ async function checkContinue(page, path, android, control = false) {
   assert.match(page.url(), /\/entry\?gateway_chat=open/);
 }
 
+async function checkAndroidReturn(page, path, persisted = false) {
+  let issued = 0;
+  const transfer = "**/api/session/browser-transfer";
+  const issue = route => route.fulfill({ json: {
+    url: origin + "/browser-transfer#a." + (issued++ ? "R" : "T").repeat(43), expiresAt: Date.now() + 30000,
+  } });
+  await page.route(transfer, issue);
+  try {
+    await visitWithBrowserPass(page, path);
+    const button = page.locator(path === "/318" ? "#agency-continue" : "#continue");
+    const label = await button.innerText();
+    await button.tap();
+    await page.waitForFunction(() => window.fixtureExternalRequests.length === 1);
+    const dialog = page.locator("dialog.gateway-browser-guide");
+    await dialog.waitFor();
+    assert.equal(await button.isDisabled(), true);
+    const renewed = page.waitForResponse(response => response.url() === origin + "/api/session/browser-transfer");
+    await page.evaluate(persisted => {
+      if (persisted) {
+        dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        return;
+      }
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+    }, persisted);
+    await renewed;
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await button.innerText(), label);
+    assert.equal(new URL(page.url()).pathname, new URL(path, origin).pathname);
+    assert.equal(await page.evaluate(() => window.gatewayBrowserTransfer.prepare()), true);
+    await button.tap();
+    await page.waitForFunction(() => window.fixtureExternalRequests.length === 2);
+    assert.match((await page.evaluate(() => window.fixtureExternalRequests))[1], /#a\.R{43}#Intent/);
+    assert.equal(issued, 2);
+  } finally {
+    await page.unroute(transfer, issue);
+  }
+}
+
+async function checkReceiptReturn(page, repo) {
+  const conversationId = "32323232-3232-4323-8323-323232323232";
+  await page.goto(origin + "/entry");
+  const bridge = await readFile(product(repo, "public", "gateway-compat", "gateway-share-client.js"), "utf8");
+  // Load the shipped compatibility module without exercising the share-target worker.
+  await page.addScriptTag({ type: "module", content: `
+    import {createReceiptBridge} from ${JSON.stringify("data:text/javascript," + encodeURIComponent(bridge))};
+    const options={ chatOrigin:"https://chat.fixture.invalid", frame:{contentWindow:{postMessage(){window.receiptReturn.messages++}}},
+      openChat(){window.receiptReturn.opens++}, canReceiveShares:()=>false };
+    const conversationId=${JSON.stringify(conversationId)};
+    const identity={type:"atrio.widget.ready",conversationId};
+    window.receiptReturn={opens:0,messages:0};
+    const receipt=createReceiptBridge(options);
+    await receipt.receive(identity);
+    await receipt.receive({type:"atrio.widget.receipt-intent",conversationId,pending:true});
+    window.receiptReturn.before=window.receiptReturn.opens;
+    await createReceiptBridge(options).receive(identity);
+    window.receiptReturn.done=true;
+  ` });
+  await page.waitForFunction(() => window.receiptReturn?.done);
+  assert.deepEqual(await page.evaluate(() => window.receiptReturn), { opens: 1, messages: 0, before: 0, done: true });
+}
+
 async function checkExternalContinuation(browser, page, browserTransferPage, android) {
   await visitWithBrowserPass(page, "/prepare?t=p1.fixture");
   const next = page.locator("#continue");
@@ -205,6 +271,11 @@ for (const engine of [chromium, webkit]) {
             await checkContinue(page, "/318", android);
             await checkContinue(page, "/prepare?t=p1.fixture", android);
             await checkContinue(page, "/prepare?t=p1.fixture&returning", android);
+            if (android) {
+              await checkAndroidReturn(page, "/prepare?t=p1.fixture");
+              await checkAndroidReturn(page, "/318", true);
+              await checkReceiptReturn(page, repo);
+            }
             if (!android) await checkContinue(page, "/prepare?t=p1.fixture&control", false, true);
             if (code === "ganamos_net") await checkExternalContinuation(browser, page, browserTransferPage, android);
             console.log(engine.name(), skin || code, "mobile Continue from agency, signup and reentry PASS");
