@@ -1,4 +1,4 @@
-import { assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { assert, assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { sendMktWhatsAppUsernameMeta } from "./mkt_whatsapp_username_meta.ts";
 
 Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the event once", async () => {
@@ -9,7 +9,8 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   const tables: Record<string, Record<string, unknown>[]> = {
     conversions: [{
       id: lead.conversionId, user_id: lead.userId, landing_id: "landing", promo_code: lead.promo,
-      pixel_id: "123456789", from_meta_ads: false, workspace_currency: "ARS",
+      pixel_id: "123456789", meta_pixel_id: "", fbc: "", fbp: "", from_meta_ads: false,
+      currency: "ARS", test_event_code: "",
     }],
     conversions_pixel_configs: [{
       user_id: lead.userId, pixel_id: "123456789", meta_access_token: "fixture",
@@ -21,10 +22,25 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   const db = {
     from(table: string) {
       let rows = tables[table];
+      let conversionColumns: string[] | undefined;
       const query = {
-        select: () => query,
+        select: (columns: string) => {
+          if (table === "conversions") {
+            conversionColumns = columns.split(",");
+            for (const column of conversionColumns) {
+              assert(Object.hasOwn(tables.conversions[0], column), `Unknown conversions column: ${column}`);
+            }
+          }
+          return query;
+        },
         eq: (key: string, value: unknown) => { rows = rows.filter((row) => row[key] === value); return query; },
-        maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+        maybeSingle: async () => {
+          const row = rows[0];
+          const data = row && conversionColumns
+            ? Object.fromEntries(conversionColumns.map((column) => [column, row[column]]))
+            : row ?? null;
+          return { data, error: null };
+        },
         upsert: (row: Record<string, unknown>) => {
           if (rows.some((current) => current.event_id === row.event_id)) rows = [];
           else { rows.push(row); rows = [row]; }
@@ -55,6 +71,11 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(sent.length, 0);
 
   tables.conversions[0].from_meta_ads = true;
+  tables.conversions_config[0].capi_workspace_settings = { ARS: false, USD: true };
+  await sendMktWhatsAppUsernameMeta(db, lead, send);
+  assertEquals(sent.length, 0);
+  assertEquals(tables.atrio_meta_journey_events.length, 0);
+  tables.conversions_config[0].capi_workspace_settings = { ARS: true, USD: false };
   await Promise.all([sendMktWhatsAppUsernameMeta(db, lead, send), sendMktWhatsAppUsernameMeta(db, lead, send)]);
   tables.conversions_pixel_configs[0].whatsapp_username_meta_event = "CompleteRegistration";
   await sendMktWhatsAppUsernameMeta(db, lead, send);
