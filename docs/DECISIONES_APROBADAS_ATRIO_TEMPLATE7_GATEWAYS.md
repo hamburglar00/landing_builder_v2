@@ -2003,6 +2003,8 @@ Desde la vista técnica, el cliente y el administrador pueden consultar el ident
 
 Si una visita tiene un ViewContent enviado y después llega un primer mensaje con el evento Meta desactivado, la fila sigue azul y «Etapa interna» muestra el mensaje recibido. Una solicitud asociada a InitiateCheckout pasa la fila a esmeralda. El estado de CAPI permite distinguir la espera, el éxito y el fallo de ese envío. Las compras y recompras conservan sus colores habituales.
 
+El canal de atención aparece después del ID, con el logo y el nombre de WhatsApp o Atrio cuando el recorrido permite identificarlo. La plataforma de origen sigue siendo un dato independiente. Cada hito visible tiene a su lado su evento Meta asociado y se resalta el hito más avanzado. La vista técnica permite consultar el JSON registrado para ese hito cuando está habilitado y distingue los resúmenes técnicos. El selector de clientes conserva las claves de visibilidad y explica el origen de cada columna. Los estados CAPI se agrupan en orden ViewContent, Contact, Lead, CompleteRegistration, InitiateCheckout y Purchase.
+
 Al publicar, aplicar primero `20261204160520_conversion_capi_traces.sql` y comprobar con un usuario autenticado del panel que `read_conversion_capi_traces` acepta la llamada con una lista vacía y devuelve cero filas. El esquema es aditivo y admite los emisores anteriores. Después actualizar la función Edge `conversions`, Builder y Landing Clásica. Para volver a la versión anterior del código, conservar la migración y las evidencias ya registradas.
 
 ### Builder · Primera compra por recorrido y píxeles asignados (05/12/2026)

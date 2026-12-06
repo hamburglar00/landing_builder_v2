@@ -42,7 +42,9 @@ import DateRangeFilter, {
 } from "@/components/conversiones/DateRangeFilter";
 import {
   ALL_COLUMNS,
+  columnsForInteractiveTable,
   columnsForTableView,
+  interactiveTableColumnCount,
   conversionMatchesTableSearch,
   displayInternalConversionStage,
   displayMetaOriginEvidence,
@@ -62,7 +64,7 @@ import {
   type ConversionTableView,
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
-import { ConversionCapiCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
+import { ConversionCapiCell, renderConversionJourneyCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
 import { getCapiColumn } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
@@ -80,11 +82,12 @@ import {
   journeyStartAttribution,
   matchesConversionAttributionFilters,
 } from "@/components/conversiones/attributionFilters";
-import { STATISTICS_ORIGINS, statisticsOrigin, scopeStatisticsStages, filterConversionsByActivityRange, type StatisticsChannel } from "@/lib/conversionJourneyStats";
+import { STATISTICS_ORIGINS, statisticsOrigin, scopeStatisticsStages, filterConversionsByActivityRange, createStatisticsChannelResolver, type StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { useClientModulePermissions } from "@/components/clients/ClientModulePermissions";
 import { useConversionStatsFilters } from "@/components/conversiones/useConversionStatsFilters";
 import {
   ConversionPagination,
+  ConversionChannelCell,
   ConversionTableHeader,
   ConversionTableViewToggle,
   ConversionTabs,
@@ -228,7 +231,7 @@ function cellValue(
 
   const capi = getCapiColumn(col);
   if (capi) return <ConversionCapiCell key={col} row={c} column={capi} />;
-  const milestone = renderInternalConversionCell(c, col, view, dimMono);
+  const milestone = renderInternalConversionCell(c, col, dimMono);
   if (milestone) return milestone;
 
   switch (col) {
@@ -328,6 +331,7 @@ export default function DashboardConversionesPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [config, setConfig] = useState<ConversionsConfig | null>(null);
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
+  const resolveTableChannel = useMemo(() => createStatisticsChannelResolver(conversions), [conversions]);
   const [gatewayRead, setGatewayRead] = useState<GatewayConversionRead | null>(null);
   const [journeyStarts, setJourneyStarts] = useState<ConversionJourneyStartRow[]>([]);
   const [logs, setLogs] = useState<ConversionLogRow[]>([]);
@@ -1068,7 +1072,7 @@ export default function DashboardConversionesPage() {
   );
   const displayedColsWithoutTimestamp = useMemo(
     () =>
-      columnsForTableView(displayedCols, tableView).filter(
+      columnsForInteractiveTable(displayedCols, tableView).filter(
         (column) => column !== "timestamp",
       ),
     [displayedCols, tableView],
@@ -1808,11 +1812,12 @@ export default function DashboardConversionesPage() {
                   </tr>
                 ) : filteredConversions.length === 0 ? (
                   <tr>
-                    <td colSpan={displayedColsWithoutTimestamp.length + 2} className="px-2 py-6 text-center text-zinc-500">
+                    <td colSpan={interactiveTableColumnCount(displayedColsWithoutTimestamp)} className="px-2 py-6 text-center text-zinc-500">
                       Aun no hay conversiones registradas.
                     </td>
                   </tr>
                 ) : pagedConversions.map((c, idx) => {
+                  const channel = resolveTableChannel(c);
                   const rowColor = conversionRowColor(c);
                   return (
                     <tr
@@ -1820,11 +1825,12 @@ export default function DashboardConversionesPage() {
                       className={rowColor}
                     >
                       <td className="px-2 py-1.5 whitespace-nowrap text-zinc-500 font-mono">{c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)}</td>
+                      <ConversionChannelCell channel={channel} />
                       {cellValue(c, "timestamp", tableView)}
                       {displayedColsWithoutTimestamp.map((col) =>
                         col === "email" ? (
                           <EditableConversionEmailCell key={col} row={c} onSaved={(id, email) => setConversions((prev) => prev.map((r) => (r.id === id ? { ...r, email } : r)))} />
-                        ) : cellValue(c, col, tableView)
+                        ) : renderConversionJourneyCell(c, col, displayedColsWithoutTimestamp, tableView, channel) ?? cellValue(c, col, tableView)
                       )}
                     </tr>
                   );

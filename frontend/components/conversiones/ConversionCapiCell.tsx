@@ -4,8 +4,10 @@ import { useState } from "react";
 import { ModalShell } from "@/components/ui/PanelPrimitives";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
-import { type CapiColumn, readCapiColumn, whatsappCapiOmissions } from "./conversionCapiColumns";
-import { columnLabel, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView } from "./conversionPageShared";
+import type { StatisticsChannel } from "@/lib/conversionJourneyStats";
+import { type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
+import { conversionMilestones, isMilestoneColumn, milestonePayloadColumns, readConversionMilestone, type MilestoneColumn } from "./conversionMilestones";
+import { displayInternalConversionStage, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView } from "./conversionPageShared";
 import { statusText } from "./ConversionPageUi";
 
 function pretty(value: unknown) {
@@ -43,41 +45,78 @@ function capiResponseLabel(trace: MetaCapiTrace): string {
     ? "Motivo por el que se detuvo el reintento" : "Respuesta de Meta";
 }
 
-export function WhatsappCapiOmissionCell({ label, value, omissions }: {
-  label: string;
-  value: string;
-  omissions: MetaCapiTrace[];
+export function ConversionMilestoneCells({ row, column, channel, showPayload }: {
+  row: ConversionRow;
+  column: MilestoneColumn;
+  channel: StatisticsChannel | null;
+  showPayload: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const configured = omissions.some(trace => trace.event_name !== null);
-  const summary = configured ? "CAPI omitido" : omissions.length === 1 ? omissionText(omissions[0]) : "Ver motivo CAPI";
-  const title = omissions.length ? new Date(omissions[0].event_time * 1000)
-    .toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : value;
-  return <td className="whitespace-nowrap px-2 py-1.5">
-    <button type="button" className="cursor-pointer rounded-sm text-left underline decoration-zinc-600 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
-      title={title} aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>
-      <span className="block font-mono text-zinc-400">{value}</span>
-      <span className="text-xs text-zinc-400">{summary}</span>
-    </button>
-    {open && <ModalShell open title={label} width="lg" onClose={() => setOpen(false)}>
-      <div className="space-y-4 whitespace-normal">
-        {omissions.map(trace => <section key={trace.event_id} className="space-y-3 rounded-xl border border-zinc-800 p-3">
-          <p className="text-sm text-zinc-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>
-          <p className="text-xs text-zinc-400">{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</p>
-          <PayloadBlock label="Datos técnicos recibidos por Builder" value={trace.input_payload} />
-        </section>)}
-      </div>
-    </ModalShell>}
-  </td>;
+  const { key, label } = conversionMilestones[column];
+  const milestone = readConversionMilestone(row, column, channel);
+  const current = milestone.occurred && displayInternalConversionStage(row, true) === key;
+  const date = milestone.time ? new Date(typeof milestone.time === "number" ? milestone.time * 1000 : milestone.time) : null;
+  const title = date && Number.isFinite(date.getTime()) ? date.toLocaleString("es-AR", { dateStyle: "full", timeStyle: "long" }) : undefined;
+  const value = title ? date!.toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })
+    : milestone.occurred ? "Registrado" : milestone.unavailable;
+  const omissions = milestone.traces.filter(trace => trace.delivery_status === "skipped");
+  const hasDetails = (showPayload && Boolean(milestone.incoming || milestone.traces.some(trace => trace.input_payload))) || omissions.length > 0;
+  return <>
+    <td className={`whitespace-nowrap px-2 py-1.5 ${current ? "bg-cyan-950/80 font-semibold text-cyan-100" : "text-zinc-400"}`}
+      aria-current={current ? "step" : undefined} title={title}>
+      {hasDetails ? <button type="button" className="rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
+        aria-label={`Ver detalle de ${label}`} onClick={() => setOpen(true)}>{value}</button> : value}
+      {open && <ModalShell open title={label} width="lg" onClose={() => setOpen(false)}>
+        <div className="space-y-4 whitespace-normal">
+          {showPayload && milestone.incoming && <PayloadBlock label="JSON recibido por Builder" value={milestone.incoming} />}
+          {milestone.traces.map(trace => (
+            (trace.delivery_status === "skipped" || showPayload && trace.input_payload) &&
+              <section key={trace.event_id} className="space-y-2 rounded-xl border border-zinc-800 p-3">
+                {trace.delivery_status === "skipped" && <p className="text-sm text-zinc-300">{trace.event_name && `${trace.event_name} · `}{omissionText(trace)}</p>}
+                {showPayload && trace.input_payload && <PayloadBlock label="Resumen técnico recibido" value={trace.input_payload} />}
+              </section>
+          ))}
+        </div>
+      </ModalShell>}
+    </td>
+    <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300" title={omissions.map(omissionText).join(" · ") || undefined}>{milestone.label}</td>
+  </>;
 }
 
-export function renderInternalConversionCell(row: ConversionRow, column: ConversionColumnKey, view: ConversionTableView, className: string) {
+export function renderInternalConversionCell(row: ConversionRow, column: ConversionColumnKey, className: string) {
   const value = internalColumnValue(row, column);
-  if (value === undefined) return null;
-  const omissions = view === "technical" ? whatsappCapiOmissions(row, column) : [];
-  return omissions.length
-    ? <WhatsappCapiOmissionCell key={column} label={columnLabel(column, "friendly")} value={value} omissions={omissions} />
-    : <td key={column} className={className} title={value}>{value}</td>;
+  return value === undefined ? null : <td key={column} className={className} title={value}>{value}</td>;
+}
+
+export function renderConversionJourneyCell(row: ConversionRow, column: ConversionColumnKey, columns: readonly ConversionColumnKey[],
+  view: ConversionTableView, channel: StatisticsChannel | null) {
+  if (isMilestoneColumn(column)) {
+    const payloadColumn = milestonePayloadColumns[column];
+    const showPayload = view === "technical" && (!payloadColumn || columns.includes(payloadColumn));
+    return <ConversionMilestoneCells key={column} row={row} column={column} channel={channel} showPayload={showPayload} />;
+  }
+  if (column === "lead_attribution_status" || column === "purchase_attribution_status") {
+    return <ConversionAttributionCell key={column} row={row} stage={column === "lead_attribution_status" ? "lead" : "purchase"} />;
+  }
+  return null;
+}
+
+export function ConversionAttributionCell({ row, stage }: { row: ConversionRow; stage: "lead" | "purchase" }) {
+  const [open, setOpen] = useState(false);
+  const value = row[`${stage}_attribution_status`];
+  const title = stage === "lead" ? "Atribución de la conversación" : "Atribución de la compra";
+  return <td className="whitespace-nowrap px-2 py-1.5 font-mono text-zinc-400">
+    {value ? <button type="button" title={value} aria-label={`Ver detalle de ${title.toLowerCase()}`}
+      className="rounded-sm underline decoration-zinc-500 underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
+      onClick={() => setOpen(true)}>{truncateText(value, 32)}</button> : "-"}
+    {open && <ModalShell open title={title} width="lg" onClose={() => setOpen(false)}>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 whitespace-normal text-sm text-zinc-200">
+        <dt>Cómo se resolvió</dt><dd className="break-all font-mono">{value}</dd>
+        <dt>Gerencia resuelta</dt><dd>{row[`${stage}_gerencia_label`] || "Sin registro"}</dd>
+        <dt>Fila de referencia</dt><dd className="break-all font-mono">{row[`${stage}_attribution_conversion_id`] || "Sin registro"}</dd>
+      </dl>
+    </ModalShell>}
+  </td>;
 }
 
 export function ConversionCapiCell({ row, column }: { row: ConversionRow; column: CapiColumn }) {
@@ -95,13 +134,14 @@ export function ConversionCapiCell({ row, column }: { row: ConversionRow; column
   }
   if (!incoming && traces.length === 0) return <td className={`${cell} text-zinc-500`}>-</td>;
   const isFirstMessage = column.prefix === "lead" && row.lead_event_id && row.lead_event_id === row.conversation_started_event_id;
+  const detailTitle = isFirstMessage ? "Conversación iniciada" : `Detalle CAPI de ${column.name}`;
   return (
     <td className={`${cell} max-w-[220px] truncate`}>
       <button type="button" className="max-w-full cursor-pointer truncate rounded text-left text-cyan-300 underline decoration-cyan-800 underline-offset-2 focus-visible:outline"
-        aria-label={`Ver detalle CAPI de ${column.name}`} title={incoming || `Ver detalle CAPI de ${column.name}`} onClick={() => setOpen(true)}>
+        aria-label={`Ver ${detailTitle.toLowerCase()}`} title={detailTitle} onClick={() => setOpen(true)}>
         {traces.length ? `Ver detalle${traces.length > 1 ? ` (${traces.length})` : ""}` : truncateText(incoming || "", 35)}
       </button>
-      {open && <ModalShell open title={`Detalle CAPI de ${column.name}`} width="lg" onClose={() => setOpen(false)}>
+      {open && <ModalShell open title={detailTitle} width="lg" onClose={() => setOpen(false)}>
         <div className="space-y-5 whitespace-normal">
           {incoming && <PayloadBlock label={isFirstMessage ? "JSON recibido por Builder · Primer mensaje" : "JSON recibido por Builder"} value={incoming} />}
           {traces.map((trace) => (

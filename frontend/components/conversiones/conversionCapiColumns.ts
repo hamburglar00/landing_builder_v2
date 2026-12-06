@@ -1,8 +1,8 @@
 import type { ConversionRow } from "@/lib/conversionsDb";
 
 const events = {
-  contact: "Contact",
   view_content: "ViewContent",
+  contact: "Contact",
   lead: "Lead",
   registration: "CompleteRegistration",
   initiate_checkout: "InitiateCheckout",
@@ -10,29 +10,20 @@ const events = {
 } as const;
 
 type Prefix = keyof typeof events;
-type ColumnPart = "event_id" | "event_time" | "status_capi" | "payload_raw";
+const eventPrefixes = Object.keys(events) as Prefix[];
+const eventParts = ["event_id", "event_time", "status_capi", "payload_raw"] as const;
+type ColumnPart = (typeof eventParts)[number];
 export type CapiColumn = { prefix: Prefix; part: ColumnPart; name: typeof events[Prefix] };
+export const capiColumnOrder = eventParts.flatMap(part => eventPrefixes.map(prefix => `${prefix}_${part}` as const));
 const columns = new Map<string, CapiColumn>();
-for (const prefix of Object.keys(events) as Prefix[]) {
-  for (const part of ["event_id", "event_time", "status_capi", "payload_raw"] as const) {
+for (const prefix of eventPrefixes) {
+  for (const part of eventParts) {
     columns.set(`${prefix}_${part}`, { prefix, part, name: events[prefix] });
   }
 }
 
 export function getCapiColumn(key: string) {
   return columns.get(key);
-}
-
-const whatsappMilestoneColumns = new Map([
-  ["conversation_started_event_time", "first_message"],
-  ["mkt_username_requested_at", "username_requested"],
-  ["mkt_username_sent_at", "username_sent"],
-]);
-
-export function whatsappCapiOmissions(row: ConversionRow, column: string) {
-  const milestone = whatsappMilestoneColumns.get(column);
-  return milestone ? row.capi_traces?.filter(trace =>
-    trace.source_milestone === milestone && trace.delivery_status === "skipped") ?? [] : [];
 }
 
 type LeadEvidence = Partial<Pick<ConversionRow, "lead_event_id" | "conversation_started_event_id" | "lead_status_capi" | "lead_atrio_id" | "atrio_id" | "source_platform" | "lead_attribution_status">>;

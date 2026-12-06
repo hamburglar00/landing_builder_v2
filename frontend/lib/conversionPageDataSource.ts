@@ -87,7 +87,7 @@ export interface ConversionPageDataSource {
  */
 export const adminConversionPageDataSource = {
   fetchVisibleConversions: ({ viewerId, limit, range }: VisibleConversionsRequest) =>
-    fetchConversionsForAdminFiltered(viewerId, limit, range ?? undefined).then(withConversionCapiTraces),
+    fetchConversionsForAdminFiltered(viewerId, limit, range ?? undefined, { includeConversationPayload: true }).then(withConversionCapiTraces),
   fetchReportingConversions: ({
     range,
   }: ViewerRequest & { range?: FetchDateRange }) =>
@@ -120,7 +120,7 @@ export const adminConversionPageDataSource = {
  */
 export const dashboardConversionPageDataSource = {
   fetchVisibleConversions: ({ viewerId, limit, range }: VisibleConversionsRequest) =>
-    fetchConversionsFiltered(viewerId, viewerId, limit, range ?? undefined).then(withConversionCapiTraces),
+    fetchConversionsFiltered(viewerId, viewerId, limit, range ?? undefined, { includeConversationPayload: true }).then(withConversionCapiTraces),
   fetchReportingConversions: ({
     viewerId,
     range,
