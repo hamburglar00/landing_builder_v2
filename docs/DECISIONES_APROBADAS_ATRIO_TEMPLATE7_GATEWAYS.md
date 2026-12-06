@@ -4,6 +4,12 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## Template 9 · Acceso desde Facebook y ayuda de comprobantes
+
+- Las landings de Builder, Clásica y NexoBet solicitan omitir el autocompletado de nombre. WhatsApp conserva el campo telefónico opcional y su teclado. Atrio y NexoBet solicitan lo mismo para el formulario de mensajes. La hoja nativa depende de Facebook y se verifica en Android físico.
+- En Atrio y NexoBet «Cómo enviar tu comprobante» abre la guía desde la tarjeta bancaria. Esta decisión reemplaza la apertura automática que seguía a la copia. El gateway conserva el aviso de comprobante pendiente y vuelve al chat al regresar de la app bancaria. Conserva la guía si el jugador eligió abrirla o si debe recuperar un selector de archivos interrumpido.
+- Al volver al navegador interno desde una apertura de Chrome en Android, cerrar el diálogo de espera, habilitar el botón de acceso y preparar otro pase de la misma sesión. Si la página permanece visible tras un intento de apertura, ofrecer las alternativas existentes. El navegador interno conserva su confirmación de salida.
+
 ## 04/12 — Salir del casino y volver desde la app instalada
 
 En Rey de Ases, Ases del Norte, Ganamos NET y Ganamos+, la misma regla rige para cuentas que entraron por landing y por gerencia.
