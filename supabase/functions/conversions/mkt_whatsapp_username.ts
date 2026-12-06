@@ -173,7 +173,14 @@ export async function recordMktWhatsAppUsername(
             ? { first_customer_message_action_event_id: leadId } : { lead_action_event_id: leadId }),
         },
       });
-    } catch {
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      console.error("[conversions] WhatsApp milestone CAPI preparation failed", {
+        milestone: kind,
+        exception_code: typeof code === "string" && /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/.test(code)
+          ? code
+          : "unknown",
+      });
       return reply(503, "No se pudo registrar el envío a Meta");
     }
   }
