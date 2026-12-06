@@ -1,8 +1,8 @@
-import { assert, assertEquals, assertMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { assert, assertEquals, assertMatch, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { sendMktWhatsAppUsernameMeta } from "./mkt_whatsapp_username_meta.ts";
-import { retryWhatsappCapi } from "./whatsapp_meta_capi_delivery.ts";
+import { deliverWhatsappCapi, retryWhatsappCapi, type WhatsappCapiDelivery } from "./whatsapp_meta_capi_delivery.ts";
 
-Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the event once", async () => {
+Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the event once", async (t) => {
   const lead = {
     leadId: "inbox-row", userId: "owner", conversionId: "conversion",
     phone: "5491100000000", promo: "FX-4abc", occurredAt: Math.floor(Date.now() / 1000),
@@ -20,6 +20,8 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
     conversions_config: [{ user_id: lead.userId, meta_currency: "PYG", capi_workspace_settings: { ARS: false } }],
     atrio_meta_journey_events: [],
   };
+  let failedSettingsTable: string | undefined;
+  let acknowledgeClaim: (() => void) | undefined;
   const db = {
     from(table: string) {
       let rows = tables[table];
@@ -47,8 +49,10 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
         order: (key: string) => { rows = [...rows].sort((a, b) => String(a[key]).localeCompare(String(b[key]))); return query; },
         limit: (count: number) => { rows = rows.slice(0, count); return query; },
         maybeSingle: async () => {
+          if (table === failedSettingsTable) return { data: null, error: Error("fixture settings read failed") };
           updateRows();
           const row = rows[0];
+          if (table === "atrio_meta_journey_events" && row && patch?.whatsapp_delivery_attempts) acknowledgeClaim?.();
           const data = row && selectedColumns
             ? Object.fromEntries(selectedColumns.map((column) => [column, row[column]]))
             : row ?? null;
@@ -195,6 +199,7 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   await retryWhatsappCapi(db, retry);
   assertEquals(attempts, 1);
   assertEquals(stopped.delivery_status, "failed");
+  assertEquals(stopped.whatsapp_delivery_attempts, 1);
   assertEquals(stopped.response_payload, { outcome: "retry_stopped", reason: "workspace_capi_disabled", currency: "ARS" });
   assertEquals(stopped.whatsapp_delivery_payload, null);
   tables.conversions_config[0].capi_workspace_settings = { ARS: true };
@@ -212,6 +217,88 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(lastAttempt.whatsapp_delivery_attempts, 6);
   assertEquals(lastAttempt.delivery_status, "failed");
   assertEquals(lastAttempt.whatsapp_delivery_payload, null);
+
+  const retryJob = (row: Record<string, unknown>, send: typeof fetch) =>
+    deliverWhatsappCapi(db, { ...row } as unknown as WhatsappCapiDelivery, send);
+
+  await t.step("settings errors and a late claim preserve the last Meta response and the attempt budget", async () => {
+    const temporaryFailure: typeof fetch = async () => Response.json({ error: { code: 4 } }, { status: 429 });
+    await sendMktWhatsAppUsernameMeta(db, { ...firstMessage, leadId: "settings-unavailable" }, temporaryFailure);
+    const row = tables.atrio_meta_journey_events.at(-1)!;
+    const lastResponse = row.response_payload;
+    row.whatsapp_delivery_due_at = new Date(0).toISOString();
+    const due = row.whatsapp_delivery_due_at;
+    const sentBefore = sent.length;
+    try {
+      for (const table of ["conversions_pixel_configs", "conversions_config"]) {
+        failedSettingsTable = table;
+        await assertRejects(() => retryJob(row, send), Error, "fixture settings read failed");
+        assertEquals(row.whatsapp_delivery_attempts, 1);
+        assertEquals(row.whatsapp_delivery_due_at, due);
+        assertEquals(row.response_payload, lastResponse);
+      }
+    } finally {
+      failedSettingsTable = undefined;
+    }
+
+    const originalNow = Date.now;
+    let now = Date.now();
+    try {
+      Date.now = () => now;
+      acknowledgeClaim = () => { now += 53_000; };
+      await retryJob(row, send);
+      assertEquals(sent.length, sentBefore);
+      assertEquals(row.whatsapp_delivery_attempts, 1);
+      assertEquals(row.whatsapp_delivery_due_at, new Date(now).toISOString());
+      assertEquals(row.response_payload, lastResponse);
+      acknowledgeClaim = undefined;
+      await retryJob(row, send);
+      assertEquals(sent.length, sentBefore + 1);
+      assertEquals(row.whatsapp_delivery_attempts, 2);
+      assertEquals(row.delivery_status, "sent");
+    } finally {
+      Date.now = originalNow;
+      acknowledgeClaim = undefined;
+    }
+  });
+
+  await t.step("transient failures spread six attempts across days and the event age caps the schedule", async () => {
+    let calls = 0;
+    const temporarilyUnavailable: typeof fetch = async () => {
+      calls++;
+      return Response.json({ error: { code: 2 } }, { status: 503 });
+    };
+    const originalNow = Date.now;
+    let now = Date.now() + 1_000;
+    try {
+      Date.now = () => now;
+      await sendMktWhatsAppUsernameMeta(db, { ...firstMessage, leadId: "retry-schedule" }, temporarilyUnavailable);
+      const row = tables.atrio_meta_journey_events.at(-1)!;
+      for (const delayMinutes of [5, 30, 120, 720, 2880]) {
+        now += delayMinutes * 60_000;
+        assertEquals(row.whatsapp_delivery_due_at, new Date(now).toISOString());
+        await retryJob(row, temporarilyUnavailable);
+      }
+      assertEquals(calls, 6);
+      assertEquals(row.delivery_status, "failed");
+      assertEquals(row.whatsapp_delivery_due_at, null);
+
+      const expiresAt = Math.floor(now / 1_000) * 1_000 + 60_000;
+      await sendMktWhatsAppUsernameMeta(db, {
+        ...firstMessage, leadId: "retry-schedule-expiry", occurredAt: expiresAt / 1_000 - 7 * 86400,
+      }, temporarilyUnavailable);
+      const nearExpiry = tables.atrio_meta_journey_events.at(-1)!;
+      assertEquals(nearExpiry.whatsapp_delivery_due_at, new Date(expiresAt).toISOString());
+      now = expiresAt;
+      await retryJob(nearExpiry, temporarilyUnavailable);
+      assertEquals(calls, 7);
+      assertEquals(nearExpiry.whatsapp_delivery_attempts, 1);
+      assertEquals(nearExpiry.delivery_status, "failed");
+      assertEquals(nearExpiry.response_payload, { outcome: "event_expired" });
+    } finally {
+      Date.now = originalNow;
+    }
+  });
 
   const redelivery = { ...lead, leadId: "ars-capi-off", inputTrace: { action: "PLAYER_USERNAME" } };
   const claimsBeforeRedelivery = tables.atrio_meta_journey_events.length;
