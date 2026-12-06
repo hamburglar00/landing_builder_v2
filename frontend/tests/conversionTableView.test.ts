@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { estadoBadge } from "../components/conversiones/ConversionPageUi";
 import type { ConversionRow } from "../lib/conversionsDb";
 import type { MetaCapiTrace } from "../lib/conversionCapiTrace";
-import { getCapiColumn, readCapiColumn } from "../components/conversiones/conversionCapiColumns";
+import { getCapiColumn, readCapiColumn, whatsappCapiOmissions } from "../components/conversiones/conversionCapiColumns";
 import {
   ALL_COLUMNS,
   columnLabel,
@@ -151,6 +151,18 @@ test("event cells show the latest matching attempt, preserve all payloads and fa
   assert.equal(read("registration_status_capi", { ...row, registration_event_time: 120 }).value, "enviado");
   assert.equal(read("registration_event_id", { ...row, capi_traces: undefined }).value, "old");
   assert.equal(read("initiate_checkout_status_capi").value, "");
+});
+
+test("omitted WhatsApp events appear in their milestone without replacing an attempted CAPI event", () => {
+  const sent = { ...trace("Lead", 100, "first_message"), delivery_status: "sent" as const };
+  const skipped = { ...trace("Lead", 120, "username_requested"), delivery_status: "skipped" as const };
+  const unmapped = { ...trace(null, 130, "username_sent"), delivery_status: "skipped" as const };
+  const row = { internal_events_version: 1, estado: "lead", capi_traces: [sent, skipped, unmapped] } as ConversionRow;
+  assert.deepEqual(whatsappCapiOmissions(row, "mkt_username_requested_at"), [skipped]);
+  assert.deepEqual(whatsappCapiOmissions(row, "mkt_username_sent_at"), [unmapped]);
+  assert.deepEqual(whatsappCapiOmissions(row, "conversation_started_event_time"), []);
+  assert.equal(readCapiColumn(row, getCapiColumn("lead_status_capi")!).value, "sent");
+  assert.equal(displayConversionStage(row), "lead");
 });
 
 const EXPECTED_HIDDEN_COLUMNS: ConversionColumnKey[] = [

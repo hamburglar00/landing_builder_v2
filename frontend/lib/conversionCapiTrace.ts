@@ -4,10 +4,10 @@ type TraceJson = null | string | number | boolean | TraceJson[] | { [key: string
 
 export interface MetaCapiTrace {
   event_id: string;
-  event_name: "ViewContent" | "Lead" | "CompleteRegistration" | "InitiateCheckout";
+  event_name: "ViewContent" | "Lead" | "CompleteRegistration" | "InitiateCheckout" | null;
   event_time: number;
   source_milestone: string | null;
-  delivery_status: "sent" | "pending" | "failed";
+  delivery_status: "sent" | "pending" | "failed" | "skipped";
   http_status: number | null;
   events_received: number | null;
   input_payload: TraceJson;

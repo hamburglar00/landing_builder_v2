@@ -43,6 +43,7 @@ import DateRangeFilter, {
 } from "@/components/conversiones/DateRangeFilter";
 import {
   ALL_COLUMNS,
+  columnLabel,
   columnsForTableView,
   conversionMatchesTableSearch,
   internalColumnValue,
@@ -64,8 +65,8 @@ import {
   type ConversionTableView,
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
-import { ConversionCapiCell } from "@/components/conversiones/ConversionCapiCell";
-import { getCapiColumn } from "@/components/conversiones/conversionCapiColumns";
+import { ConversionCapiCell, WhatsappCapiOmissionCell } from "@/components/conversiones/ConversionCapiCell";
+import { getCapiColumn, whatsappCapiOmissions } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
 import ConversionLogFilters from "@/components/conversiones/ConversionLogFilters";
@@ -177,7 +178,11 @@ function cellValue(
   const capi = getCapiColumn(col);
   if (capi) return <ConversionCapiCell key={col} row={c} column={capi} />;
   const milestone = internalColumnValue(c, col);
-  if (milestone !== undefined) return <td key={col} className={dimMono} title={milestone}>{milestone}</td>;
+  if (milestone !== undefined) {
+    const omissions = view === "technical" ? whatsappCapiOmissions(c, col) : [];
+    if (omissions.length) return <WhatsappCapiOmissionCell key={col} label={columnLabel(col, "friendly")} value={milestone} omissions={omissions} />;
+    return <td key={col} className={dimMono} title={milestone}>{milestone}</td>;
+  }
 
   switch (col) {
     case "internal_event": return <td key={col} className={cell}>{displayInternalConversionStage(c, view === "technical")}</td>;

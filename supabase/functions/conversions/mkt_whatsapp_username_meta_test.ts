@@ -63,23 +63,40 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
     return Response.json({ events_received: 1 });
   };
 
-  await sendMktWhatsAppUsernameMeta(db, lead, send);
-  tables.conversions_pixel_configs[0].whatsapp_username_meta_event = "InitiateCheckout";
-  await sendMktWhatsAppUsernameMeta(db, lead, send);
-  tables.conversions_config[0].capi_workspace_settings = { ARS: true };
-  await sendMktWhatsAppUsernameMeta(db, lead, send);
-  assertEquals(sent.length, 0);
+  async function expectOmission(leadId: string, reason: string, currency: string) {
+    const sentBefore = sent.length;
+    await sendMktWhatsAppUsernameMeta(db, { ...lead, leadId, inputTrace: { action: "PLAYER_USERNAME" } }, send);
+    const trace = tables.atrio_meta_journey_events.at(-1)!;
+    assertEquals(trace.delivery_status, "skipped");
+    assertEquals(trace.input_payload, { action: "PLAYER_USERNAME" });
+    assertEquals(trace.response_payload, { reason, currency });
+    assertEquals(trace.request_payload, null);
+    assertEquals(sent.length, sentBefore);
+    return trace;
+  }
 
+  const unmapped = await expectOmission("unmapped", "milestone_not_mapped", "ARS");
+  assertEquals(unmapped.event_name, null);
+  tables.conversions_pixel_configs[0].whatsapp_username_meta_event = "InitiateCheckout";
+  const workspaceDisabled = await expectOmission("ars-capi-off", "workspace_capi_disabled", "ARS");
+  assertEquals(workspaceDisabled.event_name, "InitiateCheckout");
+  tables.conversions_config[0].capi_workspace_settings = { ARS: true };
+  await expectOmission("origin-filtered", "origin_filtered", "ARS");
+  tables.conversions[0].pixel_id = "";
+  await expectOmission("pixel-unavailable", "pixel_unavailable", "ARS");
+  tables.conversions[0].pixel_id = "123456789";
+  tables.conversions_pixel_configs[0].meta_access_token = "";
   tables.conversions[0].from_meta_ads = true;
-  tables.conversions_config[0].capi_workspace_settings = { ARS: false, PYG: true };
-  await sendMktWhatsAppUsernameMeta(db, lead, send);
+  await expectOmission("pixel-capi-off", "pixel_capi_not_configured", "ARS");
+  tables.conversions_pixel_configs[0].meta_access_token = "fixture";
+  const omissionsBefore = tables.atrio_meta_journey_events.length;
+  await sendMktWhatsAppUsernameMeta(db, { ...lead, leadId: "ars-capi-off" }, send);
   assertEquals(sent.length, 0);
-  assertEquals(tables.atrio_meta_journey_events.length, 0);
+  assertEquals(tables.atrio_meta_journey_events.length, omissionsBefore);
+
   tables.conversions_config[0].capi_workspace_settings = { ARS: true, PYG: false };
   tables.conversions[0].currency = "ZZZ";
-  await sendMktWhatsAppUsernameMeta(db, lead, send);
-  assertEquals(sent.length, 0);
-  assertEquals(tables.atrio_meta_journey_events.length, 0);
+  await expectOmission("fallback-pyg", "workspace_capi_disabled", "PYG");
   tables.conversions[0].currency = "ARS";
   await Promise.all([sendMktWhatsAppUsernameMeta(db, lead, send), sendMktWhatsAppUsernameMeta(db, lead, send)]);
   tables.conversions_pixel_configs[0].whatsapp_username_meta_event = "CompleteRegistration";
@@ -88,10 +105,9 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(sent[0].url, "https://graph.facebook.com/v25.0/123456789/events");
   const [event] = sent[0].body.data;
   assertEquals(event.event_name, "InitiateCheckout");
-  assertEquals(event.event_id, tables.atrio_meta_journey_events[0].event_id);
+  const trace = tables.atrio_meta_journey_events.find(row => row.event_id === event.event_id)!;
   assertMatch(event.user_data.ph[0], /^[a-f0-9]{64}$/);
-  assertEquals(tables.atrio_meta_journey_events[0].delivery_status, "sent");
-  const trace = tables.atrio_meta_journey_events[0];
+  assertEquals(trace.delivery_status, "sent");
   assertEquals(trace.conversion_id, lead.conversionId);
   assertEquals(trace.source_milestone, "username_sent");
   assertEquals(trace.request_payload, { data: [{ event_name: event.event_name, event_id: event.event_id,
@@ -107,6 +123,7 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   const mapped = { ...lead, leadId: "mapped-inbox-row" };
   await sendMktWhatsAppUsernameMeta(db, { ...mapped, milestone: "first_message" }, send);
   assertEquals(sent.length, 2);
+  assertEquals(tables.atrio_meta_journey_events.at(-1)?.response_payload, { reason: "milestone_not_mapped", currency: "ARS" });
   await sendMktWhatsAppUsernameMeta(db, { ...mapped, milestone: "requested" }, send);
   await sendMktWhatsAppUsernameMeta(db, { ...mapped, milestone: "sent" }, send);
   assertEquals(sent.slice(2).map((item) => item.body.data[0].event_name), ["Lead", "InitiateCheckout"]);

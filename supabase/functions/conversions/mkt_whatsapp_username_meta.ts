@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { MktUsernameDelivery } from "./mkt_whatsapp_username.ts";
 import { metaJourneyReceipt } from "../_shared/meta-journey-receipt.ts";
+import { normalizeCurrencyCode } from "./shared.ts";
 import { workspaceCapiEnabled } from "./workspace_capi.ts";
 
 export type WhatsappMilestoneMetaEvent = "off" | "Lead" | "CompleteRegistration" | "InitiateCheckout";
@@ -27,11 +28,11 @@ export async function sendMktWhatsAppUsernameMeta(
   const source = conversion.data;
   if (!source?.landing_id || source.promo_code?.toLowerCase() !== lead.promo.toLowerCase()) return;
   const pixel = String(source.pixel_id || source.meta_pixel_id || "");
-  if (!/^\d{5,25}$/.test(pixel)) return;
+  const validPixel = /^\d{5,25}$/.test(pixel);
   const [pixelResult, workspaceResult] = await Promise.all([
-    db.from("conversions_pixel_configs")
+    validPixel ? db.from("conversions_pixel_configs")
       .select("meta_access_token,meta_api_version,meta_ads_only_capi,whatsapp_username_meta_event,whatsapp_milestone_meta_events")
-      .eq("user_id", lead.userId).eq("pixel_id", pixel).maybeSingle(),
+      .eq("user_id", lead.userId).eq("pixel_id", pixel).maybeSingle() : { data: null, error: null },
     db.from("conversions_config").select("capi_workspace_settings,meta_currency")
       .eq("user_id", lead.userId).maybeSingle(),
   ]);
@@ -41,31 +42,45 @@ export async function sendMktWhatsAppUsernameMeta(
   const mapping = settings?.whatsapp_milestone_meta_events as WhatsappMilestoneMetaEvents | null | undefined;
   const mappingKey = milestone === "first_message" ? "first_message"
     : milestone === "requested" ? "username_requested" : "username_sent";
-  const event = mapping
+  const configuredEvent = mapping
     ? mapping[mappingKey]
     : milestone === "sent" ? settings?.whatsapp_username_meta_event : null;
-  if (!settings?.meta_access_token || (event !== "Lead" && event !== "CompleteRegistration" && event !== "InitiateCheckout") ||
-      !workspaceCapiEnabled(workspaceResult.data ?? {}, source.currency)) return;
-  if (settings.meta_ads_only_capi && source.from_meta_ads !== true) return;
-  const fbc = /^fb\.1\.\d{13}\.[A-Za-z0-9_.-]{1,490}$/.test(source.fbc || "") ? source.fbc : "";
-  const fbp = /^fb\.\d\.\d{13}\.\d{1,24}$/.test(source.fbp || "") ? source.fbp : "";
+  const event = configuredEvent === "Lead" || configuredEvent === "CompleteRegistration" ||
+      configuredEvent === "InitiateCheckout" ? configuredEvent : null;
+  let omissionReason: string | null = null;
+  if (!validPixel) omissionReason = "pixel_unavailable";
+  else if (!settings) omissionReason = "pixel_capi_not_configured";
+  else if (!event) omissionReason = "milestone_not_mapped";
+  else if (!workspaceCapiEnabled(workspaceResult.data ?? {}, source.currency)) omissionReason = "workspace_capi_disabled";
+  else if (settings.meta_ads_only_capi && source.from_meta_ads !== true) omissionReason = "origin_filtered";
+  else if (!settings.meta_access_token) omissionReason = "pixel_capi_not_configured";
+
   const eventId = await hash([
     milestone === "sent" ? "whatsapp-mkt-username" : `whatsapp-${milestone}`,
     lead.userId,
     lead.leadId,
   ].join(":"));
-  const phone = await hash(lead.phone);
   const eventFields = { event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat" };
   const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
     event_id: eventId, user_id: lead.userId, landing_id: source.landing_id,
-    pixel_id: pixel, event_name: event, event_time: lead.occurredAt,
+    pixel_id: validPixel ? pixel : "", event_name: event, event_time: lead.occurredAt,
     conversion_id: lead.conversionId, source_milestone: mappingKey,
     input_payload: lead.inputTrace ?? null,
-    request_payload: { data: [eventFields] },
+    request_payload: omissionReason ? null : { data: [eventFields] },
+    ...(omissionReason ? {
+      delivery_status: "skipped",
+      response_payload: {
+        reason: omissionReason,
+        currency: normalizeCurrencyCode(source.currency, workspaceResult.data?.meta_currency),
+      },
+    } : {}),
   }, { onConflict: "event_id", ignoreDuplicates: true }).select("event_id").maybeSingle();
   if (error) throw error;
-  if (!claim) return;
+  if (!claim || omissionReason || !event || !settings) return;
 
+  const fbc = /^fb\.1\.\d{13}\.[A-Za-z0-9_.-]{1,490}$/.test(source.fbc || "") ? source.fbc : "";
+  const fbp = /^fb\.\d\.\d{13}\.\d{1,24}$/.test(source.fbp || "") ? source.fbp : "";
+  const phone = await hash(lead.phone);
   const version = /^v\d{1,3}\.\d{1,2}$/.test(settings.meta_api_version || "")
     ? settings.meta_api_version : "v25.0";
   let httpStatus: number | null = null;
