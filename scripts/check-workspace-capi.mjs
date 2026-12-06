@@ -9,6 +9,7 @@ import {handlerRuntime} from './phase0/handler-runtime.mjs';
 const require=createRequire(join(root,'frontend/package.json'));
 const {createClient}=require('@supabase/supabase-js');
 const owner='19000000-0000-4000-8000-000000000001',other='19000000-0000-4000-8000-000000000002',landing='19000000-0000-4000-8000-000000000003';
+const alternateLanding='19000000-0000-4000-8000-000000000004';
 const db=await localDatabase();let api,app;
 const scalar=q=>db.sql(q).trim().split(/\r?\n/).filter(line=>!/^INSERT \d+ \d+$/.test(line)).at(-1);
 const asOwner=q=>db.sql(`begin;set local role authenticated;set local request.jwt.claim.sub='${owner}';${q};commit;`);
@@ -28,7 +29,8 @@ try{
  db.sql('alter table public.conversions_config drop column capi_workspace_settings;');
  db.sql(read('supabase/migrations/20261026202514_workspace_capi_control.sql'));
  db.sql(`insert into auth.users(id) values('${owner}'),('${other}');insert into public.profiles values('${owner}','client','synthetic-client'),('${other}','client','synthetic-other');
- insert into public.landings values('${landing}','synthetic-landing','${owner}','ARS','19000001','SYNTHETIC');
+ insert into public.landings values('${landing}','synthetic-landing','${owner}','ARS','19000001','SYNTHETIC'),
+ ('${alternateLanding}','synthetic-other-landing','${owner}','PYG','19000001','OTHER');
  insert into public.conversions_config(user_id,pixel_id,meta_access_token,send_contact_capi,send_lead_capi,send_purchase_capi,send_first_purchase_capi,send_repeat_purchase_capi,send_geo_capi,geo_use_ipapi,meta_ads_only_capi) values('${owner}','19000001','synthetic-meta',true,true,true,true,true,false,false,false);
  grant select,insert,update on public.conversions_config to authenticated;grant select on public.profiles to authenticated;`);
  await check('owner can toggle only one workspace; legacy defaults remain enabled',async()=>{
@@ -62,16 +64,28 @@ try{
  const base=()=>({landing_id:landing,landing_name:'synthetic-landing',phone:'00000001',email:'buyer@example.invalid',meta_pixel_id:'19000001',pixel_id:'19000001',event_source_url:'https://example.invalid/synthetic',event_time:Math.floor(Date.now()/1000)});
  const reset=()=>{db.sql('truncate public.purchase_ingest_jobs,public.conversion_inbox,public.purchase_event_claim_keys,public.purchase_event_claims,public.conversion_logs,public.conversions cascade;');app.sent.length=0;app.dbErrors.length=0;};
  for(const currency of ['PYG','ARS'])await check(`${currency}: real Contact/Lead/Purchase requests retain internal conversions and apply the correct workspace`,async()=>{
-  reset();db.sql(`update public.landings set workspace_currency='${currency}';`);
-  for(const action of ['CONTACT','LEAD','PURCHASE']){
-   const r=await app.request('conversions',{...base(),action,event_id:'synthetic-contact-'+currency,action_event_id:'synthetic-'+currency+'-'+action,promo_code:'SYNTHETIC-'+currency,...(action==='PURCHASE'?{amount:12345,transaction_id:'synthetic-'+currency}:{currency})});
-   assert.equal(r.status,action==='PURCHASE'?202:200,JSON.stringify({action,currency,response:r,dbErrors:app.dbErrors,logs:app.logs.slice(-5)}));
+  reset();
+  const otherCurrency=currency==='PYG'?'ARS':'PYG';
+  db.sql(`update public.landings set workspace_currency='${currency}' where id='${landing}';
+   update public.landings set workspace_currency='${otherCurrency}' where id='${alternateLanding}';`);
+  const journey={...base(),event_id:'synthetic-contact-'+currency,promo_code:'SYNTHETIC-'+currency};
+  for(const action of ['CONTACT','LEAD']){
+   const r=await app.request('conversions',{...journey,action,action_event_id:'synthetic-'+currency+'-'+action,currency});
+   assert.equal(r.status,200,JSON.stringify({action,currency,response:r,dbErrors:app.dbErrors,logs:app.logs.slice(-5)}));
   }
+  const leadId=scalar("select id from public.conversions where estado='lead'");
+  assert.ok(leadId);
+  const purchase=await app.request('conversions',{
+   ...journey,action:'PURCHASE',action_event_id:'synthetic-'+currency+'-PURCHASE',amount:12345,transaction_id:'synthetic-'+currency,
+   landing_id:alternateLanding,landing_name:'synthetic-other-landing',
+  });
+  assert.equal(purchase.status,202,JSON.stringify({purchase,dbErrors:app.dbErrors,logs:app.logs.slice(-5)}));
   const worker=await fetch(`${app.base}/functions/v1/conversions?process_purchase_receipts=1`,{method:'POST',headers:{Authorization:'Bearer synthetic-cron'}});
   const workerResult=await worker.json();
   assert.equal(worker.status,200,JSON.stringify(workerResult));
   assert.equal(workerResult.completed,1,JSON.stringify({workerResult,dbErrors:app.dbErrors,logs:app.logs.slice(-5)}));
   assert.equal(scalar("select count(*) from public.conversions where estado='purchase'"),'1');
+  assert.equal(scalar("select id from public.conversions where estado='purchase'"),leadId);
   assert.equal(scalar("select currency from public.conversions where estado='purchase'"),currency);
   const status=currency==='PYG'?'skipped_workspace_capi_disabled':'enviado';
   assert.equal(scalar('select purchase_status_capi from public.conversions'),status);
