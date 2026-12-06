@@ -13,6 +13,12 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder — hito de usuario de WhatsApp rechazado antes de CAPI
+
+**06/12/2026, Argentina.** API2 recibió HTTP 503 de Builder al enviar `PLAYER_USERNAME`. En 24 horas, el receptor registró 5.859 respuestas 503 con `tracking_http_503` distribuidas entre 189 identificadores de evento. La marca `requested` se guardaba antes del fallo. La lectura usada para preparar CAPI pedía `workspace_currency` a `public.conversions`, donde la columna se llama `currency`. En `conversion_inbox` sí existe `workspace_currency`. La consulta fallaba antes de llamar a Meta. La etiqueta `UNKNOWN` proviene del logger y el prefijo `PurchaseTracking` identifica el transporte compartido.
+
+El cambio usa `conversions.currency` para consultar si CAPI está habilitado en la moneda del recorrido. La prueba simula la proyección de columnas de producción, reproduce el fallo anterior y verifica que ARS deshabilitado no envía ni reserva el evento aunque USD esté habilitado. También verifica los tres hitos configurables y la deduplicación del envío. La recepción de compras se verificó por separado y el lote no requiere migraciones.
+
 ## Builder — píxel distinto en una landing publicada y recompras entre gerencias
 
 **04/12/2026, Argentina.** A las 21:15, Builder había omitido cinco leads y cinco compras de una cuenta. Su editor y CAPI mostraban el mismo píxel. La configuración publicada conservaba el anterior y el enlace público todavía lo servía. Al guardar el editor a las 21:30, los tres valores coincidieron. Hasta las 21:32 se registraron dos recorridos nuevos con el píxel correcto. La secuencia exacta de acciones que produjo la diferencia inicial quedó sin determinar. Antes de la corrección, cambiar el píxel predeterminado actualizaba `landings.pixel_id` y podía dejar desactualizado `landing_config.tracking.pixelId`. Para diagnosticar una repetición, comparar esos dos campos con el HTML público y con el píxel del contacto. El estado CAPI y el acuse del envío permiten verificar por separado la entrega a Meta.

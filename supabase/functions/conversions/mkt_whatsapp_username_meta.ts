@@ -20,7 +20,7 @@ export async function sendMktWhatsAppUsernameMeta(
 ) {
   if (lead.occurredAt < Math.floor(Date.now() / 1000) - 7 * 86400) return;
   const conversion = await db.from("conversions")
-    .select("landing_id,promo_code,pixel_id,meta_pixel_id,fbc,fbp,from_meta_ads,workspace_currency,test_event_code")
+    .select("landing_id,promo_code,pixel_id,meta_pixel_id,fbc,fbp,from_meta_ads,currency,test_event_code")
     .eq("id", lead.conversionId).eq("user_id", lead.userId).maybeSingle();
   if (conversion.error) throw conversion.error;
   const source = conversion.data;
@@ -44,7 +44,7 @@ export async function sendMktWhatsAppUsernameMeta(
     ? mapping[mappingKey]
     : milestone === "sent" ? settings?.whatsapp_username_meta_event : null;
   if (!settings?.meta_access_token || (event !== "Lead" && event !== "CompleteRegistration" && event !== "InitiateCheckout") ||
-      workspaceResult.data?.capi_workspace_settings?.[source.workspace_currency] === false) return;
+      workspaceResult.data?.capi_workspace_settings?.[source.currency] === false) return;
   if (settings.meta_ads_only_capi && source.from_meta_ads !== true) return;
   const fbc = /^fb\.1\.\d{13}\.[A-Za-z0-9_.-]{1,490}$/.test(source.fbc || "") ? source.fbc : "";
   const fbp = /^fb\.\d\.\d{13}\.\d{1,24}$/.test(source.fbp || "") ? source.fbp : "";
