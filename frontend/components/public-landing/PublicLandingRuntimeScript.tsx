@@ -196,12 +196,19 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         error.hidden = !message;
       }
 
+      function accountRetryMessage(button) {
+        var cta = button || document.querySelector("[data-public-landing-rest-label]");
+        var label = String((cta && getRestButtonText(cta)) || cfg.ctaText || "").trim();
+        var action = label ? 'Tocá «' + label + '» otra vez' : "Tocá el botón otra vez";
+        return "Se cortó la conexión antes de terminar. " + action + ": seguimos desde donde quedó, sin volver a cargar tus datos.";
+      }
+
       function failTemplate7(button) {
         if (window.__entryFunnel) window.__entryFunnel.emit("entry_error", { error_code: "account_unavailable" });
         clickLocked = false;
         button.disabled = false;
         setButtonText(button, getRestButtonText(button));
-        setTemplate7Error("Tu acceso sigue pendiente. Tocá el botón para continuar con el mismo intento.");
+        setTemplate7Error(accountRetryMessage(button));
       }
 
       function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params) {

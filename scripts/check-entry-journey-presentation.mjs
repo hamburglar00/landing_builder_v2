@@ -97,8 +97,11 @@ try{
    }
    await page.setContent(gateway.renderGatewayEntryTransition(provider,{active:true,brand:override}));
    const connecting = await measure();
-   sameStatusAppearance(connecting, preparation, provider+' connecting '+viewport.width);
-   assert.equal(await page.locator('[data-entry-title]').innerText(),'Conectando con tu asesor…');
+   assert.equal(connecting.background,preparation.background,provider+" chat canvas");
+   assert.equal(connecting.logo.width,0,provider+" connecting uses the chat indicator");
+   assert.equal(connecting.overflow,false);
+   assert.match(connecting.font,/700 14px/);
+   assert.equal(await page.locator('[data-entry-title]').innerText(),'Abriendo tu chat…');
    assert.equal(await page.locator('[data-entry-progress]').isVisible(),false);
    await page.emulateMedia({reducedMotion:'reduce'});
    assert.equal(await page.locator('.entry-progress-fill').evaluate(el=>getComputedStyle(el).animationDuration),'0s');

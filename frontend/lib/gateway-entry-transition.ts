@@ -43,7 +43,7 @@ export function gatewayPreparationTheme(provider: string, override?: EntryBrandO
   };
 }
 
-// Indicative motion flows quickly toward 70%, then slows as it approaches 90%.
+// Creation stays below completion until the account is confirmed.
 // Preparation resumes at 90%; connecting can creep toward 98%. None of these
 // animations gates readiness or navigation, and only real readiness completes it.
 export const ENTRY_PROGRESS_CSS = `
@@ -55,7 +55,7 @@ export const ENTRY_PROGRESS_CSS = `
 .entry-progress[data-start="continuation"][data-phase="connecting"] .entry-progress-fill{animation:entry-progress-connect 16s linear both}
 .entry-progress[data-phase="complete"] .entry-progress-fill{animation:none;transform:scaleX(1)}
 .entry-progress[data-paused="true"] .entry-progress-fill{animation-play-state:paused}
-@keyframes entry-progress-wait{0%{transform:scaleX(.06)}8%{transform:scaleX(.7)}20%{transform:scaleX(.81)}38%{transform:scaleX(.86)}60%{transform:scaleX(.89)}100%{transform:scaleX(.9)}}
+@keyframes entry-progress-wait{0%{transform:scaleX(.06)}11.11%{transform:scaleX(.35)}22.22%{transform:scaleX(.6)}44.44%{transform:scaleX(.8)}100%{transform:scaleX(.92)}}
 @keyframes entry-progress-connect{0%{transform:scaleX(.9)}20%{transform:scaleX(.94)}45%{transform:scaleX(.96)}75%{transform:scaleX(.975)}100%{transform:scaleX(.98)}}
 @media(prefers-reduced-motion:reduce){.entry-progress .entry-progress-fill{animation:none!important}}
 `;
@@ -83,12 +83,17 @@ export function renderGatewayEntryTransition(provider: string, options: { active
   const showLogoImmediately = options.active && (stage === "verifying" || stage === "connecting");
   const fallbackLogo = escape(logo.replace(/\.avif$/, ".webp"));
   const image = `<img data-entry-logo data-src="${fallbackLogo}"${showLogoImmediately ? ` src="${fallbackLogo}"` : ""} alt="${escape(brand.name)}" width="320" height="320">`;
-  const title = stage === "verifying" ? "" : stage === "creating" ? "Creando tu cuenta…" : "Conectando con tu asesor…";
+  const title = stage === "verifying" ? "" : stage === "creating" ? "Creando tu cuenta…" : "Abriendo tu chat…";
   return `<style id="gateway-entry-transition-style">
 html:has(#gateway-entry-transition:not([hidden])),body:has(#gateway-entry-transition:not([hidden])){background-color:var(--gateway-page-background,var(--gateway-entry-canvas,${brand.background}))!important;color-scheme:dark}
 #gateway-entry-transition[data-stage="creating"],#gateway-entry-transition[data-stage="preparing"]{background:var(--entry-background,${brand.background})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 #gateway-entry-transition{position:fixed!important;inset:0!important;z-index:2147483500!important;display:grid!important;place-items:center!important;margin:0!important;padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))!important;background:var(--entry-background,${brand.background})!important;backdrop-filter:none;-webkit-backdrop-filter:none;color:#fff!important;font:16px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;text-align:center!important;overflow:auto!important;overscroll-behavior:contain}
 #gateway-entry-transition{outline:none}#gateway-entry-transition[hidden]{display:none!important}#gateway-entry-transition *{box-sizing:border-box}#gateway-entry-transition .entry-content{width:min(100%,430px);margin:auto}#gateway-entry-transition picture{display:block}#gateway-entry-transition [data-entry-logo]{display:block;width:min(78vw,320px);height:min(78vw,320px,34svh);object-fit:contain;margin:0 auto;filter:drop-shadow(0 8px 24px var(--entry-glow,${brand.glow}))}#gateway-entry-transition h2,form [data-template7-creating]{${ENTRY_TITLE_STYLE}}#gateway-entry-transition h2{margin:20px 0 9px;min-block-size:1.2em;text-wrap:balance}#gateway-entry-transition p{${ENTRY_DETAIL_STYLE};max-width:36ch;margin:0 auto;text-wrap:balance}#gateway-entry-transition:is([data-stage="creating"],[data-stage="preparing"]) p{color:#fff}#gateway-entry-transition .entry-spinner{display:block;width:42px;height:42px;border:4px solid var(--entry-track,#f6c84b33);border-top-color:var(--entry-accent,#f6c84b);border-radius:50%;margin:26px auto 0;animation:gateway-entry-spin .8s linear infinite}#gateway-entry-transition .entry-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:24px}#gateway-entry-transition .entry-actions[hidden],#gateway-entry-transition .entry-spinner[hidden]{display:none!important}#gateway-entry-transition button{appearance:none;cursor:pointer;padding:11px 16px;border:1px solid var(--entry-accent,#f6c84b);border-radius:12px;background:var(--entry-button-fill,var(--entry-accent,#f6c84b));color:var(--entry-accent-text,#171105);font:700 13px ${ENTRY_FONT}}#gateway-entry-transition button[data-entry-continue]{background:transparent;color:var(--entry-accent,#f6c84b)}#gateway-entry-transition button:focus-visible{outline:2px solid #fff;outline-offset:3px}@keyframes gateway-entry-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gateway-entry-transition .entry-spinner{animation-duration:1.8s}}
+#gateway-entry-transition[data-stage="connecting"] .entry-logo-halo{display:none}
+#gateway-entry-transition[data-stage="connecting"] .entry-content::before{content:"";display:block;width:38px;height:38px;box-sizing:border-box;margin:0 auto 14px;border:3px solid #ffffff40;border-top-color:white;border-radius:50%;animation:chat-opening-spin .8s linear infinite}
+#gateway-entry-transition[data-stage="connecting"] h2{margin:0;font:700 14px/1.4 system-ui;color:white}
+#gateway-entry-transition[data-stage="connecting"] p:empty{display:none}
+@keyframes chat-opening-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gateway-entry-transition[data-stage="connecting"] .entry-content::before{animation:none}}
 ${ENTRY_LOGO_HALO_CSS}${ENTRY_PROGRESS_CSS}</style><div id="gateway-entry-transition" role="status" aria-live="polite" tabindex="-1" data-stage="${stage}" data-palette="${brand.background}" style="--entry-background:${brand.background};--entry-accent:${accent};--entry-primary:${brand.primary};--entry-track:${accent}26;--entry-accent-text:${accentText};--entry-button-fill:${brand.buttonFill};--entry-glow:${brand.glow}"${options.active ? "" : " hidden"}><div class="entry-content"><div class="entry-logo-halo">${brand.logo.endsWith(".avif") ? `<picture><source data-entry-source data-srcset="${escape(logo)}"${showLogoImmediately ? ` srcset="${escape(logo)}"` : ""} type="image/avif">${image}</picture>` : image}</div><h2 data-entry-title>${title}</h2><p data-entry-description></p>${renderEntryProgress(stage)}<div class="entry-actions" hidden><button data-entry-retry type="button">Reintentar conexión</button><button data-entry-continue type="button">Continuar al chat</button></div></div></div>`;
 }
 
@@ -145,7 +150,7 @@ function createGatewayEntryTransition(root) {
       title.textContent="";description.textContent="";
       timer=setTimeout(function(){title.textContent="Verificando tu cuenta…"},300);
     }else{
-      title.textContent=stage==="creating"?"Creando tu cuenta…":stage==="connecting"?"Conectando con tu asesor…":"Ingresando a tu cuenta…";
+      title.textContent=stage==="creating"?"Creando tu cuenta…":stage==="connecting"?"Abriendo tu chat…":"Ingresando a tu cuenta…";
       description.textContent="";
     }
     root.querySelectorAll("[data-entry-source]").forEach(function(el){el.srcset=el.dataset.srcset});

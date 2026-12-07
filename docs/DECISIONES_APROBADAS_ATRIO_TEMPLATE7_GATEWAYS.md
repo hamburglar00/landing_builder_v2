@@ -2034,3 +2034,26 @@ Builder vincula el primer mensaje firmado con el contacto de la promoción y gua
 Si una compra llega antes del primer mensaje firmado de la promoción, Builder registra quién informó el pago y permite identificar al dueño del contacto después. El mensaje que solo coincide por teléfono y horario registra el hito según el flujo habitual. El dueño del contacto se confirma con el código exacto de la promoción. Al registrarlo, la compra conserva su clasificación, identificador y destino CAPI.
 
 Los identificadores se verifican con la firma de API2 sobre el destino y el cuerpo exacto del mensaje. Los emisores anteriores siguen el circuito histórico. Para habilitar esta función en producción, primero se aplican `20261205052732_pbadmin_commercial_contact_origin.sql` y `20261205055634_protect_pbadmin_purchase_sender.sql`, luego se publican `conversions` y `retry-failed-conversions`, y por último se habilita el emisor de API2 con la clave compartida de la integración. Las compras históricas conservan su clasificación y su estado de envío.
+
+## 7 de diciembre de 2026 · De Template 9 al chat utilizable
+
+La persona que toca el CTA espera crear una cuenta y hablar con el asesor para cargar. En Builder y en la landing clásica, un corte recuperable indica qué botón volver a tocar usando su etiqueta real. El reintento conserva el intento original. Los cuatro gateways muestran el avance hasta recibir las credenciales. Si la creación demora, avisan a los 6 y 12 segundos y ofrecen reintentar a los 25. El límite global sigue siendo 120 segundos.
+
+La cuenta creada tiene un único título. La clave y el usuario se recuperan en **Mi perfil**. Facebook e Instagram en Android ofrecen **Abrir en el navegador**. La confirmación nativa sigue a cargo de la aplicación. **Continuar acá** está disponible como alternativa en el diálogo. Al volver desde Chrome se ofrece **Volver a mi cuenta**. El traspaso, la entrada y el widget usan «Abriendo tu chat…» y el tema del gateway correspondiente.
+
+El traspaso puede preparar una bienvenida privada de corta duración y adelantar la consulta del destino bancario de la cuenta vinculada. La entrada visible comprueba que siguen vigentes el jugador, la conversación y la plantilla antes de registrar la bienvenida. El historial de mensajes y la medición de llegada se generan en la entrada visible. Al copiar, el servidor verifica el CBU vigente. La indicación «está escribiendo…» dura como máximo cuatro segundos y la guía de comprobantes se abre por elección del jugador.
+
+En Android se omite el precalentamiento del iframe del navegador interno cuando está previsto saltar a otro navegador. La cuenta confirmada por el casino es necesaria para vincular la identidad y emitir el pase. Se conservó ese orden. En una preparación pública observada en Chrome hubo tres solicitudes de telemetría y ninguna se superpuso con una carga de iframe medida. Se conservó el envío de los eventos.
+
+### Verificación del lote local
+
+En el Android físico se probó el campo de nombre del formulario local dentro de Facebook. Abrió el teclado sin hoja de autocompletado. Con la cuenta de prueba existente se comprobó el aviso nativo y la apertura de Chrome. Con el componente nuevo y un pase ficticio se comprobó que al regresar a Facebook se ofrecen «Volver a mi cuenta» y «Continuar acá». En la prueba local de copia se usaron datos bancarios ficticios y se comprobó que la guía seguía cerrada.
+
+Una corrida por entorno, en el mismo teléfono, con respuestas de proveedor simuladas. Tiempos desde **Continuar** hasta el chat utilizable y el botón de CBU listo para copiar, respectivamente.
+
+| Entorno | Base local | Lote local |
+| --- | --- | --- |
+| Facebook en Android | 3,39 s / 3,46 s | 3,55 s / 3,61 s |
+| Chrome en Android | 3,36 s / 3,42 s | 3,72 s / 3,81 s |
+
+Estas corridas sirven para reproducir el recorrido. Queda por medir el efecto de la preparación anticipada con latencias reales de PBAdmin y del casino después del despliegue. Las 16 capturas comparativas de 720 × 1600 están en la carpeta de evidencia del plan. El cierre de producción requiere publicar los cuatro gateways, incluido el Worker de Multi Skin, y verificar la versión servida de sus recursos. La migración de preparación privada se aplica en Atrio y NexoBet antes de publicar los chats.

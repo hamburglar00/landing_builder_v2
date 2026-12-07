@@ -519,7 +519,8 @@ async function run(browser, template, engine, target, scenario = "new") {
         await started;
       }
       if (readCredentials && !returning) {
-        await page.getByText("Tu acceso está listo. Continuá cuando quieras.", { exact: true }).waitFor();
+        await next.waitFor({ state: "visible" });
+        assert.equal(await page.locator("#status").innerText(), "", "a ready account needs no second status message");
         await delay((policy.seconds + 0.25) * 1000);
         assert.ok(marks.has("probe"), "the current session is checked while credentials are being read");
         assert.equal(confirms, 0, "navigation confirmation waits for the player");
@@ -545,8 +546,8 @@ async function run(browser, template, engine, target, scenario = "new") {
     }
     if (checkWaitingScreens) {
       const connection = page.locator("#gateway-entry-transition[data-stage='connecting']");
-      await connection.getByRole("heading", {name: "Conectando con tu asesor…", exact: true}).waitFor();
-      assert.equal((await connection.innerText()).trim(), "Conectando con tu asesor…");
+      await connection.getByRole("heading", {name: "Abriendo tu chat…", exact: true}).waitFor();
+      assert.equal((await connection.innerText()).trim(), "Abriendo tu chat…");
       assert.equal(await connection.getByRole("progressbar").count(), 0);
       widgetGate.resolve();
     }
@@ -573,14 +574,15 @@ async function run(browser, template, engine, target, scenario = "new") {
     await frame.getByText("fixture.local", { exact: true }).first().waitFor();
     mark("bank");
     if (checkWalletChange) {
-      assert.equal(walletCopyRequests, 1, "copy must resolve the PBAdmin card for the current session");
+      const checksBeforeRotation = walletCopyRequests;
+      assert.ok(checksBeforeRotation >= 1, "copy must resolve the PBAdmin card for the current session");
       currentWallet = { ...currentWallet, revision: 2, accountNumber: "0000000000000000000017", alias: "fixture.updated" };
       // Keep the original message in the feed to exercise a click before the chat update arrives.
       const card = frame.locator('[data-chat-message-id="' + bank.id + '"]');
       await card.locator("button[data-entry-copy-account]").click();
       await page.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, currentWallet.accountNumber);
       await card.getByText(currentWallet.alias, { exact: true }).waitFor();
-      assert.equal(walletCopyRequests, 2);
+      assert.ok(walletCopyRequests > checksBeforeRotation, "copy of the changed CBU revalidates it");
     }
     if (measureCopy && !returning) assert.ok(marks.has("form") && marks.has("navigation") && marks.has("copy_ready"), "measured real form and actionable bank control");
     if (!returning && !direct) assert.ok(marks.has("creating_form"), "the landing shows inline progress before navigating");

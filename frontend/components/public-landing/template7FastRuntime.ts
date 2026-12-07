@@ -225,7 +225,7 @@ export function buildTemplate7FastRuntime(
             if(window.__T7_RETURN_CHECK__)window.__T7_RETURN_CHECK__.dismiss();
             if(template7Transition)template7Transition.finish();
             var nameField=document.querySelector('[data-template7-name]');if(nameField)nameField.value=name;
-            setTemplate7Error('Tu acceso sigue pendiente. Podés retomar el mismo intento sin volver a completar tus datos.');
+            setTemplate7Error(accountRetryMessage());
           });
         }
         Promise.all([window.__LB_IDENTITY_READY__ || Promise.resolve(), ensureAtrioPromise()]).then(function (values) {
@@ -312,7 +312,7 @@ export function buildTemplate7FastRuntime(
           template7PendingIdentityClick = null;
           pending.disabled = false;
           if (template7IdentityReady) handleCtaClick(pending);
-          else { window.__T7_ENTRY_STARTED__ = false; clickLocked = false; if(window.__T7_SET_FORM_BUSY__)window.__T7_SET_FORM_BUSY__(pending,false); if (template7Transition) template7Transition.finish(); setTemplate7Error("No pudimos recuperar tu acceso. Intentá nuevamente."); }
+          else { window.__T7_ENTRY_STARTED__ = false; clickLocked = false; if(window.__T7_SET_FORM_BUSY__)window.__T7_SET_FORM_BUSY__(pending,false); if (template7Transition) template7Transition.finish(); setTemplate7Error(accountRetryMessage(pending)); }
         }
       }
       if (!template7IdentityReady) window.__LB_IDENTITY_READY__.then(releaseTemplate7Identity, function () { releaseTemplate7Identity(false); });
