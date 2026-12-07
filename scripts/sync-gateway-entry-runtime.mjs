@@ -13,12 +13,16 @@ const shell=await readFile(productPath('landing-autologuin','src/lib/gateway-ent
 const guard=shell.split('export const GATEWAY_CASINO_FRAME_GUARD = `')[1].split('`;')[0].replaceAll('\r\n','\n');
 const canonicalClient=(await readFile(productPath(repos[0],'public/gateway-client.js'),'utf8')).replaceAll('\r\n','\n');
 const timingPattern=/    \/\/ Shared agency timing reader\.[\s\S]*?    \/\/ End shared agency timing reader\./;
+const resumePattern=/  \/\/ Shared Safari lobby resume\.[\s\S]*?  \/\/ End shared Safari lobby resume\./;
+const resume=canonicalClient.match(resumePattern)?.[0];
+if(!resume)throw Error('Missing canonical Safari lobby resume');
 const timings=canonicalClient.match(timingPattern)?.[0];
 if(!timings)throw Error('Missing canonical agency timing reader');
 for(const repo of repos){
  const file=productPath(repo,'public/gateway-client.js');let source=(await readFile(file,'utf8')).replaceAll('\r\n','\n');
  if(!timingPattern.test(source)||!source.includes('      onAgencyTiming(event.data);'))throw Error('Missing agency timing hooks: '+repo);
- const synced=source.replace(timingPattern,()=>timings);
+ if(!resumePattern.test(source))throw Error('Missing Safari lobby resume: '+repo);
+ const synced=source.replace(timingPattern,()=>timings).replace(resumePattern,()=>resume);
  if(synced!==source){
   if(process.argv.includes('--check'))throw Error('Agency timing reader drift: '+repo);
   source=synced;await writeFile(file,source);

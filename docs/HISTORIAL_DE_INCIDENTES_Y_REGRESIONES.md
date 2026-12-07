@@ -413,3 +413,13 @@ Se verificaron los cuatro casos de integración de Builder, los 53 casos de Land
 La suite de extensiones de Panel3 pasó 45 casos y se detuvo esperando el texto «14 gateways». El checkout aislado de la versión anterior reprodujo el mismo fallo después de los mismos 45 casos.
 
 Commits locales de este lote en los otros proyectos. Landing Clásica `88faf1f`, Atrio `14e9f9c`, NexoBet `3d6e3bb`, Panel3 `f74bdd0`, API2 `8ce7b84f`, Rey de Ases `61a9145`, Ases del Norte `837f44d`, Ganamos NET `17de91c` y Ganamos+ `2828b1b`.
+
+## 2026-12-07 · Recarga del inbox del asesor y regreso a Safari
+
+En Chrome, con la sesión del asesor abierta, una recarga de producción volvió a mostrar los filtros y las conversaciones en unos 3,3 segundos. La espera de varios minutos informada por el usuario no se reprodujo en esa medición. El código montaba dos copias del inbox y mantenía las dos suscripciones y sus consultas incluso cuando una copia estaba oculta.
+
+Atrio ahora monta una sola copia. El inbox de Atrio y NexoBet carga las respuestas rápidas que necesita el chat y difiere los datos de Configuración hasta entrar en esa sección. Obtiene el proveedor junto con la conversación y pide únicamente la última conexión del campo de metadatos. Las claves foráneas de ambas relaciones se comprobaron en los dos esquemas desplegados. La indicación de carga usa la presentación existente.
+
+La recuperación del lobby tras una pausa larga en Safari usa el ingreso normal en los cuatro gateways. La prueba local en WebKit y Chromium ejercita el ciclo de visibilidad, la vuelta desde el historial, el chat abierto y una partida en curso. La medición posterior al despliegue y la comprobación con Safari en un iPhone físico quedan pendientes.
+
+Commits locales de esta corrección de recarga. Atrio `7567b337`, NexoBet `ffa2824`, Rey de Ases `2fef485`, Ases del Norte `291cda9`, Ganamos NET `b86950a` y Ganamos+ `ae2617a`. La medición de 3,3 segundos corresponde a la versión que ya estaba publicada.

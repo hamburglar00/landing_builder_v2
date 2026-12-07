@@ -2061,3 +2061,9 @@ Estas corridas sirven para reproducir el recorrido. Queda por medir el efecto de
 El indicador «está escribiendo…» aparece en la primera entrada visible si la conversación sigue pendiente, está vacía y el asesor tiene habilitada una bienvenida. La configuración se vuelve a leer incluso al reutilizar una preparación. La entrada visible decide el mensaje definitivo.
 
 Para desplegar este lote, publicar primero la consulta de totales de API2. En Atrio y NexoBet aplicar `20261207045418_prepare_visible_chat_welcome.sql` y después `20261207054209_gateway_welcome_expected.sql` antes de publicar los chats. Si API2 solo informa el total retirado, el asesor puede verlo. Las cargas disponibles únicamente en la conversación se identifican con «En este chat». El resultado se calcula cuando ambos totales provienen de la misma cuenta en API2.
+
+## Regreso al lobby desde Safari
+
+En los cuatro gateways, después de cinco minutos en segundo plano, el lobby vuelve a pedir su página al servidor con la sesión vigente. La vuelta breve conserva la pantalla. Si el jugador dejó el chat abierto, el refresco espera hasta minimizarlo, para conservar el mensaje o comprobante que esté preparando. Una partida abierta continúa en su propia pantalla. El regreso al lobby minimizado conserva esa elección.
+
+El ingreso usa el mismo control de sesión que la recarga manual. Casino y chat vuelven a resolverse juntos para la cuenta actual del navegador. La reanudación no registra cuentas ni reenvía operaciones.

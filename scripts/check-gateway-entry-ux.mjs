@@ -33,14 +33,19 @@ for (const [engine, browserType] of [["Chromium", playwright.chromium], ["WebKit
           const url = new URL(route.request().url());
           if (url.pathname === "/api/preparations/complete") { accounts++; return route.fulfill({ json: { username: "fixtureplayer", continuation_token: "c1.fixture", entry_token: "ge1.fixture", handoff_url: "https://fixture.test/start?t=fixture" } }); }
           if (url.pathname === "/start") { starts++; assert.equal(route.request().headers().accept, "application/json"); return route.fulfill({ json: { username: "fixtureplayer", password: "fixture-password", entry_confirmation: "ge1.confirmed", entry_id: "fixture-entry", redirect_url: "https://fixture.test/home", entry_wait: { enabled: true, seconds: 60, continueButtonEnabled: true } } }); }
-          if (url.pathname === "/api/session/recover") { confirmations++; cookieRequested = true; await cookieGate; return route.fulfill({ json: { active: true, entry_confirmed: true, entry_id: "fixture-entry" } }); }
+          if (url.pathname === "/api/session/recover") {
+            if (route.request().postDataJSON().check_only !== true) {
+              confirmations++; cookieRequested = true; await cookieGate;
+            }
+            return route.fulfill({ json: { active: true, entry_confirmed: true, entry_id: "fixture-entry" } });
+          }
           if (url.pathname === "/api/session/credentials") throw Error("Entry must reuse /start credentials");
           if (url.pathname === "/home") return route.fulfill({ contentType: "text/html", body: "<p>Ingreso confirmado</p>" });
           if (url.pathname === "/logo.webp") return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180"><circle cx="120" cy="90" r="64" fill="none" stroke="#f6c84b" stroke-width="3"/><text x="120" y="100" fill="#f6c84b" font-size="24" text-anchor="middle">Fixture</text></svg>' });
           return route.fulfill({ contentType: "text/html", body: asset.renderPreparationPage(classic ? "classic-fixture" : "p1.fixture", theme) });
         });
         await page.goto("https://fixture.test/prepare");
-        await page.getByRole("button", { name: "Continuar a la plataforma", exact: true }).waitFor();
+        await page.getByRole("button", { name: "Continuar a mi cuenta", exact: true }).waitFor();
         await page.locator("#password").filter({hasText:"fixture-password"}).waitFor();
         assert.equal(await page.getByRole("button", {name:"Copiar clave",exact:true}).isEnabled(), true);
         const next = page.locator("#continue");
@@ -48,7 +53,7 @@ for (const [engine, browserType] of [["Chromium", playwright.chromium], ["WebKit
         catch (error) { await page.screenshot({ path: path.join(artifact, engine + "-" + asset.repo + "-continue-error.png") }); console.log(JSON.stringify({ engine, repo: asset.repo, classic, html: await page.locator("main").innerHTML() })); throw error; }
         assert.equal(await next.isDisabled(), true);
         assert.equal(await next.getAttribute("aria-busy"), "true");
-        assert.equal(await next.textContent(), "Preparando tu ingreso…");
+        assert.equal(await next.textContent(), "Abriendo tu cuenta…");
         assert.notEqual(await next.evaluate(el => getComputedStyle(el, "::before").animationName), "none");
         assert.equal(new URL(page.url()).pathname, "/prepare");
         await next.evaluate(el => el.click());
@@ -215,7 +220,7 @@ for (const [engine, browserType] of [["Chromium", playwright.chromium], ["WebKit
             assert.equal(closedLayout.backdropFilter,"none","Desktop overlay avoids a fullscreen backdrop filter");
           } else {
             assert.equal(closedLayout.width,0,"Touch and compact viewports retain the zero-size closed surface");
-            assert.ok(closedLayout.backdropFilter.includes("blur(4px)"),"Touch viewports retain their existing blur");
+            assert.equal(closedLayout.backdropFilter, "none", "Closing the chat removes the receipt guide blur on touch devices");
           }
         }
         assert.equal(frameNavigations, 1); assert.equal(sdkRequests, 0); assert.equal(await page.evaluate(() => window.providerClicks), 2); assert.deepEqual(errors, []);
@@ -266,8 +271,8 @@ for (const [engine, browserType] of [["Chromium", playwright.chromium], ["WebKit
         await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.querySelector("#gateway-chat-shell").dataset.motion === "closed");
         assert.equal(await shell.getAttribute("data-motion"), "closed");
-        // The invitation uses the same centered brand header in every gateway.
-        await page.frameLocator("#gateway-chat-shell iframe").locator("body").evaluate(() => parent.postMessage({source:"atrio-widget",type:"atrio.widget.invitation",invitation:{id:"fixture-profile-20261027",action:"complete_profile",title:"COMPLETAR PERFIL",body:"Completá los datos que faltan en tu perfil."}},"https://fixture.test"));
+        // Promotion dialogs belong to the gateway; the profile form opens inside the chat.
+        await page.frameLocator("#gateway-chat-shell iframe").locator("body").evaluate(() => parent.postMessage({source:"atrio-widget",type:"atrio.widget.invitation",invitation:{id:"fixture-promo-20261027",action:"promotion",title:"PROMOCIÓN",body:"Hay una promoción disponible."}},"https://fixture.test"));
         await page.getByRole("dialog").waitFor();
         const brand = await page.locator(".gateway-app-notice-brand").evaluate(el => {
           const box=el.getBoundingClientRect(), mark=el.querySelector(".gateway-app-notice-mark").getBoundingClientRect();
