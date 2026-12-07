@@ -23,25 +23,37 @@ async function main() {
         import ConversionFiltersModal from "./components/conversiones/ConversionFiltersModal";
         import { useConversionStatsFilters } from "./components/conversiones/useConversionStatsFilters";
         import { conversionAttributionOptions, matchesConversionAttributionFilters } from "./components/conversiones/attributionFilters";
+        import { GerenciasAssignmentSummary } from "./components/landing/GerenciasAssignmentSummary";
+        import { selectedConversionEvent } from "./components/conversiones/conversionCapiColumns";
+        const states = ["contact", "lead", "purchase", "purchase", "registration"];
         const rows = [
           { id: 1, from_meta_ads: true, facebook: "Cuenta A", campana: "Octubre", utm_campaign: "Anterior", conjunto: "Grupo 1", anuncio: "Video" },
           { id: 2, from_meta_ads: true, facebook: "Cuenta B", utm_campaign: "Octubre", conjunto: "Grupo 2", anuncio: "Video" },
           { id: 3, from_meta_ads: true, facebook: "Cuenta B", campana: "Octubre", conjunto: "Grupo 1", anuncio: "Imagen" },
           { id: 4, from_meta_ads: true, facebook: "Cuenta A", campana: "Otra", conjunto: "Grupo 1", anuncio: "Video" },
           { id: 5, from_meta_ads: false },
-        ];
+        ].map((row, index) => ({ ...row, estado: states[index] }));
         const attributionOptions = conversionAttributionOptions(rows);
         function Fixture() {
           const f = useConversionStatsFilters();
           const [manager, setManager] = useState("__all__");
+          const [table, setTable] = useState(false);
+          const [event, setEvent] = useState("__all__");
+          const [draftEvent, setDraftEvent] = useState("__all__");
           return <>
-            <button id="open" onClick={f.openStatsFilterModal}>Aplicar filtros</button>
+            <GerenciasAssignmentSummary selectionMode="weighted_quota" gerencias={[
+              {id: 101, gerencia_id: 82, nombre: "Conectada"},
+              {id: 102, gerencia_id: 93, nombre: "Desconectada"},
+            ]} assignments={[101, 102].map(gerencia_id => ({ gerencia_id, phoneKind: "mkt", phoneMode: "random",
+              weight: 4, intervalStartHour: 8, intervalEndHour: 15 }))} />
+            <button id="tab" onClick={() => setTable(value => !value)}>{table ? "Estadísticas" : "Tabla"}</button>
+            <button id="open" onClick={() => { setDraftEvent(event); f.openStatsFilterModal(); }}>Aplicar filtros</button>
             <button id="clear" onClick={f.clearAllStatsFilters}>Limpiar filtros</button>
             <output id="results">{JSON.stringify({
-              ids: rows.filter(row => (f.statsFromMetaAdsFilter === "__all__" || row.from_meta_ads === (f.statsFromMetaAdsFilter === "true")) && matchesConversionAttributionFilters(row, f.statsCampaignFilter, f.statsAdSetFilter, f.statsAdFilter, f.statsFacebookFilter)).map(row => row.id),
+              ids: rows.filter(row => (!table || event === "__all__" || selectedConversionEvent(row) === event) && (f.statsFromMetaAdsFilter === "__all__" || row.from_meta_ads === (f.statsFromMetaAdsFilter === "true")) && matchesConversionAttributionFilters(row, f.statsCampaignFilter, f.statsAdSetFilter, f.statsAdFilter, f.statsFacebookFilter)).map(row => row.id),
               count: f.statsFiltersCount, applied: f.hasStatsFiltersApplied,
             })}</output>
-            {f.statsFilterModalOpen && <ConversionFiltersModal title="Filtros" manager={{
+            {f.statsFilterModalOpen && <ConversionFiltersModal title="Filtros" currentMetaEvent={table ? {value: draftEvent, onChange: setDraftEvent} : undefined} manager={{
               value: manager, onChange: setManager,
               options: [{value:"76",label:"Pepito"}, {value:"98",label:"Ana"}],
             }} draft={{
@@ -60,13 +72,36 @@ async function main() {
               sourcePlatform: f.setDraftSourcePlatformFilter, sex: f.setDraftSexoFilter,
               facebook: f.setDraftFacebookFilter,
               campaigns: f.setDraftCampaignFilter, adSets: f.setDraftAdSetFilter, ads: f.setDraftAdFilter,
-            }} onClose={() => f.setStatsFilterModalOpen(false)} onApply={f.applyStatsFilters} />}
+            }} onClose={() => f.setStatsFilterModalOpen(false)} onApply={() => { if (table) setEvent(draftEvent); f.applyStatsFilters(); }} />}
           </>;
         }
         createRoot(document.getElementById("root")).render(<Fixture />);
       `,
     },
     bundle: true, write: false, platform: "browser", format: "iife",
+    plugins: [{ name: "redirection-connections", setup(build) {
+      build.onResolve({ filter: /^@\/lib\/supabaseClient$/ }, () => ({ path: "phones", namespace: "fixture" }));
+      build.onLoad({ filter: /^phones$/, namespace: "fixture" }, () => ({ contents: `
+        export const supabase = { from(table) {
+          if (table !== "gerencia_phones") throw new Error("Unexpected query");
+          return this;
+        }, select(column) {
+          if (column !== "gerencia_id") throw new Error("Unexpected column");
+          return this;
+        }, in(column, ids) {
+          if (column !== "gerencia_id" || String(ids) !== "101,102") throw new Error("Unexpected scope");
+          return this;
+        }, eq(column, value) {
+          if (column !== "status" || value !== "active") throw new Error("Only active numbers qualify");
+          return this;
+        }, or(condition) {
+          if (condition !== "source_available.is.null,source_available.eq.true") throw new Error("Disconnected numbers must stay out");
+          return this;
+        }, async abortSignal() {
+          return { data: [{ gerencia_id: 101 }] };
+        }};
+      ` }));
+    } }],
     define: { "process.env.NODE_ENV": '"production"' },
   });
   const cssPath = path.join(root, "app/globals.css");
@@ -143,6 +178,13 @@ async function main() {
         await pause();
       }
       assert.deepEqual(await result(), { ids: [1, 2, 3, 4, 5], count: 0, applied: false });
+      for (let attempt = 0; attempt < 25 && !await evaluate("!!document.querySelector('[aria-label=\"Al menos un número conectado\"]')"); attempt++) await pause();
+      const summary: { text: string; status: string }[] = await evaluate(`Array.from(document.querySelectorAll('section li')).map(row => ({
+        text: row.textContent, status: row.querySelector('[role="img"]').getAttribute('aria-label'),
+      }))`);
+      assert.equal(summary.length, 2);
+      assert.match(summary[0].text, /Conectada.*ID 82.*Aleatorio.*Mkt.*08:00-15:00.*Cuota 4/);
+      assert.deepEqual(summary.map(row => row.status), ["Al menos un número conectado", "Ningún número conectado"]);
       await click("#open");
       assert.deepEqual(await visibleAdFilters(), []);
       await selectSingle("conversion-filter-manager", "Pepito");
@@ -202,7 +244,21 @@ async function main() {
       await select("conversion-filter-campaign", "Anterior");
       await click("footer .ui-button-primary");
       assert.deepEqual(await result(), { ids: [1], count: 2, applied: true }, "Legacy campaign remains selectable alongside campana");
-      console.log(`PASS ${width}x${height}: conditional ad filters, Facebook, order, draft, apply, reopen, cancel, No/Todos cleanup, clear, legacy campaign`);
+      await click("#clear");
+      await click("#open");
+      assert.equal(await evaluate('!!document.getElementById("conversion-filter-current-meta-event")'), false);
+      await click("footer .ui-button-secondary");
+      await click("#tab");
+      await click("#open");
+      await selectSingle("conversion-filter-current-meta-event", "Purchase");
+      assert.deepEqual((await result()).ids, [1, 2, 3, 4, 5], "Changing the draft leaves the table intact");
+      await click("footer .ui-button-primary");
+      assert.deepEqual((await result()).ids, [3, 4]);
+      await click("#tab");
+      assert.deepEqual((await result()).ids, [1, 2, 3, 4, 5], "Current Meta event never limits statistics");
+      await click("#tab");
+      assert.deepEqual((await result()).ids, [3, 4], "Returning to Table restores its independent filter");
+      console.log(`PASS ${width}x${height}: conditional ad filters, Facebook, order, draft, apply, reopen, cancel, No/Todos cleanup, clear, legacy campaign, current Meta event, redirection status`);
     }
     assert.deepEqual(errors, []);
   } finally {

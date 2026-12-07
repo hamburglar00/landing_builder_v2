@@ -84,7 +84,7 @@ test("an unmapped gateway greeting keeps the selected CTA color without overridi
   assert.equal(conversionRowColor(message), conversionRowColor(entry));
   assert.equal(displayConversionStage(entry), displayConversionStage(cta));
   const paid = { ...message, purchase_confirmed_event_id: "purchase-a" };
-  assert.equal(displayInternalConversionStage(paid), "Compra confirmada");
+  assert.equal(displayInternalConversionStage(paid), "El usuario cargó");
   assert.equal(conversionRowColor(paid), "bg-rose-950/18");
   assert.equal(conversionRowColor({ ...paid, purchase_type: "repeat" }), "bg-violet-950/20");
 });
@@ -101,7 +101,7 @@ test("both table views place the channel after ID and keep each enabled mileston
     const html = renderToStaticMarkup(createElement(ConversionTableHeader, { columns, view }));
     const headings = [...html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map(match => match[1]);
     assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
-    assert.deepEqual(headings.slice(-2), view === "technical" ? ["mkt_username_requested_at", "username_requested_meta_event"] : ["Pidió usuario", "Evento Meta · Pedido de usuario"]);
+    assert.deepEqual(headings.slice(-2), view === "technical" ? ["mkt_username_requested_at", "username_requested_meta_event"] : ["El jugador solicitó usuario", "Evento Meta · Pedido de usuario"]);
     assert.equal(headings.length, interactiveTableColumnCount(columns));
     assert.ok(!columns.includes("lead_bot_phone"));
     assert.equal(columns.includes("lead_attribution_status"), view === "technical");
@@ -225,10 +225,10 @@ test("one projection serves the row color, summary and cells without moving the 
   const summary = renderConversionJourneyCell(row, "internal_event", new Set(), "friendly", "whatsapp", journey);
   assert.doesNotMatch(renderToStaticMarkup(message), /aria-current/);
   assert.match(renderToStaticMarkup(hiddenJson), /aria-current="step"/);
-  assert.match(renderToStaticMarkup(hiddenJson), /<span class="[^"]*rounded-full bg-emerald-800[^"]*">Registrado<\/span>/);
+  assert.match(renderToStaticMarkup(hiddenJson), /<span class="[^"]*rounded-full[^"]*bg-emerald-800[^"]*">El usuario cargó<\/span>/);
   assert.doesNotMatch(renderToStaticMarkup(hiddenJson), /<button/);
-  assert.match(renderToStaticMarkup(visibleJson), /<button[^>]*rounded-full bg-emerald-800[^>]*aria-label="Ver detalle de Compra confirmada"[^>]*>Recibido<\/button>/);
-  assert.match(renderToStaticMarkup(summary), /Compra confirmada/);
+  assert.match(renderToStaticMarkup(visibleJson), /<button[^>]*rounded-full[^"]*bg-emerald-800[^>]*aria-label="Ver detalle de El usuario cargó"[^>]*>El usuario cargó<\/button>/);
+  assert.match(renderToStaticMarkup(summary), /El usuario cargó/);
   assert.equal(conversionRowColor(row, journey.stage), conversionRowColor(rawRow));
   assert.equal(projections, 1);
 });
@@ -265,7 +265,7 @@ test("an omitted trace keeps the reason button and the technical JSON button in 
   const [friendlyDate, friendlyEvent] = render(row).split("</td>");
   const [technicalDate, technicalEvent] = render(row, "technical").split("</td>");
   assert.doesNotMatch(friendlyDate, /<button/);
-  assert.match(technicalDate, /<button[^>]+aria-label="Ver detalle de Pidió usuario"/);
+  assert.match(technicalDate, /<button[^>]+aria-label="Ver detalle de El jugador solicitó usuario"/);
   assert.equal(friendlyEvent, technicalEvent);
   assert.match(technicalEvent, /<button[^>]+aria-haspopup="dialog"[^>]*>InitiateCheckout · Omitido<\/button>/);
   assert.doesNotMatch(technicalEvent, /aria-label|fixture-private/);
@@ -335,11 +335,11 @@ test("a WhatsApp message routed through the journey sender does not invent a leg
   assert.equal(readCapiColumn(row as ConversionRow, getCapiColumn("lead_payload_raw")!).incoming, row.lead_payload_raw);
   const requested = { ...row, mkt_username_requested_at: "2026-12-01T00:01:00Z" };
   const delivered = { ...requested, mkt_username_sent_at: "2026-12-01T00:02:00Z" };
-  assert.equal(displayInternalConversionStage(requested), "Pidió usuario");
-  assert.equal(displayInternalConversionStage(delivered), "Recibió usuario");
+  assert.equal(displayInternalConversionStage(requested), "El jugador solicitó usuario");
+  assert.equal(displayInternalConversionStage(delivered), "Usuario enviado");
   assert.equal(displayInternalConversionStage(delivered, true), "username_sent");
   assert.equal(displayConversionStage(delivered), "ViewContent");
-  assert.equal(displayInternalConversionStage({ ...delivered, purchase_confirmed_event_id: "purchase" }), "Compra confirmada");
+  assert.equal(displayInternalConversionStage({ ...delivered, purchase_confirmed_event_id: "purchase" }), "El usuario cargó");
 });
 
 test("event cells show the latest matching attempt, preserve all payloads and fall back to historical values", () => {

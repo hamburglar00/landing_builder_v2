@@ -97,3 +97,10 @@ Una omisión y un envío usan la misma identidad del hito. La omisión queda fue
 El receptor y `retry-failed-conversions` usan el mismo transporte HTTP y criterio de acuse para Purchase, Lead, Contact y los eventos configurados para hitos de WhatsApp. Cada origen prepara su JSON. Los eventos derivados de WhatsApp guardan el cuerpo de envío en la cola privada, sin credenciales. El panel lee únicamente la proyección de trazabilidad autorizada. Tras un fallo transitorio, el proceso programado reenvía el mismo cuerpo, con el mismo ID y la misma hora, al píxel original con su credencial vigente. Comprueba el mapeo y los interruptores antes de reservar el intento. Luego del envío inicial hay hasta cinco reintentos, con esperas de 5 minutos, 30 minutos, 2 horas, 12 horas y 48 horas desde el fallo anterior. La cola permite enviar hasta siete días desde el hito. Un acuse confirmado, un rechazo definitivo, el último intento fallido o el vencimiento elimina el cuerpo privado de la cola.
 
 Para desplegar, aplicar `20261206155145` y `20261206161338` en orden. Después publicar el frontend de Builder, `retry-failed-conversions` y `conversions`. La tarea programada que ya existe ejecuta los reintentos.
+
+
+### Lectura de la tabla y de la redirección — 06/12/2026
+
+En Tabla → Aplicar filtros, «Evento de Meta actual» selecciona filas por el evento que muestra su estado. El selector vive en Tabla y la selección se conserva al volver desde las demás vistas. Un hito alcanzado muestra su nombre y abre el detalle si el JSON está disponible. El más avanzado queda en esmeralda y los anteriores en grafito. La columna contigua sigue mostrando el evento asociado.
+
+El resumen de redirección reúne en una fila el nombre, ID, modo, tipo y, cuando corresponde, horario y cuota o peso de cada gerencia. El indicador toma la disponibilidad del directorio de números de Builder. Hasta confirmar la lectura se muestra en gris.

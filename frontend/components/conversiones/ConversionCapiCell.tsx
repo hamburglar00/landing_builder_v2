@@ -54,13 +54,15 @@ function ConversionMilestoneCells({ milestone, column, current, showPayload }: {
   const omissionOpen = detail === "omission" && omissions.length > 0;
   const eventMissing = ["No aplica", "Sin registro", "Sin consultar"].includes(milestone.label);
   const eventLabel = eventMissing ? "-" : milestone.label;
-  const milestoneChip = "inline-block rounded-full bg-emerald-800 px-2 py-0.5 text-[10px] font-semibold text-white";
+  const milestoneChip = `inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+    current ? "bg-emerald-800 text-white" : "bg-zinc-800 text-zinc-300"
+  }`;
   return <>
     <td className="whitespace-nowrap px-2 py-1.5 text-zinc-400"
       aria-current={current ? "step" : undefined} title={date ?? (milestone.occurred ? undefined : milestone.unavailable)}>
-      {hasPayload ? <button type="button" className={`${detailButtonClass} ${current ? milestoneChip : ""}`} aria-haspopup="dialog"
-        aria-label={`Ver detalle de ${label}`} onClick={() => setDetail("payload")}>{milestone.incoming ? "Recibido" : "Ver resumen"}</button>
-        : current ? <span className={milestoneChip}>Registrado</span> : milestone.occurred ? "Registrado" : "-"}
+      {hasPayload ? <button type="button" className={`${milestoneChip} ${detailButtonClass} hover:decoration-current`} aria-haspopup="dialog"
+        aria-label={`Ver detalle de ${label}`} onClick={() => setDetail("payload")}>{label}</button>
+        : milestone.occurred || current ? <span className={milestoneChip}>{label}</span> : "-"}
     </td>
     <td className="whitespace-nowrap px-2 py-1.5 text-zinc-300" title={eventMissing && omissions.length === 0 ? milestone.label : undefined}>
       {omissions.length ? <button type="button" className={detailButtonClass} aria-haspopup="dialog"

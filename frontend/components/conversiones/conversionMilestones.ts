@@ -8,9 +8,9 @@ export const conversionMilestones = {
   confirmed_registration_event_time: { key: "account_registered", label: "Cuenta creada", eventLabel: "Creación de cuenta" },
   gateway_entry_event_time: { key: "gateway_visible_entry", label: "Ingresó al gateway", eventLabel: "Ingreso al gateway" },
   conversation_started_event_time: { key: "conversation_started", label: "Conversación iniciada", eventLabel: "Inicio de conversación" },
-  mkt_username_requested_at: { key: "username_requested", label: "Pidió usuario", eventLabel: "Pedido de usuario" },
-  mkt_username_sent_at: { key: "username_sent", label: "Recibió usuario", eventLabel: "Entrega de usuario" },
-  purchase_confirmed_event_time: { key: "purchase_confirmed", label: "Compra confirmada", eventLabel: "Compra confirmada" },
+  mkt_username_requested_at: { key: "username_requested", label: "El jugador solicitó usuario", eventLabel: "Pedido de usuario" },
+  mkt_username_sent_at: { key: "username_sent", label: "Usuario enviado", eventLabel: "Entrega de usuario" },
+  purchase_confirmed_event_time: { key: "purchase_confirmed", label: "El usuario cargó", eventLabel: "Compra confirmada" },
 } as const;
 
 export type MilestoneColumn = keyof typeof conversionMilestones;

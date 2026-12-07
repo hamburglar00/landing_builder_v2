@@ -65,7 +65,7 @@ import {
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
 import { ConversionCapiCell, ConversionRowIdCell, renderConversionJourneyCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
-import { getCapiColumn } from "@/components/conversiones/conversionCapiColumns";
+import { getCapiColumn, selectedConversionEvent } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
 import ConversionLogFilters from "@/components/conversiones/ConversionLogFilters";
@@ -349,6 +349,15 @@ export default function DashboardConversionesPage() {
   const [tableView, setTableView] =
     useState<ConversionTableView>("friendly");
   const [tablePage, setTablePage] = useState(1);
+  const [currentMetaEvent, setCurrentMetaEvent] = useState("__all__");
+  const [draftCurrentMetaEvent, setDraftCurrentMetaEvent] = useState("__all__");
+  const tableMetaFilterApplied = tab === "tabla" && currentMetaEvent !== "__all__";
+  function clearTableMetaFilter() {
+    if (tab === "tabla") {
+      setCurrentMetaEvent("__all__");
+      setTablePage(1);
+    }
+  }
   const [logsPage, setLogsPage] = useState(1);
   const [logsHasNextPage, setLogsHasNextPage] = useState(false);
   const [logDirectionFilter, setLogDirectionFilter] =
@@ -874,6 +883,7 @@ export default function DashboardConversionesPage() {
   }, [statsAllConversionsFiltered, gerenciaByPhone]);
   const tableConversionsFiltered = useMemo(() => {
     return activeConversions.filter((r) => {
+      if (currentMetaEvent !== "__all__" && selectedConversionEvent(r) !== currentMetaEvent) return false;
       const byLanding = effectiveStatsLandingFilter === "__all__" || String(r.landing_name ?? "").trim() === effectiveStatsLandingFilter;
       const byPixel = statsPixelFilter === "__all__" || trackingFilterValue(r, statsTrackingFilterKind) === statsPixelFilter;
       const assignedPhone = normalizePhone(r.telefono_asignado);
@@ -893,7 +903,7 @@ export default function DashboardConversionesPage() {
       const byDevice = statsDeviceFilter === "__all__" || String(r.device_type ?? "").trim().toLowerCase() === statsDeviceFilter;
       return byLanding && byPixel && byGerencia && byTelefono && byFromMetaAds && bySourcePlatform && bySexo && byAttribution && byDevice;
     });
-  }, [activeConversions, effectiveStatsLandingFilter, statsPixelFilter, statsTrackingFilterKind, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, gerenciaByPhone]);
+  }, [currentMetaEvent, activeConversions, effectiveStatsLandingFilter, statsPixelFilter, statsTrackingFilterKind, statsGerenciaFilter, statsTelefonoFilter, statsFromMetaAdsFilter, statsSourcePlatformFilter, statsSexoFilter, statsFacebookFilter, statsCampaignFilter, statsAdSetFilter, statsAdFilter, statsDeviceFilter, gerenciaByPhone]);
   const filteredConversions = useMemo(() => {
     const q = tableSearch.trim();
     if (!q) return tableConversionsFiltered;
@@ -1624,9 +1634,9 @@ export default function DashboardConversionesPage() {
             {(tab === "funnel" || tab === "tabla" || tab === "estadisticas" || tab === "desempeno" || tab === "inbox") && (
               <button
                 type="button"
-                onClick={() => { setDraftManagerFilter(managerFilter); openStatsFilterModal(); }}
+                onClick={() => { setDraftManagerFilter(managerFilter); setDraftCurrentMetaEvent(currentMetaEvent); openStatsFilterModal(); }}
                 className={`col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition sm:col-span-1 sm:h-7 ${
-                  (hasStatsFiltersApplied || managerFilter !== ALL_MANAGERS)
+                  (hasStatsFiltersApplied || managerFilter !== ALL_MANAGERS || tableMetaFilterApplied)
                     ? "border-emerald-700 bg-emerald-950/40 text-emerald-300"
                     : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
                 }`}
@@ -1636,20 +1646,20 @@ export default function DashboardConversionesPage() {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M7 12h10M10 18h4" />
                 </svg>
                 Aplicar filtros
-                {(hasStatsFiltersApplied || managerFilter !== ALL_MANAGERS) && (
+                {(hasStatsFiltersApplied || managerFilter !== ALL_MANAGERS || tableMetaFilterApplied) && (
                   <>
                     <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
-                      {statsFiltersCount + Number(managerFilter !== ALL_MANAGERS)}
+                      {statsFiltersCount + Number(managerFilter !== ALL_MANAGERS) + Number(tableMetaFilterApplied)}
                     </span>
                     <span
                       role="button"
                       tabIndex={0}
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setManagerFilter(ALL_MANAGERS); clearAllStatsFilters(); }}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setManagerFilter(ALL_MANAGERS); clearTableMetaFilter(); clearAllStatsFilters(); }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           e.stopPropagation();
-                          setManagerFilter(ALL_MANAGERS); clearAllStatsFilters();
+                          setManagerFilter(ALL_MANAGERS); clearTableMetaFilter(); clearAllStatsFilters();
                         }
                       }}
                       className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-red-500/70 bg-red-950/70 text-[10px] font-bold leading-none text-red-200 hover:bg-red-900/80"
@@ -1680,6 +1690,7 @@ export default function DashboardConversionesPage() {
 
       {statsFilterModalOpen && (
         <ConversionFiltersModal
+          currentMetaEvent={tab === "tabla" ? { value: draftCurrentMetaEvent, onChange: setDraftCurrentMetaEvent } : undefined}
           manager={{
             value: draftManagerFilter,
             options: managerDirectory.options,
@@ -1731,7 +1742,14 @@ export default function DashboardConversionesPage() {
             ads: setDraftAdFilter,
           }}
           onClose={() => setStatsFilterModalOpen(false)}
-          onApply={() => { setManagerFilter(draftManagerFilter); applyStatsFilters(); }}
+          onApply={() => {
+            if (tab === "tabla" && currentMetaEvent !== draftCurrentMetaEvent) {
+              setCurrentMetaEvent(draftCurrentMetaEvent);
+              setTablePage(1);
+            }
+            setManagerFilter(draftManagerFilter);
+            applyStatsFilters();
+          }}
         />
       )}
 

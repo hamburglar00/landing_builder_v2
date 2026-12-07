@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { currentMetaEventOptions } from "./conversionCapiColumns";
 import CustomSelect from "@/components/ui/CustomSelect";
 import { STATISTICS_ORIGINS } from "@/lib/conversionJourneyStats";
 import { ModalShell } from "@/components/ui/PanelPrimitives";
@@ -61,6 +62,7 @@ type ConversionFilterChanges = {
 
 type ConversionFiltersModalProps = {
   manager?: { value: string; options: readonly ConversionFilterOption[]; onChange: (value: string) => void };
+  currentMetaEvent?: { value: string; onChange: (value: string) => void };
   landingOriginOnly?: boolean;
   title: string;
   draft: ConversionFilterDraft;
@@ -260,6 +262,7 @@ function sourcePlatformOptions(values: readonly string[]): ConversionFilterOptio
 export default function ConversionFiltersModal({
   title,
   manager,
+  currentMetaEvent,
   draft,
   options,
   onChange,
@@ -358,6 +361,14 @@ export default function ConversionFiltersModal({
                 options={options.gerencias}
                 onChange={onChange.gerencia}
               />
+              {currentMetaEvent && <FilterField
+                id="conversion-filter-current-meta-event"
+                label="Evento de Meta actual"
+                value={currentMetaEvent.value}
+                allLabel="Todos los eventos"
+                options={currentMetaEventOptions}
+                onChange={currentMetaEvent.onChange}
+              />}
               <FilterField
                 id="conversion-filter-meta-origin"
                 label="Origen Meta Ads"

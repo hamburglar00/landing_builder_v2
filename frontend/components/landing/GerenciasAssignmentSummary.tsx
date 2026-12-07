@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabaseClient";
 import type { LandingGerenciaAssignment } from "@/lib/gerencias/gerenciasDb";
 import type { Gerencia } from "@/lib/gerencias/types";
 import type { Landing } from "@/lib/landing/types";
@@ -32,6 +34,30 @@ export function GerenciasAssignmentSummary({
   gerencias,
   selectionMode,
 }: Props) {
+  const assignedIds = [...new Set(assignments.map(({ gerencia_id }) => gerencia_id))].sort((a, b) => a - b).join(",");
+  const [connections, setConnections] = useState<{ selection: string; connected: ReadonlySet<number> } | null>(null);
+
+  useEffect(() => {
+    if (!assignedIds) return;
+    const abort = new AbortController();
+    async function loadConnectionStatus() {
+      const { data, error } = await supabase
+        .from("gerencia_phones")
+        .select("gerencia_id")
+        .in("gerencia_id", assignedIds.split(",").map(Number))
+        .eq("status", "active")
+        .or("source_available.is.null,source_available.eq.true")
+        .abortSignal(abort.signal);
+      if (!abort.signal.aborted) {
+        setConnections(error ? null : { selection: assignedIds, connected: new Set(data.map(row => row.gerencia_id)) });
+      }
+    }
+    void loadConnectionStatus().catch(() => {
+      if (!abort.signal.aborted) setConnections(null);
+    });
+    return () => abort.abort();
+  }, [assignedIds]);
+
   const gerenciaById = new Map(gerencias.map((gerencia) => [gerencia.id, gerencia]));
   const assignedRows = assignments
     .map((assignment) => ({
@@ -45,10 +71,10 @@ export function GerenciasAssignmentSummary({
     });
 
   return (
-    <section className="mt-3 rounded-xl border border-[var(--color-border-subtle)] bg-zinc-950/45 p-3">
+    <section className="mt-3 rounded-xl border border-[var(--color-border-subtle)] bg-zinc-950 p-3">
       <div className="mb-2 flex items-center justify-between gap-3">
         <h3 className="text-[11px] font-semibold uppercase text-zinc-300">
-          RESUMEN DE GERENCIAS ASIGNADAS
+          Resumen de redirección
         </h3>
         <span className="shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
           {assignedRows.length}
@@ -60,44 +86,29 @@ export function GerenciasAssignmentSummary({
           Sin gerencias asignadas.
         </p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/65">
           {assignedRows.map(({ assignment, gerencia }) => {
             const externalId = gerencia?.gerencia_id ?? assignment.gerencia_id;
             const interval = formatInterval(assignment);
+            const connected = connections?.selection === assignedIds
+              ? connections.connected.has(assignment.gerencia_id)
+              : null;
+            const statusLabel = connected === null ? "Estado de conexión sin confirmar"
+              : connected ? "Al menos un número conectado" : "Ningún número conectado";
+            const statusColor = connected === null ? "bg-zinc-500" : connected ? "bg-emerald-400" : "bg-red-400";
+            const weighted = selectionMode === "weighted_random" || selectionMode === "weighted_quota";
 
             return (
-              <li
-                key={assignment.gerencia_id}
-                className="rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-2"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-medium text-zinc-100">
-                      {gerencia?.nombre ?? "Gerencia sin nombre"}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-zinc-500">
-                      ID {externalId}
-                    </p>
-                  </div>
-                  {(selectionMode === "weighted_random" || selectionMode === "weighted_quota") && (
-                    <span className="shrink-0 rounded-md bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-400">
-                      {selectionMode === "weighted_quota" ? "Cuota" : "Peso"} {assignment.weight}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-zinc-400">
-                  <span className="rounded-md bg-zinc-950 px-1.5 py-0.5">
-                    {assignment.phoneMode === "fair" ? "Equitativo" : "Aleatorio"}
-                  </span>
-                  <span className="rounded-md bg-zinc-950 px-1.5 py-0.5">
-                    {PHONE_KIND_LABEL[assignment.phoneKind] ?? assignment.phoneKind}
-                  </span>
-                  {interval && (
-                    <span className="rounded-md bg-zinc-950 px-1.5 py-0.5">
-                      {interval}
-                    </span>
-                  )}
-                </div>
+              <li key={assignment.gerencia_id} className="flex min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap px-2.5 py-2 text-[10px] text-zinc-400">
+                <span role="img" aria-label={statusLabel} title={statusLabel} className={`size-2 shrink-0 rounded-full ${statusColor}`} />
+                <span className="min-w-14 flex-1 truncate text-xs font-medium text-zinc-100" title={gerencia?.nombre}>
+                  {gerencia?.nombre ?? "Gerencia sin nombre"}
+                </span>
+                <span className="tabular-nums">ID {externalId}</span>
+                <span>{assignment.phoneMode === "fair" ? "Equitativo" : "Aleatorio"}</span>
+                <span>{PHONE_KIND_LABEL[assignment.phoneKind]}</span>
+                {interval && <span className="tabular-nums">{interval}</span>}
+                {weighted && <span>{selectionMode === "weighted_quota" ? "Cuota" : "Peso"} {assignment.weight}</span>}
               </li>
             );
           })}

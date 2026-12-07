@@ -9,6 +9,17 @@ const events = {
   purchase: "Purchase",
 } as const;
 
+export const currentMetaEventOptions = [
+  { value: "ViewContent", label: events.view_content },
+  { value: "contact", label: events.contact },
+  { value: "lead", label: events.lead },
+  { value: "LeadSubmitted", label: "LeadSubmitted" },
+  { value: "CompleteRegistration", label: events.registration },
+  { value: "InitiateCheckout", label: events.initiate_checkout },
+  { value: "purchase", label: events.purchase },
+  { value: "Sin evento Meta", label: "Sin evento Meta" },
+];
+
 type Prefix = keyof typeof events;
 const eventPrefixes = Object.keys(events) as Prefix[];
 const eventParts = ["event_id", "event_time", "status_capi", "payload_raw"] as const;
