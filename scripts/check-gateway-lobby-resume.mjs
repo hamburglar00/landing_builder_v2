@@ -99,6 +99,32 @@ for (const [engine, launcher] of [["WebKit", playwright.webkit], ["Chromium", pl
       assert.equal(shellLoads, 2, "dismissing the notice leaves a grace period");
       await restored;
       assert.equal(shellLoads, 3, "the postponed session refresh runs once back in the lobby");
+      // A loading frame can block a reload, but there is no modal to dismiss.
+      await page.waitForSelector("#gateway-chat-shell", { state: "attached" });
+      const frameBody = page.frameLocator("#gateway-casino").locator("body");
+      await frameBody.evaluate(node => node.ownerDocument.defaultView.history.pushState({}, "", "/slots/game/456"));
+      await cycle(8);
+      await frameBody.evaluate(node => {
+        const doc = node.ownerDocument;
+        Object.defineProperty(doc, "readyState", { configurable: true, value: "loading" });
+        doc.defaultView.history.replaceState({}, "", "/home");
+      });
+      await page.evaluate(() => {
+        history.replaceState({ ...history.state, gatewayLobbyResume: false }, "");
+        window.dispatchEvent(new Event("online"));
+      });
+      assert.equal(shellLoads, 3, "a loading lobby must not reload");
+      const loadedWithoutModal = page.waitForEvent("framenavigated", frame => frame.parentFrame() && frame.url() === origin + "/home");
+      const [refreshStarted] = await Promise.all([
+        page.evaluate(() => {
+          delete document.querySelector("#gateway-casino").contentDocument.readyState;
+          window.dispatchEvent(new Event("online"));
+          return history.state.gatewayLobbyResume;
+        }),
+        loadedWithoutModal,
+      ]);
+      assert.equal(refreshStarted, true, "the ready lobby must start refreshing on the first check without a modal delay");
+      assert.equal(shellLoads, 4);
       assert.deepEqual(errors, [], "a frame becoming inaccessible must not interrupt the gateway");
       await page.close();
       console.log(engine, repo, "OK");
