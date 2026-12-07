@@ -22,16 +22,14 @@ const bundle = await build({ absWorkingDir: atrio, stdin: { resolveDir: atrio, l
   b.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: 'export function createAnonSupabaseClient(){return {}}' }));
 } }] });
 chatCss += bundle.outputFiles.find(file => file.path.endsWith(".css"))?.text || "";
-const configs = [["landing-autologuin", "reydeases-gateway"], ["ases-gateway", "ases-del-norte-gateway"], ["ganamos-gateway", "ganamos-gateway"], ["multi-skin-gateway", "multi-skin-gateway"]];
+const configs = [["landing-autologuin", "reydeases-gateway"], ["ases-gateway", "ases-del-norte-gateway"], ["ganamos-gateway", "ganamos-net-gateway"], ["multi-skin-gateway", "multi-skin-gateway"]];
 const checks = [];
-const TWO_HOURS = 2 * 60 * 60 * 1000;
 for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", chromium]] : (process.argv.includes("--webkit") ? [["WebKit", webkit]] : [["Chromium", chromium], ["WebKit", webkit]]))) {
   const browser = await type.launch({ headless: true });
   try {
-    for (const [repo, fallbackSource] of (process.argv.includes("--quick") ? configs.slice(0, 1) : configs)) {
+    for (const [repo, source] of (process.argv.includes("--quick") ? configs.slice(0, 1) : configs)) {
       const root = productPath(repo);
       const js = await readFile(path.join(root, "public/gateway-client.js"), "utf8");
-      const source = js.match(/messageSource:.*?\|\| "([^"]+)"/)?.[1] || fallbackSource;
       const css = await readFile(path.join(root, "public/gateway-client.css"), "utf8");
       const sdk = await readFile(path.join(root, "public/gateway-app-sdk.js"), "utf8");
       const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile" });
@@ -44,6 +42,10 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
             if (event.data?.type === "gateway.widget.install-state") window.observedReminderStates.push(event.data.pushActive);
           });
         }
+        if (active) {
+          const original = window.matchMedia.bind(window);
+          window.matchMedia = q => q.includes("display-mode") ? {matches: true, addEventListener() {}, removeEventListener() {}} : original(q);
+        }
         if (active) Object.defineProperty(window, "Notification", { configurable: true, value: { permission: "granted" } });
         const worker = { pushManager: { getSubscription: async () => active ? { toJSON: () => ({endpoint: "https://push.test/example",keys:{}}) } : null } };
         Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {
@@ -55,10 +57,10 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
       page.setDefaultTimeout(15000);
       page.on("pageerror", error => errors.push(error.message));
       let serial = 0;
-      let now = historyAndPush ? Date.parse("2026-11-18T16:56:00Z") : Date.now();
-      let profile = {};
-      await page.clock.setFixedTime(now);
-      const msg = (sender, content, metadata = {}) => ({ id: `fixture-message-${++serial}`, sender, type: "texto", content, metadata, created_at: new Date(now + serial).toISOString(), read_at: null });
+      const historyTime = Date.parse("2026-11-18T16:56:00Z");
+      const profile = {};
+      if (historyAndPush) await page.clock.setFixedTime(historyTime);
+      const msg = (sender, content, metadata = {}) => ({ id: `fixture-message-${++serial}`, sender, type: "texto", content, metadata, created_at: new Date((historyAndPush ? historyTime : Date.now()) + serial).toISOString(), read_at: null });
       const wallet = msg("asesor", "Cuenta de prueba", { wallet: { accountNumber: "0000000000000000000000", alias: "fixture", holderName: "Fixture" } });
       let messages = [msg("asesor", "Bienvenida", { source: "auto_welcome" }), wallet];
       if (historyAndPush) {
@@ -72,6 +74,7 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
       await context.route("**/*", async route => {
         const url = new URL(route.request().url());
         if (url.hostname === "gateway.test") {
+          if (url.pathname === "/gateway-pwa-guide.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: await readFile(path.join(root, "public/gateway-pwa-guide.js"), "utf8") });
           if (url.pathname === "/gateway-client.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: js });
           if (url.pathname === "/gateway-app-sdk.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: sdk });
           if (url.pathname === "/") return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#11001f}${css}</style></head><body><script src="/gateway-client.js" data-chat-url="https://chat.test/embed" data-initial-chat-open="true"></script></body></html>` });
@@ -82,8 +85,10 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
           if (url.pathname === "/chat.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: bundle.outputFiles[0].text });
           if (url.pathname === "/api/gateway/chat" && route.request().method() === "POST") {
             const body = route.request().postDataJSON();
+            if (body.action === "sync_messages") return route.fulfill({status: 501, json: {}});
             if (["app_invitation", "installation_help"].includes(body.action)) {
               const message = { ...msg("asesor", "Instrucciones de instalación", { source: body.action === "app_invitation" ? "automatic_install_invite" : "client_install_help" }), type: "instrucciones_instalacion" };
+              messages.push(message);
               return route.fulfill({ json: { message } });
             }
             if (body.action === "visible_entry") return route.fulfill({ json: { messages, walletReady: true, walletRequestCompleted: true, entryDiagnostics: [] } });
@@ -104,6 +109,9 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
         const lines = await thread.innerText();
         assert.match(lines, /ayer[\s\S]*Comprobante de ayer[\s\S]*hoy[\s\S]*Hola/i);
         assert.equal(await thread.locator("strong").filter({ hasText: /^X$/ }).count(), 1);
+        // Minimizing initializes the host SDK even when the restored chat has no new entry to process.
+        await chat.getByRole("button", {name: "Cerrar chat", exact: true}).click();
+        await page.getByRole("button", {name: "Abrir chat de Atrio"}).click();
         await chat.getByRole("button", { name: "Activadas", exact: true }).waitFor().catch(async error => {
           const states = await chat.locator("body").evaluate(() => window.observedReminderStates);
           throw new Error("Subscription result: " + JSON.stringify(states) + "; history: " + await chat.locator("body").innerText({timeout:1000}).catch(() => "widget unavailable") + "; " + errors.join(", "), { cause: error });
@@ -115,9 +123,8 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
         await context.close();
         continue;
       }
-      const offer = chat.getByRole("complementary", { name: "Guardar acceso en este teléfono" });
+      const offer = chat.locator('[data-chat-invitation-action="install_app"]');
       await chat.getByPlaceholder("Escribi un mensaje...").waitFor();
-      await page.waitForFunction(() => !!window.GatewayApp);
       for(const name of ["Mi perfil","Cerrar chat"]){
         const button=chat.getByRole("button",{name,exact:true});
         assert.equal(await button.evaluate(el=>getComputedStyle(el).borderTopColor),"rgb(255, 255, 255)");
@@ -137,89 +144,61 @@ for (const [engine, type] of (process.argv.includes("--quick") ? [["Chromium", c
       messages.push(msg("asesor", "Bienvenida tardía", { source: "auto_welcome" }), { ...wallet, id: "another-wallet" });
       await page.waitForTimeout(1200); assert.equal(await offer.count(), 0);
       messages.push(msg("asesor", "Hola, te ayudo"));
-      await offer.waitFor();
-      const status = state => msg("asesor", `Estado: ${state}`, { api2_reply: { version: 1, category: "load_status", event: "fixture", status: state } });
-      messages.push(status("processing"));
-      await offer.waitFor({ state: "detached" });
-      messages.push(status("success"));
-      await offer.waitFor();
-      await page.screenshot({ path: path.join(output, `${engine}-${repo}-offer.png`) });
-      await chat.getByRole("button", { name: "Instalar app", exact: true }).click();
-      await page.getByRole("dialog").waitFor();
-      assert.equal(await page.locator(".gateway-app-notice-copy").first().innerText(), await page.evaluate(() => window.GatewayApp.installationInstructions("ios")));
-      assert.deepEqual(await page.locator(".gateway-app-notice-actions button").allTextContents(), ["Entendido", "Recordármelo después"]);
-      await page.getByRole("button", { name: "Recordármelo después", exact: true }).click();
+      await chat.getByText("Hola, te ayudo", {exact: true}).waitFor();
+      assert.equal(await offer.count(), 0, "An advisor reply alone does not confirm a payment");
+      const progress = msg("asesor", "Validando la carga", {api2_reply: {version: 1, category: "load_status", event: "fixture", status: "processing"}});
+      messages.push(progress);
+      await page.waitForTimeout(1200);
+      assert.equal(await offer.count(), 0, "No invitation during a pending load");
+
+      // The chat offers installation after a confirmed operation and keeps the invitation in history (Atrio UX-016).
+      const confirmation = msg("asesor", "Carga acreditada");
+      confirmation.metadata.operation_notice = {version: 1, id: "load:fixture-1", kind: "load", occurredAt: confirmation.created_at};
+      messages.push(confirmation);
+      const success = chat.getByRole("dialog", {name: "¡Fichas cargadas!"});
+      await success.getByRole("button", {name: "ENTENDIDO", exact: true}).click();
+      const install = offer.getByRole("button", {name: "Instalar app", exact: true});
+      await install.waitFor();
+      assert.equal(await offer.count(), 1);
+      await page.screenshot({path: path.join(output, `${engine}-${repo}-offer.png`)});
+      await install.click();
+      const guide = page.getByRole("dialog");
+      await guide.waitFor();
+      await guide.getByRole("button", {name: "Cerrar guía"}).click();
+      await guide.waitFor({state: "detached"});
+      assert.equal(await install.isEnabled(), true, "Dismissing the guide is not installation");
+
       await page.reload();
-      await chat.getByPlaceholder("Escribi un mensaje...").waitFor();
-      await page.waitForFunction(() => !!window.GatewayApp);
-      await page.waitForTimeout(300); assert.equal(await offer.count(), 0, "Dismissal survives reload");
-      // A fresh advisor invitation must arrive even when an older one was postponed.
-      messages.push({ ...msg("asesor", "Instructivo enviado por el asesor", { source: "install_instructions_rpc" }), type: "instrucciones_instalacion" });
-      await page.getByRole("dialog").waitFor();
-      assert.equal(await page.locator(".gateway-app-notice-copy").first().innerText(), "Instructivo enviado por el asesor");
-      await page.getByRole("button", { name: "Recordármelo después", exact: true }).click();
-      await page.waitForTimeout(300);
-      assert.equal(await page.getByRole("dialog").count(), 0);
-      now += TWO_HOURS + 1000;
-      await page.clock.setFixedTime(now);
-      await page.waitForTimeout(1500);
-      assert.equal(await page.getByRole("dialog").count(), 0, "Time alone must not display a reminder");
-      await chat.getByPlaceholder("Escribi un mensaje...").fill("Otra consulta");
-      await chat.getByPlaceholder("Escribi un mensaje...").press("Enter");
-      await page.waitForTimeout(1500);
-      assert.equal(await page.getByRole("dialog").count(), 0, "Wait for the new turn's reply");
-      messages.push(msg("asesor", "Hola, te respondo"));
-      await page.getByRole("dialog").waitFor();
-      assert.equal(await page.locator(".gateway-app-notice-copy").first().innerText(), "Instructivo enviado por el asesor");
-      await page.getByRole("button", { name: "Recordármelo después", exact: true }).click();
-      await page.reload();
-      await chat.getByPlaceholder("Escribi un mensaje...").waitFor();
-      await page.waitForFunction(() => !!window.GatewayApp);
-      await page.waitForTimeout(600);
-      assert.equal(await page.getByRole("dialog").count(), 0, "An invitation in initial history must respect the saved snooze");
-      await page.waitForTimeout(300);
-      now += TWO_HOURS - 1000;
-      await page.clock.setFixedTime(now);
-      messages.push(msg("cliente", "Antes del plazo"), msg("asesor", "Todav?a no"));
-      await page.waitForTimeout(1500);
-      assert.equal(await page.getByRole("dialog").count(), 0, "Second deferral gets two full hours");
-      now += 2000;
-      await page.clock.setFixedTime(now);
-      messages.push(msg("cliente", "Estoy cargando"), status("processing"));
-      await page.waitForTimeout(1500);
-      assert.equal(await page.getByRole("dialog").count(), 0, "No interruption during a pending load");
-      messages.push(status("success"));
-      await page.getByRole("dialog").waitFor();
+      await install.waitFor();
+      assert.equal(await offer.count(), 1, "The original invitation survives a reload");
+      assert.equal(await guide.count(), 0, "A persisted invitation does not reopen the guide");
+      const manual = {...msg("asesor", "Instalación enviada por el asesor", {source: "install_instructions_rpc"}), type: "instrucciones_instalacion"};
+      messages.push(manual);
+      await offer.nth(1).waitFor();
+      assert.equal(await guide.count(), 0, "Receiving an invitation leaves the conversation available");
+      await offer.nth(1).getByRole("button", {name: "Instalar app", exact: true}).click();
+      await guide.waitFor();
       await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
-      await page.getByRole("dialog").waitFor({ state: "detached" });
-      now += TWO_HOURS + 1000;
-      await page.clock.setFixedTime(now);
-      messages.push(msg("cliente", "App instalada"), msg("asesor", "Listo"));
-      await page.waitForTimeout(1500);
-      assert.equal(await page.getByRole("dialog").count(), 0, "Confirmed installation cancels reminders");
-      // Profile reminders re-check the real endpoint before resurfacing.
-      messages.push(msg("asesor", "Complet? tu perfil", { source: "profile_completion_invite" }));
-      await page.getByRole("dialog").waitFor();
-      await page.getByRole("button", { name: "Recordármelo después", exact: true }).click();
-      profile = { whatsapp: "fixture-phone", email: "fixture@example.invalid" };
-      now += TWO_HOURS + 1000;
-      await page.clock.setFixedTime(now);
-      messages.push(msg("cliente", "Ya complet? mis datos"), msg("asesor", "Gracias"));
-      await page.waitForTimeout(1500);
-      assert.equal(await page.getByRole("dialog").count(), 0, "Do not ask for a completed profile");
-      await page.evaluate(() => localStorage.clear());
-      messages = [msg("cliente", "Hola"), msg("asesor", "Te ayudo")];
+      await guide.waitFor({state: "detached"});
+      await offer.first().getByRole("button", {name: "Instalada", exact: true}).waitFor();
+      assert.equal(await offer.last().getByRole("button", {name: "Instalada", exact: true}).isDisabled(), true);
+      // A completed profile and an already installed app keep their history without prompting again.
+      Object.assign(profile, { whatsapp: "fixture-phone", email: "fixture@example.invalid" });
+      messages.push(msg("asesor", "Completá tu perfil", {source: "profile_completion_invite"}));
+      await chat.getByRole("button", {name: "Perfil completo", exact: true}).waitFor();
+      assert.equal(await guide.count(), 0);
       await page.addInitScript(() => {
-        const original = window.matchMedia.bind(window);
-        window.matchMedia = query => query.includes("display-mode") ? { matches: true, addEventListener() {}, removeEventListener() {} } : original(query);
+        const matchMedia = window.matchMedia.bind(window);
+        window.matchMedia = query => query.includes("display-mode")
+          ? {matches: true, addEventListener() {}, removeEventListener() {}}
+          : matchMedia(query);
       });
       await page.reload();
-      await chat.getByPlaceholder("Escribi un mensaje...").waitFor();
-      await page.waitForFunction(() => !!window.GatewayApp);
-      await page.waitForTimeout(300);
-      assert.equal(await offer.count(), 0, "No install offer inside the installed app");
+      await offer.first().getByRole("button", {name: "Instalada", exact: true}).waitFor();
+      assert.equal(await chat.getByRole("button", {name: "Instalar app", exact: true}).count(), 0);
+      assert.equal(await guide.count(), 0);
       assert.deepEqual(errors, []);
-      checks.push({ engine, repo, firstExchange: true, pendingLoadDeferred: true, noEntryOrCloseModal: true, dismissalPersisted: true, twoHourReminders: true, repeatedSnooze: true, newAnsweredTurnRequired: true, installCompletion: true, profileCompletion: true, noStandaloneOffer: true });
+      checks.push({engine, repo, headerActions: true, pendingLoadDeferred: true, verifiedLoadInvitation: true, persisted: true, manualInvitation: true, installCompletion: true, profileCompletion: true, noStandaloneOffer: true});
       console.log(JSON.stringify({ engine, repo, passed: true }));
       await context.close();
     }
