@@ -107,8 +107,16 @@ async function main() {
         }, or(condition) {
           if (condition !== "source_available.is.null,source_available.eq.true") throw new Error("Disconnected numbers must stay out");
           return this;
-        }, async abortSignal() {
-          return { data: [{ gerencia_id: 101, kind: "mkt" }, { gerencia_id: 102, kind: "carga" }] };
+        }, order(column, options) {
+          if (column !== "id" || !options.ascending) throw new Error("Pagination needs a stable order");
+          return this;
+        }, range(from, to) {
+          if (to - from !== 499) throw new Error("Unexpected page size");
+          return { async abortSignal() {
+            return { data: from === 0
+              ? Array.from({ length: 500 }, () => ({ gerencia_id: 102, kind: "carga" }))
+              : [{ gerencia_id: 101, kind: "mkt" }] };
+          }};
         }};
       ` }));
     } }],

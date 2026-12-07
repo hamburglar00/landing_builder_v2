@@ -2057,3 +2057,7 @@ Una corrida por entorno, en el mismo teléfono, con respuestas de proveedor simu
 | Chrome en Android | 3,36 s / 3,42 s | 3,72 s / 3,81 s |
 
 Estas corridas sirven para reproducir el recorrido. Queda por medir el efecto de la preparación anticipada con latencias reales de PBAdmin y del casino después del despliegue. Las 16 capturas comparativas de 720 × 1600 están en la carpeta de evidencia del plan. El cierre de producción requiere publicar los cuatro gateways, incluido el Worker de Multi Skin, y verificar la versión servida de sus recursos. La migración de preparación privada se aplica en Atrio y NexoBet antes de publicar los chats.
+
+El indicador «está escribiendo…» aparece en la primera entrada visible si la conversación sigue pendiente, está vacía y el asesor tiene habilitada una bienvenida. La configuración se vuelve a leer incluso al reutilizar una preparación. La entrada visible decide el mensaje definitivo.
+
+Para desplegar este lote, publicar primero la consulta de totales de API2. En Atrio y NexoBet aplicar `20261207045418_prepare_visible_chat_welcome.sql` y después `20261207054209_gateway_welcome_expected.sql` antes de publicar los chats. Si API2 solo informa el total retirado, el asesor puede verlo. Las cargas disponibles únicamente en la conversación se identifican con «En este chat». El resultado se calcula cuando ambos totales provienen de la misma cuenta en API2.

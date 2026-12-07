@@ -41,17 +41,28 @@ export function GerenciasAssignmentSummary({
     if (!assignedIds) return;
     const abort = new AbortController();
     async function loadConnectionStatus() {
-      const { data, error } = await supabase
-        .from("gerencia_phones")
-        .select("gerencia_id, kind")
-        .in("gerencia_id", assignedIds.split(",").map(Number))
-        .eq("status", "active")
-        .eq("assignment_role", "acquisition")
-        .neq("phone", "")
-        .or("source_available.is.null,source_available.eq.true")
-        .abortSignal(abort.signal);
-      if (!abort.signal.aborted) {
-        setConnections(error ? null : { selection: assignedIds, connected: new Set(data.map(row => `${row.gerencia_id}:${row.kind}`)) });
+      const ids = assignedIds.split(",").map(Number);
+      const connected = new Set<string>();
+      const pageSize = 500;
+      for (let start = 0; !abort.signal.aborted; start += pageSize) {
+        const { data, error } = await supabase
+          .from("gerencia_phones")
+          .select("gerencia_id, kind")
+          .in("gerencia_id", ids)
+          .eq("status", "active")
+          .eq("assignment_role", "acquisition")
+          .neq("phone", "")
+          .or("source_available.is.null,source_available.eq.true")
+          .order("id", { ascending: true })
+          .range(start, start + pageSize - 1)
+          .abortSignal(abort.signal);
+        if (abort.signal.aborted) return;
+        if (error) throw error;
+        for (const row of data) connected.add(`${row.gerencia_id}:${row.kind}`);
+        if (data.length < pageSize) {
+          setConnections({ selection: assignedIds, connected });
+          return;
+        }
       }
     }
     void loadConnectionStatus().catch(() => {
