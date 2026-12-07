@@ -2064,6 +2064,6 @@ Para desplegar este lote, publicar primero la consulta de totales de API2. En At
 
 ## Regreso al lobby desde Safari
 
-En los cuatro gateways, después de cinco minutos en segundo plano, el lobby vuelve a pedir su página al servidor con la sesión vigente. La vuelta breve conserva la pantalla. Si el jugador dejó el chat abierto, el refresco espera hasta minimizarlo, para conservar el mensaje o comprobante que esté preparando. Una partida abierta continúa en su propia pantalla. El regreso al lobby minimizado conserva esa elección.
+En los cuatro gateways, después de cinco minutos en segundo plano, el lobby vuelve a pedir su página al servidor con la sesión vigente. La vuelta breve conserva la pantalla. Si el jugador dejó el chat abierto, el refresco espera hasta minimizarlo, para conservar el mensaje o comprobante que esté preparando. Una partida abierta continúa en su propia pantalla. La actualización pendiente se ejecuta al regresar al lobby. Si hay un aviso o modal abierto, el lobby espera al menos un segundo y medio después de detectar su cierre. El regreso al lobby minimizado conserva esa elección.
 
 El ingreso usa el mismo control de sesión que la recarga manual. Casino y chat vuelven a resolverse juntos para la cuenta actual del navegador. La reanudación no registra cuentas ni reenvía operaciones.

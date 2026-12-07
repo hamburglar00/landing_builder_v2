@@ -86,9 +86,19 @@ for (const [engine, launcher] of [["WebKit", playwright.webkit], ["Chromium", pl
       });
       await cycle(8);
       await page.locator("#gateway-casino").evaluate(frame => { delete frame.contentDocument; });
-      await page.frameLocator("#gateway-casino").locator("body").evaluate(node => node.ownerDocument.defaultView.history.replaceState({}, "", "/home"));
+      await page.frameLocator("#gateway-casino").locator("body").evaluate(node => {
+        node.insertAdjacentHTML("beforeend", "<dialog open>Fixture</dialog>");
+        node.ownerDocument.defaultView.history.replaceState({}, "", "/home");
+      });
       await page.evaluate(() => window.dispatchEvent(new Event("online")));
-      assert.equal(shellLoads, 2, "an unreadable frame cancels this resume");
+      assert.equal(shellLoads, 2, "returning to the lobby keeps its open notice");
+      await page.frameLocator("#gateway-casino").locator("dialog").evaluate(dialog => dialog.remove());
+      const restored = page.waitForEvent("framenavigated", frame => frame.parentFrame() && frame.url() === origin + "/home");
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.waitForTimeout(300);
+      assert.equal(shellLoads, 2, "dismissing the notice leaves a grace period");
+      await restored;
+      assert.equal(shellLoads, 3, "the postponed session refresh runs once back in the lobby");
       assert.deepEqual(errors, [], "a frame becoming inaccessible must not interrupt the gateway");
       await page.close();
       console.log(engine, repo, "OK");
