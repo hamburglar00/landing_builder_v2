@@ -25,14 +25,20 @@ async function main() {
         import { conversionAttributionOptions, matchesConversionAttributionFilters } from "./components/conversiones/attributionFilters";
         import { GerenciasAssignmentSummary } from "./components/landing/GerenciasAssignmentSummary";
         import { selectedConversionEvent } from "./components/conversiones/conversionCapiColumns";
-        const states = ["contact", "lead", "purchase", "purchase", "registration"];
+        const eventFields = [
+          { estado: "contact", internal_events_version: 1, contact_event_id: "contact-1" },
+          { estado: "lead" },
+          { estado: "purchase", internal_events_version: 1, purchase_event_id: "purchase-1" },
+          { estado: "purchase" },
+          { estado: "lead", capi_traces: [{event_name:"InitiateCheckout", delivery_status:"sent", event_time:20}] },
+        ];
         const rows = [
           { id: 1, from_meta_ads: true, facebook: "Cuenta A", campana: "Octubre", utm_campaign: "Anterior", conjunto: "Grupo 1", anuncio: "Video" },
           { id: 2, from_meta_ads: true, facebook: "Cuenta B", utm_campaign: "Octubre", conjunto: "Grupo 2", anuncio: "Video" },
           { id: 3, from_meta_ads: true, facebook: "Cuenta B", campana: "Octubre", conjunto: "Grupo 1", anuncio: "Imagen" },
           { id: 4, from_meta_ads: true, facebook: "Cuenta A", campana: "Otra", conjunto: "Grupo 1", anuncio: "Video" },
           { id: 5, from_meta_ads: false },
-        ].map((row, index) => ({ ...row, estado: states[index] }));
+        ].map((row, index) => ({ ...row, ...eventFields[index] }));
         const attributionOptions = conversionAttributionOptions(rows);
         function Fixture() {
           const f = useConversionStatsFilters();
@@ -86,19 +92,23 @@ async function main() {
           if (table !== "gerencia_phones") throw new Error("Unexpected query");
           return this;
         }, select(column) {
-          if (column !== "gerencia_id") throw new Error("Unexpected column");
+          if (column !== "gerencia_id, kind") throw new Error("Unexpected column");
           return this;
         }, in(column, ids) {
           if (column !== "gerencia_id" || String(ids) !== "101,102") throw new Error("Unexpected scope");
           return this;
         }, eq(column, value) {
-          if (column !== "status" || value !== "active") throw new Error("Only active numbers qualify");
+          if (column === "status" && value === "active") return this;
+          if (column === "assignment_role" && value === "acquisition") return this;
+          throw new Error("Only active acquisition numbers qualify");
+        }, neq(column, value) {
+          if (column !== "phone" || value !== "") throw new Error("Empty numbers must stay out");
           return this;
         }, or(condition) {
           if (condition !== "source_available.is.null,source_available.eq.true") throw new Error("Disconnected numbers must stay out");
           return this;
         }, async abortSignal() {
-          return { data: [{ gerencia_id: 101 }] };
+          return { data: [{ gerencia_id: 101, kind: "mkt" }, { gerencia_id: 102, kind: "carga" }] };
         }};
       ` }));
     } }],
@@ -178,13 +188,13 @@ async function main() {
         await pause();
       }
       assert.deepEqual(await result(), { ids: [1, 2, 3, 4, 5], count: 0, applied: false });
-      for (let attempt = 0; attempt < 25 && !await evaluate("!!document.querySelector('[aria-label=\"Al menos un número conectado\"]')"); attempt++) await pause();
+      for (let attempt = 0; attempt < 25 && !await evaluate("!!document.querySelector('[aria-label=\"Número publicitario conectado para el tipo asignado\"]')"); attempt++) await pause();
       const summary: { text: string; status: string }[] = await evaluate(`Array.from(document.querySelectorAll('section li')).map(row => ({
         text: row.textContent, status: row.querySelector('[role="img"]').getAttribute('aria-label'),
       }))`);
       assert.equal(summary.length, 2);
       assert.match(summary[0].text, /Conectada.*ID 82.*Aleatorio.*Mkt.*08:00-15:00.*Cuota 4/);
-      assert.deepEqual(summary.map(row => row.status), ["Al menos un número conectado", "Ningún número conectado"]);
+      assert.deepEqual(summary.map(row => row.status), ["Número publicitario conectado para el tipo asignado", "Sin números publicitarios conectados para el tipo asignado"]);
       await click("#open");
       assert.deepEqual(await visibleAdFilters(), []);
       await selectSingle("conversion-filter-manager", "Pepito");
@@ -258,6 +268,14 @@ async function main() {
       assert.deepEqual((await result()).ids, [1, 2, 3, 4, 5], "Current Meta event never limits statistics");
       await click("#tab");
       assert.deepEqual((await result()).ids, [3, 4], "Returning to Table restores its independent filter");
+      await click("#open");
+      await selectSingle("conversion-filter-current-meta-event", "Contact");
+      await click("footer .ui-button-primary");
+      assert.deepEqual((await result()).ids, [1], "Contact matches the stored event ID");
+      await click("#open");
+      await selectSingle("conversion-filter-current-meta-event", "InitiateCheckout");
+      await click("footer .ui-button-primary");
+      assert.deepEqual((await result()).ids, [5], "A supported CAPI trace determines the current event");
       console.log(`PASS ${width}x${height}: conditional ad filters, Facebook, order, draft, apply, reopen, cancel, No/Todos cleanup, clear, legacy campaign, current Meta event, redirection status`);
     }
     assert.deepEqual(errors, []);

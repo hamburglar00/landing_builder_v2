@@ -103,4 +103,4 @@ Para desplegar, aplicar `20261206155145` y `20261206161338` en orden. Después p
 
 En Tabla → Aplicar filtros, «Evento de Meta actual» selecciona filas por el evento que muestra su estado. El selector vive en Tabla y la selección se conserva al volver desde las demás vistas. Un hito alcanzado muestra su nombre y abre el detalle si el JSON está disponible. El más avanzado queda en esmeralda y los anteriores en grafito. La columna contigua sigue mostrando el evento asociado.
 
-El resumen de redirección reúne en una fila el nombre, ID, modo, tipo y, cuando corresponde, horario y cuota o peso de cada gerencia. El indicador toma la disponibilidad del directorio de números de Builder. Hasta confirmar la lectura se muestra en gris.
+El resumen de redirección reúne en una fila el nombre, ID, modo, tipo y, cuando corresponde, horario y cuota o peso de cada gerencia. El indicador toma la disponibilidad de números publicitarios activos del tipo asignado, según el directorio de Builder. Hasta confirmar la lectura se muestra en gris.

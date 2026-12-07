@@ -35,7 +35,7 @@ export function GerenciasAssignmentSummary({
   selectionMode,
 }: Props) {
   const assignedIds = [...new Set(assignments.map(({ gerencia_id }) => gerencia_id))].sort((a, b) => a - b).join(",");
-  const [connections, setConnections] = useState<{ selection: string; connected: ReadonlySet<number> } | null>(null);
+  const [connections, setConnections] = useState<{ selection: string; connected: ReadonlySet<string> } | null>(null);
 
   useEffect(() => {
     if (!assignedIds) return;
@@ -43,13 +43,15 @@ export function GerenciasAssignmentSummary({
     async function loadConnectionStatus() {
       const { data, error } = await supabase
         .from("gerencia_phones")
-        .select("gerencia_id")
+        .select("gerencia_id, kind")
         .in("gerencia_id", assignedIds.split(",").map(Number))
         .eq("status", "active")
+        .eq("assignment_role", "acquisition")
+        .neq("phone", "")
         .or("source_available.is.null,source_available.eq.true")
         .abortSignal(abort.signal);
       if (!abort.signal.aborted) {
-        setConnections(error ? null : { selection: assignedIds, connected: new Set(data.map(row => row.gerencia_id)) });
+        setConnections(error ? null : { selection: assignedIds, connected: new Set(data.map(row => `${row.gerencia_id}:${row.kind}`)) });
       }
     }
     void loadConnectionStatus().catch(() => {
@@ -91,10 +93,10 @@ export function GerenciasAssignmentSummary({
             const externalId = gerencia?.gerencia_id ?? assignment.gerencia_id;
             const interval = formatInterval(assignment);
             const connected = connections?.selection === assignedIds
-              ? connections.connected.has(assignment.gerencia_id)
+              ? connections.connected.has(`${assignment.gerencia_id}:${assignment.phoneKind}`)
               : null;
             const statusLabel = connected === null ? "Estado de conexión sin confirmar"
-              : connected ? "Al menos un número conectado" : "Ningún número conectado";
+              : connected ? "Número publicitario conectado para el tipo asignado" : "Sin números publicitarios conectados para el tipo asignado";
             const statusColor = connected === null ? "bg-zinc-500" : connected ? "bg-emerald-400" : "bg-red-400";
             const weighted = selectionMode === "weighted_random" || selectionMode === "weighted_quota";
 
