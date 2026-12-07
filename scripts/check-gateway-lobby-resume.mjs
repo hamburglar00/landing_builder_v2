@@ -76,6 +76,20 @@ for (const [engine, launcher] of [["WebKit", playwright.webkit], ["Chromium", pl
       await cycle(8);
       assert.equal(await page.locator("#gateway-casino").evaluate(frame => frame.contentWindow.location.pathname), "/slots/game/123");
       assert.equal(lobbyLoads, 2);
+      // WebKit can revoke access to the casino document during a frame navigation.
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      await page.locator("#gateway-casino").evaluate(frame => {
+        Object.defineProperty(frame, "contentDocument", { configurable: true, get() {
+          throw new DOMException("Casino frame is navigating", "SecurityError");
+        } });
+      });
+      await cycle(8);
+      await page.locator("#gateway-casino").evaluate(frame => { delete frame.contentDocument; });
+      await page.frameLocator("#gateway-casino").locator("body").evaluate(node => node.ownerDocument.defaultView.history.replaceState({}, "", "/home"));
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      assert.equal(shellLoads, 2, "an unreadable frame cancels this resume");
+      assert.deepEqual(errors, [], "a frame becoming inaccessible must not interrupt the gateway");
       await page.close();
       console.log(engine, repo, "OK");
     }

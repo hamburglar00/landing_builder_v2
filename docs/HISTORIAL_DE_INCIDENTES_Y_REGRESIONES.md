@@ -423,3 +423,7 @@ Atrio ahora monta una sola copia. El inbox de Atrio y NexoBet carga las respuest
 La recuperación del lobby tras una pausa larga en Safari usa el ingreso normal en los cuatro gateways. La prueba local en WebKit y Chromium ejercita el ciclo de visibilidad, la vuelta desde el historial, el chat abierto y una partida en curso. La medición posterior al despliegue y la comprobación con Safari en un iPhone físico quedan pendientes.
 
 Commits locales de esta corrección de recarga. Atrio `7567b337`, NexoBet `ffa2824`, Rey de Ases `2fef485`, Ases del Norte `291cda9`, Ganamos NET `b86950a` y Ganamos+ `ae2617a`. La medición de 3,3 segundos corresponde a la versión que ya estaba publicada.
+
+En el panel de Atrio, al pasar del inbox a Configuración, una acción de lectura comprueba la sesión actual y obtiene los ajustes de ese asesor. La navegación conserva el panel y la URL de la pestaña. La prueba de la acción comprueba que no se consulta el inbox ni se programa el envío de compras. Las pruebas de Chromium y WebKit abren la pestaña, vuelven al inbox mientras se cargan los ajustes y comprueban el reintento después de un fallo.
+
+En los cuatro gateways se reprodujo una excepción al intentar leer el documento del casino durante un cambio de origen. Se cancela ese refresco si el lobby no puede identificarse. También se cancela si el jugador estaba en una partida. El regreso desde segundo plano en un lobby accesible sigue la regla de los cinco minutos.

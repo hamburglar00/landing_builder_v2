@@ -21,8 +21,8 @@ async function serve(route, response) {
 
 // Headless engines have no OS home screen. Dispatch only the lifecycle signals
 // an installed app receives; leave the actual lifecycle handler and requests intact.
-async function lifecycle(page, ...events) {
-  await page.evaluate(sequence => {
+async function lifecycle(page, events, { waitForFrame = true } = {}) {
+  await page.evaluate(({ sequence, waitForFrame }) => {
     for (const name of sequence) {
       if (name === "hidden" || name === "visible") {
         Object.defineProperty(document, "visibilityState", {configurable:true,value:name});
@@ -31,8 +31,8 @@ async function lifecycle(page, ...events) {
         document.dispatchEvent(new Event(name));
       }
     }
-    return new Promise(resolve => requestAnimationFrame(() => resolve()));
-  }, events);
+    if (waitForFrame) return new Promise(resolve => requestAnimationFrame(() => resolve()));
+  }, { sequence: events, waitForFrame });
 }
 
 async function check(browser, engine, target, views, client) {
@@ -115,7 +115,7 @@ async function check(browser, engine, target, views, client) {
     await page.keyboard.press("Enter");
     await page.getByRole("heading", {name:"Saliste del casino"}).waitFor();
     assert.deepEqual(submissions, [{action:"leave", origin}]);
-    await lifecycle(page, "hidden", "visible");
+    await lifecycle(page, ["hidden", "visible"]);
     assert.equal(launches.length, 0, "backgrounding a regular tab keeps the casino paused");
     await page.reload();
     await page.getByRole("heading", {name:"Saliste del casino"}).waitFor();
@@ -183,7 +183,7 @@ async function check(browser, engine, target, views, client) {
     await at(account);
     assert.equal(state, "forgotten");
     const forgottenLaunchCount = launches.length;
-    await lifecycle(page, "hidden", "visible");
+    await lifecycle(page, ["hidden", "visible"]);
     assert.equal(launches.length, forgottenLaunchCount, "an app cannot resume after forgetting");
     await page.getByRole("link", {name:"Ingresar",exact:true}).click();
     await at(home);
@@ -198,9 +198,10 @@ async function check(browser, engine, target, views, client) {
     await page.getByRole("heading", {name:"Saliste del casino"}).waitFor();
     assert.deepEqual(submissions.at(-1), {action:"leave", origin});
     const pausedLaunchCount = launches.length;
-    await lifecycle(page, "hidden", "freeze", "visible");
+    await lifecycle(page, ["hidden", "freeze", "visible"]);
     assert.equal(launches.length, pausedLaunchCount, "a frozen document must not wake from a stale event");
-    await lifecycle(page, "hidden", "visible");
+    // The resumed document navigates away before its next animation frame.
+    await lifecycle(page, ["hidden", "visible"], { waitForFrame: false });
     await at(home);
     assert.equal(launches.length, pausedLaunchCount + 2, "foregrounding the installed app reopens the casino");
     legacyIcon = true;
