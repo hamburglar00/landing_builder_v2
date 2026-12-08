@@ -187,11 +187,15 @@ Deno.test("Repeat Purchase calendar mode uses the ad account midnight and origin
 
 Deno.test("Repeat Purchase reports an invalid timezone separately from dates", () => {
   for (const zone of ["Invalid/Zone", "", "+03:00"]) {
-    const decision = resolveRepeatPurchaseCapiWindowDecision(null, 1_700_000_000, 1_700_001_000, zone);
-    assert(decision.reason === "invalid_calendar_timezone", "Rejects unsupported timezones and offsets");
-    const rejection = repeatWindowRejection(decision.reason);
-    assert(rejection.definitive && rejection.status !== "error", "Keeps the misconfigured event out of the retry queue");
+    for (const firstTime of [1_700_000_000, null, 0]) {
+      const decision = resolveRepeatPurchaseCapiWindowDecision(null, firstTime, 1_700_001_000, zone);
+      assert(decision.reason === "invalid_calendar_timezone", "Rejects unsupported zones even if the first time is missing");
+      const rejection = repeatWindowRejection(decision.reason);
+      assert(rejection.definitive && rejection.status !== "error", "Keeps the misconfigured event out of the retry queue");
+    }
   }
+  const missingFirstTime = resolveRepeatPurchaseCapiWindowDecision(null, null, 1_700_001_000, "UTC");
+  assert(missingFirstTime.reason === "missing_event_time", "A missing date is still retryable when the timezone is valid");
   const dateError = resolveRepeatPurchaseCapiWindowDecision(null, 1_700_000_000, 1e16, "UTC");
   assert(dateError.reason === "missing_event_time", "A date outside the valid range is not a timezone error");
 });

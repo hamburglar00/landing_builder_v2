@@ -19,6 +19,7 @@ const cases = [
   { firstAt:midnight-60, repeatAt:midnight-30, days:null, timezone, expected:"enviado" },
   { firstAt:midnight-60, repeatAt:midnight, days:null, timezone, expected:"skipped_repeat_purchase_outside_window" },
   { firstAt:midnight-60, repeatAt:midnight-30, days:null, timezone:"Invalid/Zone", expected:"skipped_repeat_purchase_invalid_timezone" },
+  { firstAt:null, repeatAt:midnight-30, days:null, timezone:"Invalid/Zone", expected:"skipped_repeat_purchase_invalid_timezone" },
 ];
 for (const [handler, {firstAt,repeatAt,days,timezone,expected}] of
   [h.api.handlePurchase,h.api.handleSimplePurchase].flatMap(handler=>cases.map(scenario=>[handler,scenario]))) {
@@ -32,7 +33,8 @@ for (const [handler, {firstAt,repeatAt,days,timezone,expected}] of
   s.tables.gerencias.push({id:1,user_id:h.owner,gerencia_id:147,workspace_currency:"ARS",source_type:"pbadmin"});
   const first = s.tables.conversions[0];
   Object.assign(first, {estado:"purchase", purchase_type:"first", purchase_player_username:"ana", purchase_gerencia_id:1,
-    contact_event_time:firstAt-20,purchase_event_id:"already-recorded", purchase_event_time:firstAt, purchase_status_capi:"enviado"});
+    contact_event_time:(firstAt ?? repeatAt)-20,purchase_event_id:"already-recorded", purchase_event_time:firstAt, purchase_status_capi:"enviado"});
+  if (firstAt === null) first.created_at = new Date(0).toISOString();
   const saved = structuredClone(first);
   const ctx = {};
   const ingest = await handler(s.db,{
@@ -63,7 +65,15 @@ for (const [handler, {firstAt,repeatAt,days,timezone,expected}] of
     const retryLog = s.tables.conversion_logs.findLast(log =>
       log.function_name === "retry-failed-conversions" && log.conversion_id === late.id);
     assert.ok(retryLog, "The retry logs the rejected purchase");
-    assert.equal(JSON.parse(retryLog.detail).calendar_timezone, timezone ?? null);
+    const retryDetail = JSON.parse(retryLog.detail);
+    assert.equal(retryDetail.calendar_timezone, timezone ?? null);
+    if (firstAt === null) {
+      assert.equal(retryDetail.first_event_time, null);
+      assert.equal(retryDetail.reason, "invalid_calendar_timezone");
+      const logs = s.tables.conversion_logs.length;
+      assert.equal((await retry()).status, 200);
+      assert.equal(s.tables.conversion_logs.length, logs);
+    }
   } else {
     assert.equal(s.sent.length,2);
     for (const send of s.sent) {

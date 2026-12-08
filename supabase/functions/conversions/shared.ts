@@ -215,9 +215,23 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   calendarTimezone?: string | null,
 ): RepeatPurchaseCapiWindowDecision {
   if (windowDays == null && calendarTimezone == null) return { enabled: true, reason: "unlimited" };
-  if (calendarTimezone == null && (windowDays == null || !Number.isInteger(windowDays) || windowDays < 1 || windowDays > 30)) {
+
+  let calendar: Intl.DateTimeFormat | undefined;
+  if (calendarTimezone != null) {
+    if (/^[+-]/.test(calendarTimezone)) {
+      return { enabled: false, reason: "invalid_calendar_timezone" };
+    }
+    try {
+      calendar = new Intl.DateTimeFormat("en-CA", {
+        timeZone: calendarTimezone, year: "numeric", month: "2-digit", day: "2-digit",
+      });
+    } catch {
+      return { enabled: false, reason: "invalid_calendar_timezone" };
+    }
+  } else if (windowDays == null || !Number.isInteger(windowDays) || windowDays < 1 || windowDays > 30) {
     return { enabled: false, reason: "invalid_window" };
   }
+
   if (
     !Number.isFinite(firstPurchaseEventTime) ||
     !Number.isFinite(repeatPurchaseEventTime) ||
@@ -229,25 +243,15 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   const elapsed = repeatPurchaseEventTime! - firstPurchaseEventTime!;
   if (elapsed < 0) return { enabled: false, reason: "event_before_first" };
   let withinWindow: boolean;
-  if (calendarTimezone == null) {
+  if (!calendar) {
     withinWindow = elapsed <= windowDays! * 24 * 60 * 60;
   } else {
-    if (/^[+-]/.test(calendarTimezone)) {
-      return { enabled: false, reason: "invalid_calendar_timezone" };
-    }
     const firstDate = new Date(firstPurchaseEventTime! * 1000);
     const repeatDate = new Date(repeatPurchaseEventTime! * 1000);
     if (Number.isNaN(firstDate.getTime()) || Number.isNaN(repeatDate.getTime())) {
       return { enabled: false, reason: "missing_event_time" };
     }
-    try {
-      const date = new Intl.DateTimeFormat("en-CA", {
-        timeZone: calendarTimezone, year: "numeric", month: "2-digit", day: "2-digit",
-      });
-      withinWindow = date.format(firstDate) === date.format(repeatDate);
-    } catch {
-      return { enabled: false, reason: "invalid_calendar_timezone" };
-    }
+    withinWindow = calendar.format(firstDate) === calendar.format(repeatDate);
   }
   return { enabled: withinWindow, reason: withinWindow ? "within_window" : "outside_window" };
 }
