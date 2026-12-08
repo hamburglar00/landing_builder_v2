@@ -65,7 +65,7 @@ export function renderEntryProgress(phase: string, initial = phase === "creating
 
 function escape(value: string) { return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"); }
 
-export function renderGatewayEntryTransition(provider: string, options: { active?: boolean; gatewayOrigin?: string; stage?: "creating" | "connecting" | "verifying"; brand?: EntryBrandOverride } = {}): string {
+export function renderGatewayEntryTransition(provider: string, options: { active?: boolean; gatewayOrigin?: string; stage?: "creating" | "connecting" | "verifying"; brand?: EntryBrandOverride; chatPanel?: boolean } = {}): string {
   const brand = resolveGatewayEntryBrand(provider, options.brand);
   if (!brand) return "";
   // Brand overrides come from the server's closed skin catalog; routing stays in the signed handoff.
@@ -80,12 +80,26 @@ export function renderGatewayEntryTransition(provider: string, options: { active
   }
   const logo = origin + brand.logo, stage = options.stage || "connecting";
   // Deferred logos do not compete with the initial form, images, or font requests.
-  const showLogoImmediately = options.active && (stage === "verifying" || stage === "connecting");
+  const showChatPanel = options.chatPanel && options.active && stage === "connecting";
+  const showLogoImmediately = options.active && !showChatPanel && (stage === "verifying" || stage === "connecting");
+  const panelOpen = showChatPanel ? '<div id="gateway-chat-shell" data-entry-panel data-open="true" data-motion="open" data-ready="false">' : "";
+  const panelRestore = showChatPanel ? `</div><script>(function(){
+    var state=window.history.state,nav=performance.getEntriesByType("navigation")[0],panel=document.getElementById("gateway-chat-shell");
+    if(window.__GATEWAY_ENTRY_SHELL__===true&&state&&state.gatewayChatMinimized&&
+        (state.gatewayLobbyResume===true||(nav&&nav.type==="back_forward")||(performance.navigation&&performance.navigation.type===2))){
+      panel.hidden=true;
+    }else{
+      requestAnimationFrame(function(){
+        if(panel.hasAttribute("data-entry-panel")&&document.visibilityState==="visible"&&panel.getClientRects().length)
+          window.__gatewayChatPanelAt=Date.now();
+      });
+    }
+  })();</script>` : "";
   const fallbackLogo = escape(logo.replace(/\.avif$/, ".webp"));
   const image = `<img data-entry-logo data-src="${fallbackLogo}"${showLogoImmediately ? ` src="${fallbackLogo}"` : ""} alt="${escape(brand.name)}" width="320" height="320">`;
   const title = stage === "verifying" ? "" : stage === "creating" ? "Creando tu cuenta…" : "Abriendo tu chat…";
   return `<style id="gateway-entry-transition-style">
-html:has(#gateway-entry-transition:not([hidden])),body:has(#gateway-entry-transition:not([hidden])){background-color:var(--gateway-page-background,var(--gateway-entry-canvas,${brand.background}))!important;color-scheme:dark}
+html:has(#gateway-entry-transition:not([hidden]):not([data-chat-panel])),body:has(#gateway-entry-transition:not([hidden]):not([data-chat-panel])){background-color:var(--gateway-page-background,var(--gateway-entry-canvas,${brand.background}))!important;color-scheme:dark}
 #gateway-entry-transition[data-stage="creating"],#gateway-entry-transition[data-stage="preparing"]{background:var(--entry-background,${brand.background})!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 #gateway-entry-transition{position:fixed!important;inset:0!important;z-index:2147483500!important;display:grid!important;place-items:center!important;margin:0!important;padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))!important;background:var(--entry-background,${brand.background})!important;backdrop-filter:none;-webkit-backdrop-filter:none;color:#fff!important;font:16px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif!important;text-align:center!important;overflow:auto!important;overscroll-behavior:contain}
 #gateway-entry-transition{outline:none}#gateway-entry-transition[hidden]{display:none!important}#gateway-entry-transition *{box-sizing:border-box}#gateway-entry-transition .entry-content{width:min(100%,430px);margin:auto}#gateway-entry-transition picture{display:block}#gateway-entry-transition [data-entry-logo]{display:block;width:min(78vw,320px);height:min(78vw,320px,34svh);object-fit:contain;margin:0 auto;filter:drop-shadow(0 8px 24px var(--entry-glow,${brand.glow}))}#gateway-entry-transition h2,form [data-template7-creating]{${ENTRY_TITLE_STYLE}}#gateway-entry-transition h2{margin:20px 0 9px;min-block-size:1.2em;text-wrap:balance}#gateway-entry-transition p{${ENTRY_DETAIL_STYLE};max-width:36ch;margin:0 auto;text-wrap:balance}#gateway-entry-transition:is([data-stage="creating"],[data-stage="preparing"]) p{color:#fff}#gateway-entry-transition .entry-spinner{display:block;width:42px;height:42px;border:4px solid var(--entry-track,#f6c84b33);border-top-color:var(--entry-accent,#f6c84b);border-radius:50%;margin:26px auto 0;animation:gateway-entry-spin .8s linear infinite}#gateway-entry-transition .entry-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:24px}#gateway-entry-transition .entry-actions[hidden],#gateway-entry-transition .entry-spinner[hidden]{display:none!important}#gateway-entry-transition button{appearance:none;cursor:pointer;padding:11px 16px;border:1px solid var(--entry-accent,#f6c84b);border-radius:12px;background:var(--entry-button-fill,var(--entry-accent,#f6c84b));color:var(--entry-accent-text,#171105);font:700 13px ${ENTRY_FONT}}#gateway-entry-transition button[data-entry-continue]{background:transparent;color:var(--entry-accent,#f6c84b)}#gateway-entry-transition button:focus-visible{outline:2px solid #fff;outline-offset:3px}@keyframes gateway-entry-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gateway-entry-transition .entry-spinner{animation-duration:1.8s}}
@@ -94,7 +108,9 @@ html:has(#gateway-entry-transition:not([hidden])),body:has(#gateway-entry-transi
 #gateway-entry-transition[data-stage="connecting"] h2{margin:0;font:700 14px/1.4 system-ui;color:white}
 #gateway-entry-transition[data-stage="connecting"] p:empty{display:none}
 @keyframes chat-opening-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#gateway-entry-transition[data-stage="connecting"] .entry-content::before{animation:none}}
-${ENTRY_LOGO_HALO_CSS}${ENTRY_PROGRESS_CSS}</style><div id="gateway-entry-transition" role="status" aria-live="polite" tabindex="-1" data-stage="${stage}" data-palette="${brand.background}" style="--entry-background:${brand.background};--entry-accent:${accent};--entry-primary:${brand.primary};--entry-track:${accent}26;--entry-accent-text:${accentText};--entry-button-fill:${brand.buttonFill};--entry-glow:${brand.glow}"${options.active ? "" : " hidden"}><div class="entry-content"><div class="entry-logo-halo">${brand.logo.endsWith(".avif") ? `<picture><source data-entry-source data-srcset="${escape(logo)}"${showLogoImmediately ? ` srcset="${escape(logo)}"` : ""} type="image/avif">${image}</picture>` : image}</div><h2 data-entry-title>${title}</h2><p data-entry-description></p>${renderEntryProgress(stage)}<div class="entry-actions" hidden><button data-entry-retry type="button">Reintentar conexión</button><button data-entry-continue type="button">Continuar al chat</button></div></div></div>`;
+#gateway-chat-shell>#gateway-entry-transition{position:absolute!important;z-index:3!important;border-radius:inherit;background:var(--gateway-page-background,var(--gateway-widget-background,var(--entry-background)))!important}
+#gateway-entry-transition[data-chat-panel] .entry-logo-halo{display:none}
+${ENTRY_LOGO_HALO_CSS}${ENTRY_PROGRESS_CSS}</style>${panelOpen}<div id="gateway-entry-transition"${showChatPanel ? " data-chat-panel" : ""} role="status" aria-live="polite" tabindex="-1" data-stage="${stage}" data-palette="${brand.background}" style="--entry-background:${brand.background};--entry-accent:${accent};--entry-primary:${brand.primary};--entry-track:${accent}26;--entry-accent-text:${accentText};--entry-button-fill:${brand.buttonFill};--entry-glow:${brand.glow}"${options.active ? "" : " hidden"}><div class="entry-content"><div class="entry-logo-halo">${brand.logo.endsWith(".avif") ? `<picture><source data-entry-source data-srcset="${escape(logo)}"${showLogoImmediately ? ` srcset="${escape(logo)}"` : ""} type="image/avif">${image}</picture>` : image}</div><h2 data-entry-title>${title}</h2><p data-entry-description></p>${renderEntryProgress(stage)}<div class="entry-actions" hidden><button data-entry-retry type="button">Reintentar conexión</button><button data-entry-continue type="button">Continuar al chat</button></div></div></div>${panelRestore}`;
 }
 
 // Included inside the existing critical runtime: no extra script request or SDK dependency.
@@ -144,7 +160,7 @@ function createGatewayEntryTransition(root) {
   function start(stage,recovering){
     clearTimeout(timer);clearTimeout(retryTimer);retryTimer=0;
     if(!recovering){automaticRetries=0;attemptDeadline=Date.now()+45000;cancelRefresh()}
-    previous=document.activeElement;root.dataset.stage=stage;root.hidden=false;applyPalette();
+    previous=document.activeElement;root.dataset.stage=stage;root.hidden=false;if(root.dataset.chatPanel===undefined)applyPalette();
     spinner.hidden=stage!=="creating";spinner.dataset.phase=stage;actions.hidden=true;
     if(stage==="verifying"){
       title.textContent="";description.textContent="";
@@ -153,8 +169,10 @@ function createGatewayEntryTransition(root) {
       title.textContent=stage==="creating"?"Creando tu cuenta…":stage==="connecting"?"Abriendo tu chat…":"Ingresando a tu cuenta…";
       description.textContent="";
     }
-    root.querySelectorAll("[data-entry-source]").forEach(function(el){el.srcset=el.dataset.srcset});
-    root.querySelectorAll("[data-entry-logo]").forEach(function(el){el.src=el.dataset.src});
+    if(root.dataset.chatPanel===undefined){
+      root.querySelectorAll("[data-entry-source]").forEach(function(el){el.srcset=el.dataset.srcset});
+      root.querySelectorAll("[data-entry-logo]").forEach(function(el){el.src=el.dataset.src});
+    }
     root.focus({preventScroll:true});
     if(stage==="connecting")timer=setTimeout(function(){reconnect("La conexión está tardando más de lo esperado. Podés reintentar sin crear otra cuenta.")},Math.max(1,Math.min(20000,attemptDeadline-Date.now())))
   }

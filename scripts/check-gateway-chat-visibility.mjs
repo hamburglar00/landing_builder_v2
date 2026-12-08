@@ -109,8 +109,10 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
         const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
         const errors = [];
         let sdkRequests = 0;
+        let releaseRuntime;
+        const runtimeGate = new Promise(resolve => { releaseRuntime = resolve; });
         page.on("pageerror", error => errors.push(error.message));
-        await page.route("**/*", route => {
+        await page.route("**/*", async route => {
           const url = new URL(route.request().url());
           if (url.origin === "https://chat.test") return route.fulfill({ contentType: "text/html", body: `<!doctype html><main>Usable chat fixture</main><script>
             window.fixtureEvents=[];
@@ -118,16 +120,30 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
             addEventListener('message',event=>{if(event.source===parent&&event.origin==='https://fixture.test')fixtureEvents.push(event.data)});
           </script>` });
           if (url.origin !== "https://fixture.test") return route.abort();
-          if (url.pathname === "/gateway-client.js") return route.fulfill({ contentType: "application/javascript", body: js });
+          if (url.pathname === "/gateway-client.js") {
+            await runtimeGate;
+            return route.fulfill({ contentType: "application/javascript", body: js });
+          }
           if (url.pathname === sdkPath) { sdkRequests++; return route.fulfill({ contentType: "application/javascript", body: "" }); }
           if (url.pathname.startsWith("/api/")) return route.fulfill({ json: { ok: true } });
           if (url.pathname !== "/" && url.pathname !== gamePaths[provider]) return route.fulfill({ status: 204 });
-          return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>
-            ${renderGatewayEntryTransition(provider, { active: initialOpen })}
+          return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>
+            ${renderGatewayEntryTransition(provider, { active: initialOpen, chatPanel: true })}
             <script src="/gateway-client.js" data-chat-url="https://chat.test/embed?token=fixture" ${initialOpen ? 'data-initial-chat-open="true" data-initial-chat-action="wallet"' : ""}></script>
           </body></html>` });
         });
-        await page.goto("https://fixture.test/");
+        await page.goto("https://fixture.test/", {waitUntil: "commit"});
+        if (initialOpen) {
+          const panel = page.locator("#gateway-chat-shell[data-entry-panel]");
+          await panel.getByText("Abriendo tu chat\u2026").waitFor({state: "visible", timeout: 8000});
+          assert.equal(await panel.locator("iframe").count(), 0);
+          await panel.evaluate(node => { window.initialChatPanel = node; });
+        }
+        releaseRuntime();
+        await page.waitForLoadState();
+        if (initialOpen) {
+          assert.equal(await page.locator("#gateway-chat-shell").evaluate(node => window.initialChatPanel === node), true);
+        }
         const frame = page.frameLocator("#gateway-chat-shell iframe");
         await frame.locator("main").waitFor({ state: "attached" });
         const signal = data => frame.locator("body").evaluate((_, value) => window.signalAtrio(value), data);

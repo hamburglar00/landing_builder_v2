@@ -62,13 +62,13 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
         gate.started.resolve();
         await gate.release.promise;
       }
-      async function assertEntering(selector) {
+      async function assertEntering(selector, label = "Ingresando a tu cuenta…") {
         const button = page.locator(selector);
-        assert.equal(await button.textContent(), "Ingresando a tu cuenta…");
-        assert.equal(await button.innerText(), "Ingresando a tu cuenta…");
+        assert.equal(await button.textContent(), label);
+        assert.equal(await button.innerText(), label);
         assert.equal(await button.getAttribute("aria-busy"), "true");
         assert.equal(await button.isDisabled(), true);
-        assert.equal(await page.getByRole("button", { name: /^ingresando a tu cuenta…$/i }).count(), 1);
+        assert.equal(await page.getByRole("button", { name: label, exact: true }).count(), 1);
         assert.equal(await page.getByRole("progressbar").count(), 0);
         assert.equal(await page.locator("#agency-feedback").textContent(), "");
         assert.equal(await button.evaluate(el => getComputedStyle(el, "::before").animationName), "spin");
@@ -132,7 +132,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       await page.locator("#show-password").click(); assert.equal(await page.locator("#password").getAttribute("type"), "text");
       const manualLogin = holdNext("login");
       await page.locator("#submit").click(); await manualLogin.started;
-      await assertEntering("#submit"); manualLogin.release();
+      await assertEntering("#submit", "Verificando tu cuenta…"); manualLogin.release();
       await page.locator("#error").filter({ hasText: "Revisá tus datos." }).waitFor();
       assert.equal(await page.locator("#submit").textContent(), "Ingresar");
       assert.equal(await page.locator("#submit").getAttribute("aria-busy"), "false");

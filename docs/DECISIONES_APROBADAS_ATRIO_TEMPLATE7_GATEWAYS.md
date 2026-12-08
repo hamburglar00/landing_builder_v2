@@ -2083,3 +2083,10 @@ El saludo de regreso y el título del alta reciben foco para tecnologías de asi
 Las páginas públicas de ingreso y de gerencia incluyen una imagen para compartir. Un enlace no disponible de un gateway reconocido conserva su miniatura. Cada gateway versiona en `public/social-preview` un PNG de 1200 × 630 a partir del logo público existente, centrado dentro del recorte cuadrado. El script `node scripts/build-gateway-social-previews.mjs` permite regenerar las miniaturas al actualizar una marca. En Multi Skin se usa el logo y la paleta de la marca configurada para cada dominio. El fondo claro de Bet30 conserva el contraste de su logo azul y rosa. El Worker de Ganamos+ recibe los mismos PNG estáticos.
 
 El título del push de mensajes al asesor usa el mismo emoji que el Inbox según las cargas confirmadas de la cuenta, seguido del usuario. Si el total no asigna emoji o no responde dentro de 800 ms, muestra el usuario solo. Telegram conserva su título y el cuerpo del mensaje se mantiene. Atrio y NexoBet consultan sus propios totales.
+
+
+## Espera del chat en el gateway
+
+En los cuatro gateways, una entrada autorizada que abre el chat muestra el recuadro de chat desde el documento de llegada y usa ese mismo recuadro para presentar la conversación. «Abriendo tu chat…» se muestra mientras se habilita el chat. Las etapas anteriores de verificación, alta y salida al navegador externo conservan su presentación. El regreso a un lobby minimizado conserva esa elección.
+
+El chat utilizable puede aparecer antes de la bienvenida y de los datos de carga. «Está escribiendo…» corresponde a una bienvenida pendiente. La consulta de datos de carga y su error aparecen en el chat. La acción Cargar permite reintentar esos datos. Se registra el tiempo hasta el recuadro, el chat utilizable y el CBU disponible.
