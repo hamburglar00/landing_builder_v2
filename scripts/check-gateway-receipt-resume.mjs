@@ -24,18 +24,19 @@ for (const gateway of gateways) {
   let clock = 100;
   function loadTab(sessionStorage = tabStorage, hidden = false) {
     const document = { hidden, addEventListener: (name, fn) => { document[name] = fn; } };
-    const context = createContext({ document, Date: { now: () => clock }, localStorage, sessionStorage });
+    const window = { addEventListener: (name, fn) => { window[name] = fn; } };
+    const context = createContext({ document, window, Date: { now: () => clock }, localStorage, sessionStorage });
     runInContext(source.replace("export function", "function"), context);
     const bridge = context.createReceiptBridge({
       chatOrigin,
       frame: { contentWindow: { postMessage: (message, origin) => events.push({ ...message, origin }) } },
       shell: {}, openChat: () => events.push("chat"), source: "gateway", canReceiveShares: () => false,
     });
-    return { bridge, document };
+    return { bridge, document, window };
   }
-  let { bridge, document } = loadTab();
+  let { bridge, document, window } = loadTab();
   function restoreTab(storage, hidden) {
-    ({ bridge, document } = loadTab(storage, hidden));
+    ({ bridge, document, window } = loadTab(storage, hidden));
   }
   const ready = conversationId => bridge.receive({ type: "atrio.widget.ready", conversationId });
   const intent = (conversationId, pending) => bridge.receive({ type: "atrio.widget.receipt-intent", conversationId, pending });
@@ -85,12 +86,20 @@ for (const gateway of gateways) {
   assert.equal(countGuides(), 3, "An expired intent cannot reopen the guide");
 
   await intent(second, true);
+  window.pagehide();
+  visibility(true);
   restoreTab();
   await ready(second);
-  assert.equal(countGuides(), 3, "Reloading straight after copying still needs a departure");
+  assert.equal(countGuides(), 3, "The visibility event during a reload is not a background departure");
   await intent(second, true);
+  window.pagehide();
+  visibility(true);
+  window.pageshow();
+  visibility(false);
+  assert.equal(countGuides(), 3, "Going back to a cached document does not count as a background departure");
   visibility(true);
   const awayAt = clock;
+  window.pagehide();
   clock += 1000;
   restoreTab(makeStorage());
   await ready(second);
@@ -116,3 +125,78 @@ for (const gateway of gateways) {
   assert.equal(countGuides(), 5, "The restored tab offers the guide when it next becomes visible");
 }
 console.log("Receipt return verified for all four gateways");
+
+if (process.argv.includes("--browser")) {
+  const { createServer } = await import("node:http");
+  const { createRequire } = await import("node:module");
+  const require = createRequire(new URL("../frontend/package.json", import.meta.url));
+  const { chromium, webkit } = require("playwright");
+  const modules = new Map();
+  for (const repo of gateways) {
+    for (const variant of ["", "/gateway-compat"]) {
+      modules.set("/" + repo + variant + "/gateway-share-client.js",
+        await readFile(products(repo, "public" + variant, "gateway-share-client.js")));
+    }
+  }
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, "http://localhost");
+    const module = modules.get(url.pathname);
+    if (module) {
+      response.writeHead(200, { "Content-Type": "application/javascript" }).end(module);
+      return;
+    }
+    const modulePath = url.pathname + "/gateway-share-client.js";
+    if (!modules.has(modulePath)) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html>
+      <script type="module">
+        import { createReceiptBridge } from ${JSON.stringify(modulePath)};
+        const record = state => {
+          const log = JSON.parse(sessionStorage.getItem("exit-events") || "[]");
+          sessionStorage.setItem("exit-events", JSON.stringify([...log, state]));
+        };
+        window.addEventListener("pagehide", () => record("pagehide"));
+        document.addEventListener("visibilitychange", () => { if (document.hidden) record("hidden"); });
+        window.guides = [];
+        window.bridge = createReceiptBridge({
+          chatOrigin: ${JSON.stringify(chatOrigin)},
+          frame: { contentWindow: { postMessage: message => window.guides.push(message) } },
+          shell: {}, openChat: () => {}, source: "gateway", canReceiveShares: () => false,
+        });
+        await window.bridge.receive({ type: "atrio.widget.ready", conversationId: ${JSON.stringify(first)} });
+        window.ready = true;
+      <\/script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    for (const [name, type] of [["Chromium", chromium], ["WebKit", webkit]]) {
+      const browser = await type.launch();
+      try {
+        for (const modulePath of modules.keys()) {
+          const page = await browser.newPage();
+          try {
+            const url = `http://127.0.0.1:${server.address().port}` + modulePath.replace(/\/gateway-share-client\.js$/, "");
+            await page.goto(url);
+            for (const leave of [() => page.reload(), () => page.goto(url + "?next=1")]) {
+              await page.waitForFunction(() => window.ready);
+              await page.evaluate(conversationId => {
+                sessionStorage.removeItem("exit-events");
+                return window.bridge.receive({ type: "atrio.widget.receipt-intent", conversationId, pending: true });
+              }, first);
+              await leave();
+              await page.waitForFunction(() => window.ready);
+              const result = await page.evaluate(() => ({
+                exitEvents: JSON.parse(sessionStorage.getItem("exit-events") || "[]"), guides: window.guides,
+              }));
+              assert.deepEqual(result.exitEvents, ["pagehide", "hidden"], name + " " + modulePath);
+              assert.deepEqual(result.guides, [], name + " " + modulePath + " opened the guide during a navigation");
+            }
+          } finally { await page.close(); }
+        }
+        console.log(name + ": reload and navigation tested with both gateway clients for every provider");
+      } finally { await browser.close(); }
+    }
+  } finally { server.close(); }
+}
