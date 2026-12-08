@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, mkdir, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import {loadSource} from "./gateway-browser-fixtures.mjs";
@@ -24,6 +24,20 @@ for (const [provider,repo] of Object.entries(providers)) {
   if (provider === "multi_skin") {
     const bet30 = await gatewayAgencyPage(provider,17,undefined,"bet30",undefined,false,undefined,origin).text();
     assert.ok(bet30.includes(`property="og:image" content="${origin}/social-preview/bet30.png"`));
+  }
+  const brandCodes = [previewBrand];
+  if (provider === "multi_skin") {
+    const skins = await readdir(productPath(repo,"public","skins"), {withFileTypes:true});
+    brandCodes.push(...skins.filter(skin => skin.isDirectory() && skin.name !== previewBrand).map(skin => skin.name));
+  }
+  const packageScripts = JSON.parse(await readFile(productPath(repo,"package.json"),"utf8")).scripts;
+  assert.ok(!Object.values(packageScripts).some(command => command.includes("build-gateway-social-previews")),
+    "Ordinary gateway builds must not depend on the manual preview generator");
+  for (const code of brandCodes) {
+    const image = await readFile(productPath(repo,"public","social-preview",code+".png"));
+    assert.equal(image.subarray(0,8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(image.readUInt32BE(16), 1200);
+    assert.equal(image.readUInt32BE(20), 630);
   }
   pages.set(provider,html);
 }

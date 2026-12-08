@@ -31,6 +31,7 @@ for (const gateway of gateways) {
   });
   const ready = conversationId => bridge.receive({ type: "atrio.widget.ready", conversationId });
   const intent = (conversationId, pending) => bridge.receive({ type: "atrio.widget.receipt-intent", conversationId, pending });
+  const shown = (conversationId, resumeId) => bridge.receive({ type: "atrio.widget.receipt-guide", open: true, conversationId, resumeId });
   function visibility(hidden) {
     document.hidden = hidden;
     document.visibilitychange();
@@ -48,20 +49,31 @@ for (const gateway of gateways) {
   visibility(false);
   assert.deepEqual(events, [], "Copy itself keeps the chat unobstructed");
   departureAndReturn();
-  assert.deepEqual(events, ["chat", { type: "gateway.chat.receipt-resume", source: "gateway", conversationId: first, origin: chatOrigin }]);
+  assert.deepEqual(events, ["chat", { type: "gateway.chat.receipt-resume", source: "gateway", conversationId: first, resumeId: 1, hiddenAt: 100, origin: chatOrigin }]);
+  clock += 50;
   departureAndReturn();
-  assert.equal(countGuides(), 1, "The automatic guide is offered just once per copy");
+  assert.equal(countGuides(), 2, "An attempt ignored while the picker or an upload is active can be offered again");
+  assert.equal(events.at(-1).resumeId, 1);
+  assert.equal(events.at(-1).hiddenAt, 150);
+  await shown(first, 1);
+  departureAndReturn();
+  assert.equal(countGuides(), 2, "The guide stops being offered once the widget confirms it opened");
   await intent(first, true);
+  await shown(first, 1);
+  await shown(second, 2);
+  departureAndReturn();
+  assert.equal(countGuides(), 3, "Older or unrelated acknowledgements do not consume a new copy");
+  assert.equal(events.at(-1).resumeId, 2);
   await intent(first, false);
   departureAndReturn();
-  assert.equal(countGuides(), 1, "A completed attachment or dismissal clears the guide intent");
+  assert.equal(countGuides(), 3, "A completed attachment or dismissal clears the guide intent");
   await intent(first, true);
   await ready(second);
   departureAndReturn();
-  assert.equal(countGuides(), 1, "The guide is scoped to the conversation that copied");
+  assert.equal(countGuides(), 3, "The guide is scoped to the conversation that copied");
   await intent(second, true);
   clock += 30 * 60 * 1000 + 1;
   departureAndReturn();
-  assert.equal(countGuides(), 1, "An expired intent cannot reopen the guide");
+  assert.equal(countGuides(), 3, "An expired intent cannot reopen the guide");
 }
 console.log("Receipt return verified for all four gateways");
