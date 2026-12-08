@@ -7,7 +7,7 @@ En los proyectos del workspace, consultar el [historial de incidentes y regresio
 ## Template 9 · Acceso desde Facebook y ayuda de comprobantes
 
 - Las landings de Builder, Clásica y NexoBet solicitan omitir el autocompletado de nombre. WhatsApp conserva el campo telefónico opcional y su teclado. Atrio y NexoBet solicitan lo mismo para el formulario de mensajes. La hoja nativa depende de Facebook y se verifica en Android físico.
-- En Atrio y NexoBet «Cómo enviar tu comprobante» abre la guía desde la tarjeta bancaria. Esta decisión reemplaza la apertura automática que seguía a la copia. El gateway conserva el aviso de comprobante pendiente y vuelve al chat al regresar de la app bancaria. Conserva la guía si el jugador eligió abrirla o si debe recuperar un selector de archivos interrumpido.
+- En Atrio y NexoBet «¿Cómo envío mi comprobante?» abre la guía desde la tarjeta bancaria. Al copiar correctamente el CBU o el alias, se prepara la ayuda para la misma conversación. El gateway la ofrece una sola vez al volver del segundo plano si el comprobante sigue pendiente. Si hay otro diálogo, espera a que se cierre. El selector de archivos y los comprobantes ya adjuntos tienen prioridad. Si el navegador interrumpió un selector, se conserva su recuperación.
 - Al volver al navegador interno desde un intento de apertura de Chrome en Android, cerrar el diálogo de espera, habilitar el botón de acceso y preparar otro pase de la misma sesión. El siguiente toque permite elegir abrir el navegador o continuar ahí, incluso si Android ocultó la página mientras mostraba su confirmación. Si la página permaneció visible, se ofrecen ambas opciones en el diálogo existente. El navegador interno conserva su confirmación de salida.
 
 ## 04/12 — Salir del casino y volver desde la app instalada
@@ -2041,7 +2041,7 @@ La persona que toca el CTA espera crear una cuenta y hablar con el asesor para c
 
 La cuenta creada tiene un único título. La clave y el usuario se recuperan en **Mi perfil**. Facebook e Instagram en Android ofrecen **Abrir en el navegador**. La confirmación nativa sigue a cargo de la aplicación. **Continuar acá** está disponible como alternativa en el diálogo. Al volver desde Chrome se ofrece **Volver a mi cuenta**. El traspaso, la entrada y el widget usan «Abriendo tu chat…» y el tema del gateway correspondiente.
 
-El traspaso puede preparar una bienvenida privada de corta duración y adelantar la consulta del destino bancario de la cuenta vinculada. La entrada visible comprueba que siguen vigentes el jugador, la conversación y la plantilla antes de registrar la bienvenida. El historial de mensajes y la medición de llegada se generan en la entrada visible. Al copiar, el servidor verifica el CBU vigente. La indicación «está escribiendo…» dura como máximo cuatro segundos y la guía de comprobantes se abre por elección del jugador.
+El traspaso puede preparar una bienvenida privada de corta duración y adelantar la consulta del destino bancario de la cuenta vinculada. La entrada visible comprueba que siguen vigentes el jugador, la conversación y la plantilla antes de registrar la bienvenida. El historial de mensajes y la medición de llegada se generan en la entrada visible. Al copiar, el servidor verifica el CBU vigente. La indicación «está escribiendo…» dura como máximo cuatro segundos. La guía de comprobantes queda disponible en la tarjeta y se ofrece al regresar después de copiar según la regla del apartado de ayuda.
 
 En Android se omite el precalentamiento del iframe del navegador interno cuando está previsto saltar a otro navegador. La cuenta confirmada por el casino es necesaria para vincular la identidad y emitir el pase. Se conservó ese orden. En una preparación pública observada en Chrome hubo tres solicitudes de telemetría y ninguna se superpuso con una carga de iframe medida. Se conservó el envío de los eventos.
 
@@ -2075,3 +2075,11 @@ En Builder, el modo de Purchase por día calendario propone Buenos Aires (Argent
 En el Inbox de Atrio, el COELSA exacto se muestra en la misma línea que la coincidencia. Si API2 encontró la transferencia por otro criterio, la referencia que se leyó del comprobante queda en la línea anterior a la coincidencia. Confirmar la acreditación no mueve esa referencia. Los gateways muestran el widget del jugador. NexoBet usa su propio detalle de referencia y conserva una copia del seguimiento de Atrio para sus pruebas.
 
 La ficha del asesor de Atrio y NexoBet muestra Total cargado, Total retirado y Resultado en tres columnas con el título encima del importe. Se conserva «En este chat» para las cargas que sólo se conocen por la conversación. Una cifra sin datos se muestra con un guion y el resultado usa los totales de PBAdmin para la misma cuenta.
+
+## Entrada y comprobantes en los cuatro gateways
+
+El saludo de regreso y el título del alta reciben foco para tecnologías de asistencia. El título conserva su aspecto al recibir el foco y los controles mantienen su indicador de teclado. Usuario y clave tienen botones secundarios con confirmación «Copiado». La acción principal sigue siendo continuar a la cuenta.
+
+Las páginas públicas de ingreso y de gerencia incluyen una imagen para compartir. Cada gateway genera un PNG de 1200 × 630 a partir del logo público existente, centrado dentro del recorte cuadrado. En Multi Skin se usa la marca configurada para ese dominio, incluida la variante de Bet30. El Worker de Ganamos+ sirve las mismas imágenes generadas en su build.
+
+El título del push de mensajes al asesor usa el mismo emoji que el Inbox según las cargas confirmadas de la cuenta, seguido del usuario. Si el total no asigna emoji, muestra el usuario solo. Telegram conserva su título y el cuerpo del mensaje se mantiene. Atrio y NexoBet consultan sus propios totales.

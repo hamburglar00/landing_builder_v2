@@ -17,7 +17,15 @@ const providers = { rey_de_ases: "landing-autologuin", ases_del_norte: "ases-gat
 const pages = new Map();
 for (const [provider,repo] of Object.entries(providers)) {
   const {gatewayAgencyPage} = await loadSource(productPath(repo),"export {gatewayAgencyPage} from './src/lib/gateway-agency-page';");
-  pages.set(provider,await gatewayAgencyPage(provider,17).text());
+  const origin = "https://gateway.example";
+  const previewBrand = provider === "multi_skin" ? "ganamos_plus" : provider;
+  const html = await gatewayAgencyPage(provider,17,undefined,undefined,undefined,false,undefined,origin).text();
+  assert.ok(html.includes(`property="og:image" content="${origin}/social-preview/${previewBrand}.png"`));
+  if (provider === "multi_skin") {
+    const bet30 = await gatewayAgencyPage(provider,17,undefined,"bet30",undefined,false,undefined,origin).text();
+    assert.ok(bet30.includes(`property="og:image" content="${origin}/social-preview/bet30.png"`));
+  }
+  pages.set(provider,html);
 }
 let checks = 0;
 for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit", playwright.webkit]]) {
@@ -87,7 +95,11 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
           return route.fulfill({ json: { active: exact, entry_confirmed: exact } });
         }
         if(url.pathname === "/manifest.webmanifest") return route.fulfill({json:{name:"Fixture",icons:[]}});
-        assert.ok(["/home", "/entry"].includes(url.pathname));
+        if (route.request().resourceType() === "image" && url.pathname.endsWith(".ico")) return route.fulfill({ status: 204 });
+        if (/^\/(?:gateway-assets\/[a-f0-9]{16}\/|gateway-compat\/)?gateway-client\.(js|css)$/.test(url.pathname)) {
+          return route.fulfill({ contentType: url.pathname.endsWith(".js") ? "application/javascript" : "text/css", body: "" });
+        }
+        assert.ok(["/home", "/entry"].includes(url.pathname), "Unexpected agency fixture request: " + url.pathname);
         return route.fulfill({ contentType: "text/html", body: "<main>Casino y chat</main>" });
       });
       await page.goto("https://gateway.example/17");
@@ -137,6 +149,18 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       const preparingCreated = holdNext("prepare_created");
       creating.release(); await preparingCreated.started;
       await page.locator("#agency-created-title").waitFor(); assert.equal(await page.locator("#agency-account-password").innerText(), "fixture-password");
+      const title = page.locator("#agency-account-title");
+      assert.equal(await title.evaluate(el => document.activeElement === el && getComputedStyle(el).outlineStyle === "none"), true);
+      const copyUser = page.getByRole("button", {name:"Copiar usuario"});
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {configurable:true,
+        value:{writeText: async value => {window.fixtureCopied = value;}}}));
+      await page.keyboard.press("Tab");
+      assert.equal(await copyUser.evaluate(el => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none"), true);
+      await copyUser.click();
+      assert.equal(await copyUser.innerText(), "Copiado");
+      assert.equal(await page.evaluate(() => window.fixtureCopied), await page.locator("#agency-account-username").innerText());
+      await page.getByRole("button", {name:"Copiar clave"}).click();
+      assert.equal(await page.locator("#agency-copy-feedback").textContent(), "Clave copiada.");
       assert.equal(await page.locator("#agency-continue").textContent(), "Continuar a mi cuenta");
       await page.locator("#agency-continue").click(); await assertEntering("#agency-continue");
       confirmed=false; preparingCreated.release();
@@ -177,7 +201,9 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       await page.goto("https://gateway.example/17");
       await page.locator("#agency-returning-title").waitFor();
       assert.equal(await page.locator("#agency-recovering").textContent(), "");
-      assert.equal(await page.locator("#agency-account-title").innerText(), "¡Hola de nuevo, " + returningName + "!");
+      const greeting = page.locator("#agency-account-title");
+      assert.equal(await greeting.innerText(), "¡Hola de nuevo, " + returningName + "!");
+      assert.equal(await greeting.evaluate(el => document.activeElement === el && getComputedStyle(el).outlineStyle === "none"), true);
       assert.equal(await page.locator("#agency-returning-name > *").count(), 0);
       const colors = await page.evaluate(() => ({
         greeting: getComputedStyle(document.getElementById("agency-returning-title")).color,
