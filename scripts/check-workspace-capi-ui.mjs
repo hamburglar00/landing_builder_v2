@@ -143,7 +143,8 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
   await modal.getByRole('button',{name:'Ir a Eventos'}).click();await atrioSwitch('Purchase').click();assert.equal(await whatsappSwitch('Purchase').getAttribute('aria-checked'),'true');await tab('Purchase').click();
   await ms('Clasificar Purchase (first/repeat)').click();assert.equal(await ms('First Purchase').count(),0);await ms('Clasificar Purchase (first/repeat)').click();
   await ms('First Purchase').click();await ms('Repeat Purchase').click();await tab('General').click();assert.equal(await modal.getByRole('button',{name:'Guardar',exact:true}).isDisabled(),true);await modal.getByRole('status').filter({hasText:'para poder guardar'}).waitFor();await tab('Purchase').click();await ms('Repeat Purchase').click();
-  await ms('Limitar envío de Repeat Purchase').click();await modal.locator('button[aria-haspopup="listbox"]:enabled').click();await modal.getByRole('option',{name:'14 días',exact:true}).click();
+  const deadline = modal.getByRole('button',{name:'Plazo desde la primera carga',exact:true});
+  await ms('Limitar envío de Repeat Purchase').click();await deadline.click();await modal.getByRole('option',{name:'14 días',exact:true}).click();
   await ms('Filtrar Purchase por monto mínimo').click();await modal.getByLabel('Monto mínimo ARS',{exact:true}).fill('1500');
   await tab('Ubicación').click();await ms('Enviar geo').click();assert.equal(await ms('Geo por IP').count(),0);await ms('Enviar geo').click();
   const box=await modal.boundingBox();assert.ok(box.x>=0&&box.y>=0&&box.width<=viewport.width&&box.height<=viewport.height);
@@ -163,24 +164,39 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
   assert.ok(saved.writes.filter(w=>w.table==='conversions_config').every(w=>!Object.hasOwn(w.body,'capi_workspace_settings')));
   assert.ok(saved.writes.filter(w=>w.rpc).every(w=>w.args.p_user_id===uid&&w.args.p_currency==='PYG'));
   await edit.click();assert.equal(await tab('General').getAttribute('aria-selected'),'true');await tab('Purchase').click();assert.equal(await ms('First Purchase').getAttribute('aria-checked'),'false');
-  await modal.locator('button[aria-haspopup="listbox"]:enabled').click();
+  await deadline.click();
   await modal.getByRole('option',{name:'Primera carga y recargas del mismo día',exact:true}).click();
-  const timezone = modal.getByRole('combobox', {name: /Zona horaria de la cuenta de anuncios/});
-  assert.equal(await timezone.inputValue(),'America/Argentina/Buenos_Aires');
-  assert.equal((await timezone.locator('option:checked').textContent()).trim(),'Buenos Aires (Argentina)');
+  const timezone = modal.getByRole('button',{name:'Zona horaria de la cuenta de anuncios',exact:true});
+  const selectedTimeZone = () => timezone.locator('span').first().innerText();
+  const timezoneOptions = page.getByRole('listbox');
+  const chooseZone = async name => {
+    await timezone.click();
+    await timezoneOptions.getByRole('option',{name,exact:true}).click();
+  };
+  assert.equal(await selectedTimeZone(),'Buenos Aires (Argentina)');
+  await timezone.press('ArrowDown');
+  const defaultOption = timezoneOptions.getByRole('option',{name:'Buenos Aires (Argentina)',exact:true});
+  await defaultOption.waitFor();
+  assert.equal(await defaultOption.getAttribute('aria-selected'),'true');
+  assert.equal(await timezoneOptions.evaluate(menu => {
+    const rect=menu.getBoundingClientRect();
+    return rect.width>0 && rect.top>=0 && rect.bottom<=window.innerHeight && menu.scrollHeight>menu.clientHeight;
+  }),true);
+  await defaultOption.press('Escape');
+  await timezoneOptions.waitFor({state:'hidden'});
   assert.equal(await ms('First Purchase').getAttribute('aria-checked'),'true');
   await savePixel.click();await modal.waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>window.fixture.pixel.repeat_purchase_capi_calendar_timezone),'America/Argentina/Buenos_Aires');
   await edit.click();await tab('Purchase').click();
-  assert.equal(await timezone.inputValue(),'America/Argentina/Buenos_Aires');
+  assert.equal(await selectedTimeZone(),'Buenos Aires (Argentina)');
   if (useFallbackTimeZones) {
     assert.equal(await page.evaluate(() => typeof Intl.supportedValuesOf), 'undefined');
-    for (const zone of ['America/Mexico_City', 'America/Lima']) {
-      await timezone.selectOption(zone);
-      assert.equal(await timezone.inputValue(), zone);
+    for (const zone of ['America/Mexico City', 'America/Lima']) {
+      await chooseZone(zone);
+      assert.equal(await selectedTimeZone(), zone);
     }
   }
-  await timezone.selectOption('America/Bogota');
+  await chooseZone('America/Bogota');
   for (const [code,message] of [
     ['PT422','Zona horaria inválida. Elegí una zona horaria de la lista.'],
     ['PT409','El píxel usa el modo por día calendario. Recargá la página y volvé a editarlo.'],
@@ -188,14 +204,14 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
     await page.evaluate(error=>{window.fixture.pixelError=error},{code,message});
     await savePixel.click();
     await page.getByRole('alert').filter({hasText:message}).waitFor();
-    assert.equal(await timezone.inputValue(),'America/Bogota');
+    assert.equal(await selectedTimeZone(),'America/Bogota');
     assert.equal(await page.evaluate(()=>window.fixture.pixel.repeat_purchase_capi_calendar_timezone),'America/Argentina/Buenos_Aires');
   }
   await page.evaluate(()=>{window.fixture.pixelError=null});
   await ms('Clasificar Purchase (first/repeat)').click();
   assert.equal(await timezone.count(),0);
   await ms('Clasificar Purchase (first/repeat)').click();
-  assert.equal(await timezone.inputValue(),'America/Bogota');
+  assert.equal(await selectedTimeZone(),'America/Bogota');
   await savePixel.click();await modal.waitFor({state:'hidden'});
   const calendar = await page.evaluate(()=>window.fixture.pixel);
   assert.equal(calendar.repeat_purchase_capi_window_days,null);
@@ -203,10 +219,10 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
   assert.equal(calendar.send_first_purchase_capi,true);
   await edit.click();
   await tab('Purchase').click();
-  assert.equal(await timezone.inputValue(),'America/Bogota');
-  await modal.locator('button[aria-haspopup="listbox"]:enabled').click();
+  assert.equal(await selectedTimeZone(),'America/Bogota');
+  await deadline.click();
   await modal.getByRole('option',{name:'Primera carga y recargas del mismo día',exact:true}).click();
-  assert.equal(await timezone.inputValue(),'America/Bogota');
+  assert.equal(await selectedTimeZone(),'America/Bogota');
   await tab('Eventos').click();
   await milestone('Lead').getByText('Primer mensaje de la conversación',{exact:true}).waitFor();
   const legacyNote=whatsapp.getByText('Hasta que guardes una asignación de hitos para WhatsApp',{exact:false});

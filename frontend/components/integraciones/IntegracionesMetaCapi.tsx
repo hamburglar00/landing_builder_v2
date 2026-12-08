@@ -2326,6 +2326,7 @@ export default function IntegracionesMetaCapi() {
                           <div className="mt-2 max-w-sm space-y-3">
                             <CustomSelect
                               label="Plazo desde la primera carga"
+                              id={`${pixelSettingsId}-purchase-window`}
                               value={draft.repeat_purchase_capi_calendar_timezone !== null ? "calendar" : String(draft.repeat_purchase_capi_window_days)}
                               options={[{ value: "calendar", label: "Primera carga y recargas del mismo día" }, ...Array.from({ length: 30 }, (_, index) => ({
                                 value: String(index + 1),
@@ -2342,22 +2343,24 @@ export default function IntegracionesMetaCapi() {
                               labelClassName="text-[11px] font-semibold text-zinc-400"
                               buttonClassName="h-9 px-3 text-sm"
                             />
-                            {draft.repeat_purchase_capi_calendar_timezone !== null && <label className="block text-[11px] font-semibold text-zinc-400">
-                              Zona horaria de la cuenta de anuncios
-                              <select className="mt-1 block h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm text-white"
+                            {draft.repeat_purchase_capi_calendar_timezone !== null && <div>
+                              <CustomSelect
+                                id={`${pixelSettingsId}-purchase-time-zone`}
+                                label="Zona horaria de la cuenta de anuncios"
+                                labelClassName="text-[11px] font-semibold text-zinc-400"
+                                buttonClassName="h-9 px-3 text-sm"
                                 value={draft.repeat_purchase_capi_calendar_timezone}
-                                onChange={(event) => setDraft((p) => p && { ...p, repeat_purchase_capi_calendar_timezone: event.target.value })}
-                              >
-                                {Array.from(new Set([
+                                options={Array.from(new Set([
                                   DEFAULT_PURCHASE_TIME_ZONE, draft.repeat_purchase_capi_calendar_timezone, ...PURCHASE_TIME_ZONES,
-                                ])).map((zone) => (
-                                  <option key={zone} value={zone}>
-                                    {zone === DEFAULT_PURCHASE_TIME_ZONE ? "Buenos Aires (Argentina)" : zone.replaceAll("_", " ")}
-                                  </option>
-                                ))}
-                              </select>
-                              <span className="mt-1 block font-normal">Las recargas se envían hasta la medianoche de esa zona horaria.</span>
-                            </label>}
+                                ])).map((zone) => ({
+                                  value: zone,
+                                  label: zone === DEFAULT_PURCHASE_TIME_ZONE ? "Buenos Aires (Argentina)" : zone.replaceAll("_", " "),
+                                }))}
+                                onChange={(zone) => setDraft((p) => p && { ...p, repeat_purchase_capi_calendar_timezone: zone })}
+                                portal
+                              />
+                              <p className="mt-1 text-[11px] text-zinc-400">Las recargas se envían hasta la medianoche de esa zona horaria.</p>
+                            </div>}
                           </div>
                         ) : null}
                       </div>
