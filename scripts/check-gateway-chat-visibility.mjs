@@ -196,6 +196,22 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
         }
         await waitVisibility(true);
         if (mode !== "legacy") assert.equal(sdkRequests, 0, "Chat becomes visible before deferred wallet readiness");
+        if (mode === "visible-entry") {
+          await signal({ type: "atrio.widget.usable", visibleEntry: true });
+          await frame.locator("body").evaluate(() => new Promise((resolve, reject) => {
+            const expires = Date.now() + 5000;
+            const check = () => {
+              const event = window.fixtureEvents.find(value => value.type === "gateway.agency.timing");
+              if (event) {
+                const {gateway_to_panel_ms: panel, gateway_to_chat_ms: usable} = event.durations;
+                if (Number.isInteger(panel) && panel >= 0 && panel <= usable) resolve();
+                else reject(new Error("The visible panel must be measured before chat usability"));
+              } else if (Date.now() >= expires) reject(new Error("Missing entry measurement without a prepared agency timing"));
+              else setTimeout(check, 20);
+            };
+            check();
+          }));
+        }
 
         await page.evaluate(() => document.querySelector("#gateway-chat-backdrop").click());
         await waitVisibility(false);
