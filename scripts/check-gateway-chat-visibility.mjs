@@ -11,6 +11,7 @@ const { build } = requireBuilder("esbuild");
 const { chromium, webkit } = requireBuilder(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
 const providers = { "landing-autologuin": "rey_de_ases", "ases-gateway": "ases_del_norte", "ganamos-gateway": "ganamos_net", "multi-skin-gateway": "multi_skin" };
 const compatible = process.argv.includes("--compat");
+const recoveryOnly = process.argv.includes("--recovery-only");
 const gatewayScript = compatible ? "gateway-compat/gateway-client.js" : "gateway-client.js";
 const sdkPath = compatible ? "/gateway-compat/gateway-app-sdk.js" : "/gateway-app-sdk.js";
 const compiled = await build({ absWorkingDir: path.join(workspace, "landing-autologuin"), entryPoints: ["src/lib/gateway-entry-transition.ts"], bundle: true, write: false, platform: "node", format: "esm" });
@@ -99,32 +100,70 @@ async function checkLobbyOnly(page, provider, waitVisibility) {
   await launcher.waitFor({ state: "visible" });
 }
 
+async function checkRecoveryWithoutReady(page, frame, mode) {
+  const shell = page.locator("#gateway-chat-shell");
+  const transition = page.locator("#gateway-entry-transition");
+  const frameElement = shell.locator("iframe");
+  assert.equal(await frameElement.evaluate(node => node.inert), true, "Wait until the user dismisses the opening state");
+  if (mode === "continue-without-ready") {
+    await page.clock.fastForward(20_100);
+    await page.clock.fastForward(800);
+    await page.getByText("No pudimos completar la conexi\u00f3n", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Continuar al chat" }).click();
+  } else {
+    await page.keyboard.press("Escape");
+    assert.equal(await shell.getAttribute("data-open"), "false");
+    await page.getByRole("button", { name: "Abrir chat de Atrio" }).click();
+  }
+  assert.equal(await transition.evaluate(node => node.hidden), true);
+  assert.equal(await shell.getAttribute("data-entry-panel"), null);
+  assert.equal(await frameElement.evaluate(node => node.inert), false);
+  assert.equal(await shell.getAttribute("data-ready"), "true");
+  const chatButton = frame.getByTestId("chat-action");
+  await chatButton.click({ timeout: 3000 });
+  await chatButton.filter({ hasText: "Chat fixture responded" }).waitFor({ timeout: 3000 });
+}
+
 for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]) {
   const browser = await browserType.launch({ headless: true });
   try {
     for (const [repo, provider] of Object.entries(providers)) {
       const [css, js] = await Promise.all(["gateway-client.css", gatewayScript].map(file => readFile(path.join(workspace, repo, "public", file), "utf8")));
-      for (const mode of ["visible-entry", "preload", "legacy"]) {
+      const recoveryModes = ["continue-without-ready", "close-without-ready", "close-before-load"];
+      const modes = recoveryOnly ? recoveryModes : ["visible-entry", "preload", "legacy", ...recoveryModes];
+      for (const mode of modes) {
         const initialOpen = mode !== "preload";
-        const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        const recovering = recoveryModes.includes(mode);
+        const page = await browser.newPage({
+          viewport: { width: 390, height: 844 },
+          reducedMotion: recovering ? "reduce" : "no-preference",
+        });
         const errors = [];
+        if (mode === "continue-without-ready") await page.clock.install();
+        let releaseChat;
+        const chatGate = new Promise(resolve => { releaseChat = resolve; });
         let sdkRequests = 0;
         let releaseRuntime;
         const runtimeGate = new Promise(resolve => { releaseRuntime = resolve; });
         page.on("pageerror", error => errors.push(error.message));
         await page.route("**/*", async route => {
           const url = new URL(route.request().url());
-          if (url.origin === "https://chat.test") return route.fulfill({ contentType: "text/html", body: `<!doctype html><main>Usable chat fixture</main><script>
+          if (url.origin === "https://chat.test") {
+            if (mode === "close-before-load") await chatGate;
+            return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><main>Usable chat fixture</main>
+            <button data-testid="chat-action" onclick="this.textContent='Chat fixture responded'">Usar chat de prueba</button><script>
             window.fixtureEvents=[];
             window.signalAtrio=data=>parent.postMessage({source:'atrio-widget',...data},'https://fixture.test');
             addEventListener('message',event=>{if(event.source===parent&&event.origin==='https://fixture.test')fixtureEvents.push(event.data)});
-          </script>` });
+            </script>` });
+          }
           if (url.origin !== "https://fixture.test") return route.abort();
           if (url.pathname === "/gateway-client.js") {
             await runtimeGate;
             return route.fulfill({ contentType: "application/javascript", body: js });
           }
           if (url.pathname === sdkPath) { sdkRequests++; return route.fulfill({ contentType: "application/javascript", body: "" }); }
+          if (url.pathname === "/api/chat/renew" && recovering) return route.fulfill({ status: 503 });
           if (url.pathname.startsWith("/api/")) return route.fulfill({ json: { ok: true } });
           if (url.pathname !== "/" && url.pathname !== gamePaths[provider]) return route.fulfill({ status: 204 });
           return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body>
@@ -140,6 +179,14 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
           await panel.evaluate(node => { window.initialChatPanel = node; });
         }
         releaseRuntime();
+        if (mode === "close-before-load") {
+          const shell = page.locator("#gateway-chat-shell");
+          await shell.locator("iframe").waitFor({ state: "attached" });
+          await page.keyboard.press("Escape");
+          assert.equal(await shell.getAttribute("data-open"), "false");
+          assert.equal(await shell.getAttribute("data-ready"), "false", "The iframe has yet to load");
+          releaseChat();
+        }
         await page.waitForLoadState();
         if (initialOpen) {
           assert.equal(await page.locator("#gateway-chat-shell").evaluate(node => window.initialChatPanel === node), true);
@@ -158,6 +205,28 @@ for (const [engine, browserType] of [["Chromium", chromium], ["WebKit", webkit]]
           }; check();
         }), open);
         await waitVisibility(false);
+        if (recovering) {
+          if (mode === "close-before-load") {
+            await page.getByRole("button", { name: "Abrir chat de Atrio" }).click();
+            const frameElement = page.locator('#gateway-chat-shell[data-ready="true"] iframe');
+            assert.deepEqual(await frameElement.evaluate(node => ({
+              inert: node.inert, pointerEvents: getComputedStyle(node).pointerEvents,
+            })), { inert: false, pointerEvents: "auto" });
+            const chatButton = frame.getByTestId("chat-action");
+            await chatButton.press("Enter", { timeout: 3000 });
+            await chatButton.filter({ hasText: "Chat fixture responded" }).waitFor({ timeout: 3000 });
+          } else {
+            await checkRecoveryWithoutReady(page, frame, mode);
+          }
+          assert.ok(!(await events()).some(event => event.type === "gateway.chat.visibility" && event.open),
+            "Releasing the panel does not fake the widget capability handshake");
+          await signal({ type: "atrio.widget.ready", visibleEntry: true });
+          await waitVisibility(true);
+          assert.deepEqual(errors, []);
+          results.push({ engine, repo, mode });
+          await page.close();
+          continue;
+        }
         assert.ok(!(await events()).some(event => event.type === "gateway.chat.action"), "Preload never requests wallet before the capability handshake");
 
         // Neither another origin nor another WindowProxy can release the overlay.

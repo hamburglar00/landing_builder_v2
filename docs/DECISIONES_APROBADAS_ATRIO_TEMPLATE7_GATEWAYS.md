@@ -2090,3 +2090,5 @@ El título del push de mensajes al asesor usa el mismo emoji que el Inbox según
 En los cuatro gateways, una entrada autorizada que abre el chat muestra el recuadro de chat desde el documento de llegada y usa ese mismo recuadro para presentar la conversación. «Abriendo tu chat…» se muestra mientras se habilita el chat. Las etapas anteriores de verificación, alta y salida al navegador externo conservan su presentación. El regreso a un lobby minimizado conserva esa elección.
 
 El chat utilizable puede aparecer antes de la bienvenida y de los datos de carga. «Está escribiendo…» corresponde a una bienvenida pendiente. La consulta de datos de carga y su error aparecen en el chat. La acción Cargar permite reintentar esos datos. Se registra el tiempo hasta el recuadro, el chat utilizable y el CBU disponible.
+
+Si vence la espera y el jugador elige «Continuar al chat», el recuadro deja de bloquear el chat. Si minimiza antes de que aparezca, al reabrir puede usarlo en cuanto el documento termine de cargar. La señal del widget sigue siendo necesaria para iniciar la bienvenida y la consulta automática de los datos de carga.

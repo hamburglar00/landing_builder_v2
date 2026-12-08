@@ -427,3 +427,9 @@ Commits locales de esta corrección de recarga. Atrio `7567b337`, NexoBet `ffa28
 En el panel de Atrio, al pasar del inbox a Configuración, una acción de lectura comprueba la sesión actual y obtiene los ajustes de ese asesor. La navegación conserva el panel y la URL de la pestaña. La prueba de la acción comprueba que no se consulta el inbox ni se programa el envío de compras. Las pruebas de Chromium y WebKit abren la pestaña, vuelven al inbox mientras se cargan los ajustes y comprueban el reintento después de un fallo.
 
 En los cuatro gateways se reprodujo una excepción al intentar leer el documento del casino durante un cambio de origen. Se cancela ese refresco si el lobby no puede identificarse. También se cancela si el jugador estaba en una partida. El regreso desde segundo plano en un lobby accesible sigue la regla de los cinco minutos.
+
+## 2026-12-08 · El chat queda bloqueado tras una conexión lenta
+
+En los cuatro gateways el documento del chat quedaba inerte tras el error de conexión. La prueba reprodujo el bloqueo con un chat cargado que todavía no había enviado su señal de disponibilidad. Al continuar o cerrar y reabrir, el gateway ahora libera el recuadro. Si el documento seguía cargando, lo presenta al terminar. La prueba verifica esas tres variantes y conserva la confirmación de disponibilidad escrita por el widget.
+
+Corrección en Rey de Ases `a339ddb`, Ases del Norte `2158737`, Ganamos NET `bad5275` y Ganamos+ `dfc996d`. La verificación local de recuperación usa `node scripts/check-gateway-chat-visibility.mjs --recovery-only`. Repetir con `--compat` comprueba los recursos compatibles.
