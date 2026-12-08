@@ -62,6 +62,12 @@ const PHONE_KIND_OPTIONS: Array<{ value: PhoneKind; label: string }> = [
   { value: "mkt", label: "Mkt" },
 ];
 
+const DEFAULT_PURCHASE_TIME_ZONE = "America/Argentina/Buenos_Aires";
+const PURCHASE_TIME_ZONES = ["UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [
+  "America/Asuncion", "America/Bogota", "America/La_Paz", "America/Lima",
+  "America/Mexico_City", "America/Montevideo", "America/Santiago", "America/Sao_Paulo",
+])];
+
 const CHATRACE_TEMPLATE_URL = "https://chatrace.com/store/template?id=154796&key=elKSlGmNFCeIZbYwvr7z7z";
 const CHATRACE_INTERMEDIARY_URL = "https://chatraceinbox.mkt.panelbotadmin.com/api/intermediario-chatrace";
 const KOMMO_INTERMEDIARY_BASE_URL = "https://kommoinbox.mkt.panelbotadmin.com";
@@ -116,6 +122,7 @@ type PixelEditDraft = {
   send_first_purchase_capi: boolean;
   send_repeat_purchase_capi: boolean;
   repeat_purchase_capi_window_days: number | null;
+  repeat_purchase_capi_calendar_timezone: string | null;
   purchase_capi_min_amount_enabled: boolean;
   purchase_capi_min_amount: string;
   send_geo_capi: boolean;
@@ -258,11 +265,13 @@ function SettingsSwitch({
   checked,
   label,
   help,
+  disabled,
   onChange,
 }: {
   checked: boolean;
   label: string;
   help?: string;
+  disabled?: boolean;
   onChange: () => void;
 }) {
   return (
@@ -278,8 +287,9 @@ function SettingsSwitch({
         role="switch"
         aria-label={label}
         aria-checked={checked}
+        disabled={disabled}
         onClick={onChange}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-60 ${
           checked
             ? "border-emerald-500/60 bg-emerald-500/30"
             : "border-zinc-700 bg-zinc-800"
@@ -827,6 +837,7 @@ export default function IntegracionesMetaCapi() {
       send_first_purchase_capi: px.send_first_purchase_capi !== false,
       send_repeat_purchase_capi: px.send_repeat_purchase_capi !== false,
       repeat_purchase_capi_window_days: px.repeat_purchase_capi_window_days,
+      repeat_purchase_capi_calendar_timezone: px.repeat_purchase_capi_calendar_timezone,
       purchase_capi_min_amount_enabled: px.purchase_capi_min_amount_enabled,
       purchase_capi_min_amount: String(px.purchase_capi_min_amount),
       send_geo_capi: px.send_geo_capi !== false,
@@ -890,6 +901,7 @@ export default function IntegracionesMetaCapi() {
         send_first_purchase_capi: !!draft.send_first_purchase_capi,
         send_repeat_purchase_capi: !!draft.send_repeat_purchase_capi,
         repeat_purchase_capi_window_days: draft.repeat_purchase_capi_window_days,
+        repeat_purchase_capi_calendar_timezone: draft.repeat_purchase_capi_calendar_timezone,
         purchase_capi_min_amount_enabled: draft.purchase_capi_min_amount_enabled,
         purchase_capi_min_amount: minimumAmount,
         send_geo_capi: !!draft.send_geo_capi,
@@ -2159,8 +2171,8 @@ export default function IntegracionesMetaCapi() {
                     )}
                   </div>
                 </div>
-                <section aria-label="WhatsApp" className="pixel-settings-group mt-3">
-                  <h5 className="mb-1 text-sm font-semibold text-zinc-100">WhatsApp</h5>
+                <section aria-label="WhatsApp" className="pixel-settings-group mt-3 !border-emerald-400/30 !bg-emerald-400/[0.05]">
+                  <h5 className="mb-2 border-b border-emerald-400/20 pb-2 text-sm font-semibold text-emerald-300">WhatsApp</h5>
                   {!draft.whatsapp_milestone_meta_events && !draft.whatsapp_event_assignments && (
                     <p className="mb-2 text-xs leading-relaxed text-zinc-400">
                       Hasta que guardes una asignación de hitos para WhatsApp, los switches Lead y CompleteRegistration de Atrio también rigen esos envíos en WhatsApp.
@@ -2228,8 +2240,8 @@ export default function IntegracionesMetaCapi() {
                     onChange={() => setDraft((p) => (p ? { ...p, send_purchase_capi: !p.send_purchase_capi } : p))}
                   />
                 </section>
-                <section aria-label="Atrio" className="pixel-settings-group mt-3">
-                  <h5 className="mb-1 text-sm font-semibold text-zinc-100">Atrio</h5>
+                <section aria-label="Atrio" className="pixel-settings-group mt-3 !border-amber-400/30 !bg-amber-400/[0.05]">
+                  <h5 className="mb-2 border-b border-amber-400/20 pb-2 text-sm font-semibold text-amber-300">Atrio</h5>
                   <SettingsSwitch
                     checked={draft.send_atrio_view_content === true}
                     label="ViewContent"
@@ -2272,13 +2284,14 @@ export default function IntegracionesMetaCapi() {
                     <SettingsSwitch
                       checked={draft.include_purchase_type_capi}
                       label="Clasificar Purchase (first/repeat)"
-                      help="Agrega purchase_type al evento Purchase para distinguir first y repeat. Apagado: envía todas las compras una sola vez, sin clasificación."
+                      help="Distingue primeras cargas de recargas y habilita el límite del mismo día. Apagado: envía todas las compras una sola vez, sin clasificación ni límite de recargas."
                       onChange={() => setDraft((p) => (p ? { ...p, include_purchase_type_capi: !p.include_purchase_type_capi } : p))}
                     />
                     {draft.include_purchase_type_capi ? (
                       <div>
                         <SettingsSwitch
                           checked={draft.send_first_purchase_capi}
+                          disabled={draft.send_repeat_purchase_capi && draft.repeat_purchase_capi_calendar_timezone !== null}
                           label="First Purchase"
                           help="Envía a Meta las primeras cargas clasificadas como first."
                           onChange={() => setDraft((p) => (p ? { ...p, send_first_purchase_capi: !p.send_first_purchase_capi } : p))}
@@ -2287,7 +2300,11 @@ export default function IntegracionesMetaCapi() {
                           checked={draft.send_repeat_purchase_capi}
                           label="Repeat Purchase"
                           help="Envía a Meta las recargas clasificadas como repeat."
-                          onChange={() => setDraft((p) => (p ? { ...p, send_repeat_purchase_capi: !p.send_repeat_purchase_capi } : p))}
+                          onChange={() => setDraft((p) => (p ? {
+                            ...p,
+                            send_repeat_purchase_capi: !p.send_repeat_purchase_capi,
+                            send_first_purchase_capi: p.repeat_purchase_capi_calendar_timezone !== null || p.send_first_purchase_capi,
+                          } : p))}
                         />
                       </div>
                     ) : null}
@@ -2295,31 +2312,48 @@ export default function IntegracionesMetaCapi() {
                     {draft.include_purchase_type_capi && draft.send_repeat_purchase_capi ? (
                       <div className="pixel-settings-group">
                         <SettingsSwitch
-                          checked={draft.repeat_purchase_capi_window_days !== null}
+                          checked={draft.repeat_purchase_capi_window_days !== null || draft.repeat_purchase_capi_calendar_timezone !== null}
                           label="Limitar envío de Repeat Purchase"
-                          help="Cuenta días de 24 horas desde la primera carga. Apagado: las recargas se envían siempre. Sólo afecta el envío a Meta CAPI; las conversiones internas se siguen registrando."
+                          help="Elegí una ventana de 24 horas por día o la fecha calendario de la primera carga. Apagado: las recargas se envían siempre. Las conversiones internas se siguen registrando."
                           onChange={() => setDraft((p) => (p ? {
                             ...p,
                             repeat_purchase_capi_window_days:
-                              p.repeat_purchase_capi_window_days === null ? 7 : null,
+                              p.repeat_purchase_capi_window_days === null && p.repeat_purchase_capi_calendar_timezone === null ? 7 : null,
+                            repeat_purchase_capi_calendar_timezone: null,
                           } : p))}
                         />
-                        {draft.repeat_purchase_capi_window_days !== null ? (
-                          <div className="mt-2 max-w-[220px]">
+                        {draft.repeat_purchase_capi_window_days !== null || draft.repeat_purchase_capi_calendar_timezone !== null ? (
+                          <div className="mt-2 max-w-sm space-y-3">
                             <CustomSelect
-                              label="Días desde la primera carga"
-                              value={String(draft.repeat_purchase_capi_window_days)}
-                              options={Array.from({ length: 30 }, (_, index) => ({
+                              label="Plazo desde la primera carga"
+                              value={draft.repeat_purchase_capi_calendar_timezone !== null ? "calendar" : String(draft.repeat_purchase_capi_window_days)}
+                              options={[{ value: "calendar", label: "Primera carga y recargas del mismo día" }, ...Array.from({ length: 30 }, (_, index) => ({
                                 value: String(index + 1),
                                 label: `${index + 1} ${index === 0 ? "día" : "días"}`,
-                              }))}
+                              }))]}
                               onChange={(value) => setDraft((p) => (p ? {
                                 ...p,
-                                repeat_purchase_capi_window_days: Number(value),
+                                repeat_purchase_capi_window_days: value === "calendar" ? null : Number(value),
+                                repeat_purchase_capi_calendar_timezone: value === "calendar"
+                                  ? p.repeat_purchase_capi_calendar_timezone ?? DEFAULT_PURCHASE_TIME_ZONE
+                                  : null,
+                                send_first_purchase_capi: value === "calendar" || p.send_first_purchase_capi,
                               } : p))}
                               labelClassName="text-[11px] font-semibold text-zinc-400"
                               buttonClassName="h-9 px-3 text-sm"
                             />
+                            {draft.repeat_purchase_capi_calendar_timezone !== null && <label className="block text-[11px] font-semibold text-zinc-400">
+                              Zona horaria de la cuenta de anuncios
+                              <select className="mt-1 block h-9 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm text-white"
+                                value={draft.repeat_purchase_capi_calendar_timezone}
+                                onChange={(event) => setDraft((p) => p && { ...p, repeat_purchase_capi_calendar_timezone: event.target.value })}
+                              >
+                                {Array.from(new Set([
+                                  DEFAULT_PURCHASE_TIME_ZONE, draft.repeat_purchase_capi_calendar_timezone, ...PURCHASE_TIME_ZONES,
+                                ])).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+                              </select>
+                              <span className="mt-1 block font-normal">Las recargas se envían hasta la medianoche de esa zona horaria.</span>
+                            </label>}
                           </div>
                         ) : null}
                       </div>

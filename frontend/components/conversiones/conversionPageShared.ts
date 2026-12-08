@@ -560,11 +560,12 @@ export function conversionRowColor(row: ColorRow, stage?: ReturnType<typeof inte
     return isRepeatPurchase(row) ? "bg-violet-950/20" : "bg-rose-950/18";
   }
   switch (selected) {
-    case "ViewContent": return "bg-blue-950/25";
     case "InitiateCheckout": return "bg-emerald-950/25";
     case "CompleteRegistration": return "bg-sky-950/25";
     case "LeadSubmitted":
     case "lead": return "bg-amber-950/18";
+    case "ViewContent":
+    case "contact":
     default: return "bg-zinc-950/40";
   }
 }

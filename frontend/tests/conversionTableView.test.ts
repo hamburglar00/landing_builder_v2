@@ -110,8 +110,8 @@ test("both table views place the channel after ID and keep each enabled mileston
   assert.deepEqual(status, ["view_content_status_capi", "contact_status_capi", "lead_status_capi", "registration_status_capi", "initiate_checkout_status_capi", "purchase_status_capi"]);
   const atrio = renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "atrio" }));
   const whatsapp = renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "whatsapp" }));
-  assert.match(atrio, /<td class="[^"]*"><span class="[^"]*rounded-full[^"]*text-white[^"]*bg-\[#785900\][^"]*"><img[^>]*width="8"[^>]*height="8"[^>]*\/brand\/atrio\/mark\.svg[^>]*\/>Atrio/);
-  assert.match(whatsapp, /<td class="[^"]*"><span class="[^"]*rounded-full[^"]*text-white[^"]*bg-\[#008069\][^"]*"><img[^>]*width="8"[^>]*height="8"[^>]*\/whatsapp-icon\.png[^>]*\/>WhatsApp/);
+  assert.match(atrio, /^<td class="[^"]*">Atrio<\/td>$/);
+  assert.match(whatsapp, /^<td class="[^"]*">WhatsApp<\/td>$/);
   assert.match(renderToStaticMarkup(createElement(ConversionChannelCell, { channel: null })), /title="Canal sin identificar">-<\/td>/);
 });
 
@@ -313,7 +313,7 @@ test("CAPI colors follow reached milestones even when pending or failed and keep
   const cta = { internal_events_version: 1, contact_event_id: "cta", contact_event_time: 11, estado: "contact" };
   assert.equal(conversionRowColor({ ...cta, capi_traces: [view] }), "bg-zinc-950/40");
   assert.equal(conversionRowColor({ ...cta, contact_event_time: 10, capi_traces: [view] }), "bg-zinc-950/40");
-  assert.equal(conversionRowColor({ ...cta, contact_status_capi: "skipped_contact_capi_disabled", capi_traces: [view] }), "bg-blue-950/25");
+  assert.equal(conversionRowColor({ ...cta, contact_status_capi: "skipped_contact_capi_disabled", capi_traces: [view] }), conversionRowColor(cta));
   assert.equal(displayConversionStage({ ...cta, lead_event_id: "cta", lead_event_time: 11, lead_status_capi: "skipped_lead_capi_disabled", capi_traces: [view] }), "ViewContent");
   assert.equal(displayConversionStage({ ...cta, registration_event_id: "cta", registration_event_time: 11, registration_status_capi: "skipped_registration_capi_disabled", capi_traces: [view] }), "ViewContent");
   const observed = { ...cta, conversation_started_event_id: "message", capi_traces: [view, checkout] };

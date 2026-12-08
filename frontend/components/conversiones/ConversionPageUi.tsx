@@ -1,5 +1,4 @@
 import { Fragment, type ReactNode } from "react";
-import Image from "next/image";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import { isRepeatPurchase, type StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { conversionMilestones, isMilestoneColumn } from "./conversionMilestones";
@@ -267,13 +266,7 @@ export function ConversionTableHeader({
 
 export function ConversionChannelCell({ channel }: { channel: StatisticsChannel | null }) {
   if (!channel) return <td className="whitespace-nowrap px-2 py-1.5 text-zinc-400" title="Canal sin identificar">-</td>;
-  const atrio = channel === "atrio";
-  return <td className="whitespace-nowrap px-2 py-1.5">
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${atrio ? "bg-[#785900]" : "bg-[#008069]"}`}>
-      <Image alt="" src={atrio ? "/brand/atrio/mark.svg" : "/whatsapp-icon.png"} width={8} height={8} unoptimized />
-      {atrio ? "Atrio" : "WhatsApp"}
-    </span>
-  </td>;
+  return <td className="whitespace-nowrap px-2 py-1.5">{channel === "atrio" ? "Atrio" : "WhatsApp"}</td>;
 }
 
 export function ConversionTableViewToggle({

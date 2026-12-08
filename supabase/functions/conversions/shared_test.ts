@@ -172,6 +172,19 @@ Deno.test("Repeat Purchase CAPI window uses original event timestamps", () => {
     "missing first-purchase timestamps must not pass");
 });
 
+Deno.test("Repeat Purchase calendar mode uses the ad account midnight and original timestamps", () => {
+  const second = (instant: string) => Date.parse(instant) / 1000;
+  const first = second("2026-12-07T23:00:00-03:00");
+  const beforeMidnight = second("2026-12-07T23:59:59-03:00");
+  const midnight = second("2026-12-08T00:00:00-03:00");
+  const timezone = "America/Argentina/Buenos_Aires";
+  assert(resolveRepeatPurchaseCapiWindowDecision(null, first, beforeMidnight, timezone).enabled, "Includes the last second of the day");
+  assert(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, timezone).reason === "outside_window", "Cuts off at local midnight");
+  assert(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, "America/Bogota").enabled, "Uses the configured timezone");
+  assert(resolveRepeatPurchaseCapiWindowDecision(1, first, midnight).enabled, "Does not change the 24-hour option");
+  assert(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, "Invalid/Zone").reason === "invalid_window", "Rejects an invalid timezone");
+});
+
 Deno.test("First Purchase lookup stays within client, phone and currency", async () => {
   const filters: Array<[string, unknown]> = [];
   const query = {

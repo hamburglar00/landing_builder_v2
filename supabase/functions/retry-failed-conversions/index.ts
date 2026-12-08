@@ -218,7 +218,7 @@ Deno.serve(async (req) => {
       ? await db
         .from("conversions_pixel_configs")
         .select(
-          "user_id, pixel_id, meta_access_token, meta_currency, meta_api_version, send_contact_capi, send_lead_capi, send_complete_registration_capi, meta_ads_only_capi, send_purchase_capi, include_purchase_type_capi, send_first_purchase_capi, send_repeat_purchase_capi, repeat_purchase_capi_window_days, purchase_capi_min_amount_enabled, purchase_capi_min_amount, send_geo_capi, is_default",
+          "user_id, pixel_id, meta_access_token, meta_currency, meta_api_version, send_contact_capi, send_lead_capi, send_complete_registration_capi, meta_ads_only_capi, send_purchase_capi, include_purchase_type_capi, send_first_purchase_capi, send_repeat_purchase_capi, repeat_purchase_capi_window_days, repeat_purchase_capi_calendar_timezone, purchase_capi_min_amount_enabled, purchase_capi_min_amount, send_geo_capi, is_default",
         )
         .in("user_id", userIds)
       : { data: [] };
@@ -632,10 +632,12 @@ Deno.serve(async (req) => {
       const repeatWindowDays = selected?.repeat_purchase_capi_window_days == null
         ? null
         : Number(selected.repeat_purchase_capi_window_days);
+      const repeatCalendarTimezone = typeof selected?.repeat_purchase_capi_calendar_timezone === "string"
+        ? selected.repeat_purchase_capi_calendar_timezone : null;
       if (
         purchaseDecision.enabled && purchaseDecision.includePurchaseType &&
         purchaseSettings.includePurchaseType &&
-        purchaseType === "repeat" && repeatWindowDays !== null
+        purchaseType === "repeat" && (repeatWindowDays !== null || repeatCalendarTimezone !== null)
       ) {
         let firstPurchaseEventTime: number | null = null;
         try {
@@ -660,6 +662,7 @@ Deno.serve(async (req) => {
           repeatWindowDays,
           firstPurchaseEventTime,
           originalEventTime,
+          repeatCalendarTimezone,
         );
         if (!windowDecision.enabled) {
           const rejection = repeatWindowRejection(windowDecision.reason);

@@ -104,6 +104,7 @@ interface ConversionsConfig {
   send_first_purchase_capi?: boolean;
   send_repeat_purchase_capi?: boolean;
   repeat_purchase_capi_window_days?: number | null;
+  repeat_purchase_capi_calendar_timezone?: string | null;
   send_purchase_capi: boolean;
   purchase_capi_min_amount_enabled?: boolean;
   purchase_capi_min_amount?: number;
@@ -127,6 +128,7 @@ interface PixelConfigRow {
   send_first_purchase_capi?: boolean;
   send_repeat_purchase_capi?: boolean;
   repeat_purchase_capi_window_days?: number | null;
+  repeat_purchase_capi_calendar_timezone?: string | null;
   send_purchase_capi: boolean;
   purchase_capi_min_amount_enabled?: boolean;
   purchase_capi_min_amount?: number;
@@ -2725,6 +2727,7 @@ function resolveEffectiveConfigForPixel(
       legacyPurchaseEnabled,
     repeat_purchase_capi_window_days:
       picked.repeat_purchase_capi_window_days ?? null,
+    repeat_purchase_capi_calendar_timezone: picked.repeat_purchase_capi_calendar_timezone ?? null,
     purchase_capi_min_amount_enabled:
       picked.purchase_capi_min_amount_enabled === true,
     purchase_capi_min_amount: picked.purchase_capi_min_amount ?? 0,
@@ -3942,7 +3945,7 @@ async function sendToMetaCAPI(
     purchaseCapiDecision.includePurchaseType &&
     effectiveConfig.include_purchase_type_capi !== false &&
     purchaseType === "repeat" &&
-    effectiveConfig.repeat_purchase_capi_window_days != null
+    (effectiveConfig.repeat_purchase_capi_window_days != null || effectiveConfig.repeat_purchase_capi_calendar_timezone != null)
   ) {
     let firstPurchaseEventTime: number | null = null;
     try {
@@ -3966,6 +3969,7 @@ async function sendToMetaCAPI(
       effectiveConfig.repeat_purchase_capi_window_days,
       firstPurchaseEventTime,
       eventTime,
+      effectiveConfig.repeat_purchase_capi_calendar_timezone,
     );
     if (!windowDecision.enabled) {
       const rejection = repeatWindowRejection(windowDecision.reason);
@@ -3984,6 +3988,7 @@ async function sendToMetaCAPI(
           row_id: rowId,
           pixel_id: effectiveConfig.pixel_id,
           window_days: effectiveConfig.repeat_purchase_capi_window_days,
+          calendar_timezone: effectiveConfig.repeat_purchase_capi_calendar_timezone,
           first_event_time: firstPurchaseEventTime,
           repeat_event_time: eventTime,
           reason: windowDecision.reason,
@@ -8967,7 +8972,7 @@ async function handleConversions(
     const { data: pixelConfigsData, error: pixelConfigsError } = await db
       .from("conversions_pixel_configs")
       .select(
-        "user_id, pixel_id, meta_access_token, meta_currency, meta_api_version, send_contact_capi, send_lead_capi, send_complete_registration_capi, meta_ads_only_capi, send_purchase_capi, include_purchase_type_capi, send_first_purchase_capi, send_repeat_purchase_capi, repeat_purchase_capi_window_days, purchase_capi_min_amount_enabled, purchase_capi_min_amount, send_geo_capi, geo_use_ipapi, geo_fill_only_when_missing, is_default, whatsapp_milestone_meta_events",
+        "user_id, pixel_id, meta_access_token, meta_currency, meta_api_version, send_contact_capi, send_lead_capi, send_complete_registration_capi, meta_ads_only_capi, send_purchase_capi, include_purchase_type_capi, send_first_purchase_capi, send_repeat_purchase_capi, repeat_purchase_capi_window_days, repeat_purchase_capi_calendar_timezone, purchase_capi_min_amount_enabled, purchase_capi_min_amount, send_geo_capi, geo_use_ipapi, geo_fill_only_when_missing, is_default, whatsapp_milestone_meta_events",
       )
       .eq("user_id", userId);
     if (purchaseIngest && pixelConfigsError) {

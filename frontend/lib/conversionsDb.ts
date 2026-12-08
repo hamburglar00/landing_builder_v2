@@ -98,6 +98,7 @@ export interface PixelConfig {
   send_first_purchase_capi: boolean;
   send_repeat_purchase_capi: boolean;
   repeat_purchase_capi_window_days: number | null;
+  repeat_purchase_capi_calendar_timezone: string | null;
   purchase_capi_min_amount_enabled: boolean;
   purchase_capi_min_amount: number;
   send_geo_capi: boolean;
@@ -819,6 +820,7 @@ export async function fetchPixelConfigs(userId: string): Promise<PixelConfig[]> 
         pixel.send_repeat_purchase_capi ?? legacyPurchaseEnabled,
       repeat_purchase_capi_window_days:
         pixel.repeat_purchase_capi_window_days ?? null,
+      repeat_purchase_capi_calendar_timezone: pixel.repeat_purchase_capi_calendar_timezone ?? null,
       purchase_capi_min_amount_enabled:
         pixel.purchase_capi_min_amount_enabled === true,
       purchase_capi_min_amount: normalizeNonNegativeAmount(
@@ -850,6 +852,7 @@ export async function upsertPixelConfig(input: {
   send_first_purchase_capi?: boolean;
   send_repeat_purchase_capi?: boolean;
   repeat_purchase_capi_window_days?: number | null;
+  repeat_purchase_capi_calendar_timezone?: string | null;
   purchase_capi_min_amount_enabled?: boolean;
   purchase_capi_min_amount?: number;
   send_geo_capi?: boolean;
@@ -907,6 +910,18 @@ export async function upsertPixelConfig(input: {
       throw new Error("El plazo de Repeat Purchase debe ser de 1 a 30 días.");
     }
     body.repeat_purchase_capi_window_days = days;
+  }
+  if (input.repeat_purchase_capi_calendar_timezone !== undefined) {
+    const timeZone = input.repeat_purchase_capi_calendar_timezone?.trim() ?? null;
+    if (timeZone !== null) {
+      try {
+        if (!timeZone || timeZone.length > 100 || /^[+-]/.test(timeZone)) throw new RangeError();
+        new Intl.DateTimeFormat("es-AR", { timeZone });
+      } catch {
+        throw new Error("Ingresá una zona horaria válida para la cuenta de anuncios.");
+      }
+    }
+    body.repeat_purchase_capi_calendar_timezone = timeZone;
   }
   if (input.purchase_capi_min_amount_enabled !== undefined) {
     body.purchase_capi_min_amount_enabled = input.purchase_capi_min_amount_enabled;
