@@ -2070,6 +2070,8 @@ El ingreso usa el mismo control de sesión que la recarga manual. Casino y chat 
 
 ## Zona horaria del píxel y referencia del comprobante
 
-En Builder, el modo de Purchase por día calendario valida la zona al guardar el píxel. Si una pestaña abierta antes del cambio intenta guardar días sobre un píxel que ya usa el calendario, la base conserva la configuración y devuelve un aviso para recargar. El envío inicial y el reintento registran la zona. Si el emisor no reconoce la zona configurada, omite el evento con ese motivo para que no se repita en cada corrida.
+En Builder, el modo de Purchase por día calendario propone Buenos Aires (Argentina) al seleccionarlo por primera vez y conserva la zona guardada al editar el píxel. La base valida la zona al guardar. Si una pestaña abierta antes del cambio intenta guardar días sobre un píxel que ya usa el calendario, la base conserva la configuración y devuelve un aviso para recargar. El envío inicial y el reintento registran la zona. Si el emisor no reconoce la zona configurada, omite el evento con ese motivo para que no se repita en cada corrida.
 
 En el Inbox de Atrio, el COELSA exacto se muestra en la misma línea que la coincidencia. Si API2 encontró la transferencia por otro criterio, la referencia que se leyó del comprobante queda en la línea anterior a la coincidencia. Confirmar la acreditación no mueve esa referencia. Los gateways muestran el widget del jugador. NexoBet usa su propio detalle de referencia y conserva una copia del seguimiento de Atrio para sus pruebas.
+
+La ficha del asesor de Atrio y NexoBet muestra Total cargado, Total retirado y Resultado en tres columnas con el título encima del importe. Se conserva «En este chat» para las cargas que sólo se conocen por la conversación. Una cifra sin datos se muestra con un guion y el resultado usa los totales de PBAdmin para la misma cuenta.

@@ -167,7 +167,12 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
   await modal.getByRole('option',{name:'Primera carga y recargas del mismo día',exact:true}).click();
   const timezone = modal.getByRole('combobox', {name: /Zona horaria de la cuenta de anuncios/});
   assert.equal(await timezone.inputValue(),'America/Argentina/Buenos_Aires');
+  assert.equal((await timezone.locator('option:checked').textContent()).trim(),'Buenos Aires (Argentina)');
   assert.equal(await ms('First Purchase').getAttribute('aria-checked'),'true');
+  await savePixel.click();await modal.waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.fixture.pixel.repeat_purchase_capi_calendar_timezone),'America/Argentina/Buenos_Aires');
+  await edit.click();await tab('Purchase').click();
+  assert.equal(await timezone.inputValue(),'America/Argentina/Buenos_Aires');
   if (useFallbackTimeZones) {
     assert.equal(await page.evaluate(() => typeof Intl.supportedValuesOf), 'undefined');
     for (const zone of ['America/Mexico_City', 'America/Lima']) {
@@ -184,7 +189,7 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
     await savePixel.click();
     await page.getByRole('alert').filter({hasText:message}).waitFor();
     assert.equal(await timezone.inputValue(),'America/Bogota');
-    assert.equal(await page.evaluate(()=>window.fixture.pixel.repeat_purchase_capi_window_days),14);
+    assert.equal(await page.evaluate(()=>window.fixture.pixel.repeat_purchase_capi_calendar_timezone),'America/Argentina/Buenos_Aires');
   }
   await page.evaluate(()=>{window.fixture.pixelError=null});
   await ms('Clasificar Purchase (first/repeat)').click();

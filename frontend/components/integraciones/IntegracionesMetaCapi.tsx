@@ -2350,7 +2350,11 @@ export default function IntegracionesMetaCapi() {
                               >
                                 {Array.from(new Set([
                                   DEFAULT_PURCHASE_TIME_ZONE, draft.repeat_purchase_capi_calendar_timezone, ...PURCHASE_TIME_ZONES,
-                                ])).map((zone) => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+                                ])).map((zone) => (
+                                  <option key={zone} value={zone}>
+                                    {zone === DEFAULT_PURCHASE_TIME_ZONE ? "Buenos Aires (Argentina)" : zone.replaceAll("_", " ")}
+                                  </option>
+                                ))}
                               </select>
                               <span className="mt-1 block font-normal">Las recargas se envían hasta la medianoche de esa zona horaria.</span>
                             </label>}
