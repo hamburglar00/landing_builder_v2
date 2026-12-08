@@ -18,6 +18,7 @@ const cases = [
   { firstAt:h.now-120, repeatAt:h.now-400, days:null, expected:"enviado" },
   { firstAt:midnight-60, repeatAt:midnight-30, days:null, timezone, expected:"enviado" },
   { firstAt:midnight-60, repeatAt:midnight, days:null, timezone, expected:"skipped_repeat_purchase_outside_window" },
+  { firstAt:midnight-60, repeatAt:midnight-30, days:null, timezone:"Invalid/Zone", expected:"skipped_repeat_purchase_invalid_timezone" },
 ];
 for (const [handler, {firstAt,repeatAt,days,timezone,expected}] of
   [h.api.handlePurchase,h.api.handleSimplePurchase].flatMap(handler=>cases.map(scenario=>[handler,scenario]))) {
@@ -57,8 +58,12 @@ for (const [handler, {firstAt,repeatAt,days,timezone,expected}] of
   assert.deepEqual(s.tables.conversions[0],saved);
   if (expected !== "enviado") {
     assert.equal(s.sent.length,0);
-    assert.match(late.observaciones, days ? /anterior/i : /fuera del plazo/i);
+    assert.match(late.observaciones, days ? /anterior/i : timezone === "Invalid/Zone" ? /zona horaria invalida/i : /fuera del plazo/i);
     assert.doesNotMatch(late.observaciones,/fecha invalida/i);
+    const retryLog = s.tables.conversion_logs.findLast(log =>
+      log.function_name === "retry-failed-conversions" && log.conversion_id === late.id);
+    assert.ok(retryLog, "The retry logs the rejected purchase");
+    assert.equal(JSON.parse(retryLog.detail).calendar_timezone, timezone ?? null);
   } else {
     assert.equal(s.sent.length,2);
     for (const send of s.sent) {

@@ -204,7 +204,7 @@ export function resolvePurchaseCapiMinimumDecision(
 export type RepeatPurchaseCapiWindowDecision = {
   enabled: boolean;
   reason: "unlimited" | "within_window" | "outside_window" |
-    "invalid_window" | "missing_event_time" | "event_before_first";
+    "invalid_window" | "invalid_calendar_timezone" | "missing_event_time" | "event_before_first";
 };
 
 /** The event timestamp, rather than the retry timestamp, determines eligibility. */
@@ -215,7 +215,7 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   calendarTimezone?: string | null,
 ): RepeatPurchaseCapiWindowDecision {
   if (windowDays == null && calendarTimezone == null) return { enabled: true, reason: "unlimited" };
-  if (!calendarTimezone && (windowDays == null || !Number.isInteger(windowDays) || windowDays < 1 || windowDays > 30)) {
+  if (calendarTimezone == null && (windowDays == null || !Number.isInteger(windowDays) || windowDays < 1 || windowDays > 30)) {
     return { enabled: false, reason: "invalid_window" };
   }
   if (
@@ -232,13 +232,21 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   if (calendarTimezone == null) {
     withinWindow = elapsed <= windowDays! * 24 * 60 * 60;
   } else {
+    if (/^[+-]/.test(calendarTimezone)) {
+      return { enabled: false, reason: "invalid_calendar_timezone" };
+    }
+    const firstDate = new Date(firstPurchaseEventTime! * 1000);
+    const repeatDate = new Date(repeatPurchaseEventTime! * 1000);
+    if (Number.isNaN(firstDate.getTime()) || Number.isNaN(repeatDate.getTime())) {
+      return { enabled: false, reason: "missing_event_time" };
+    }
     try {
       const date = new Intl.DateTimeFormat("en-CA", {
         timeZone: calendarTimezone, year: "numeric", month: "2-digit", day: "2-digit",
       });
-      withinWindow = date.format(firstPurchaseEventTime! * 1000) === date.format(repeatPurchaseEventTime! * 1000);
+      withinWindow = date.format(firstDate) === date.format(repeatDate);
     } catch {
-      return { enabled: false, reason: "invalid_window" };
+      return { enabled: false, reason: "invalid_calendar_timezone" };
     }
   }
   return { enabled: withinWindow, reason: withinWindow ? "within_window" : "outside_window" };
@@ -250,6 +258,9 @@ export function repeatWindowRejection(reason: RepeatPurchaseCapiWindowDecision["
   }
   if (reason === "event_before_first") {
     return { status: "skipped_repeat_purchase_before_first", note: "REPEAT PURCHASE CAPI OMITIDO: LA HORA DE LA CARGA ES ANTERIOR A LA PRIMERA COMPRA REGISTRADA", definitive: true };
+  }
+  if (reason === "invalid_calendar_timezone") {
+    return { status: "skipped_repeat_purchase_invalid_timezone", note: "REPEAT PURCHASE CAPI OMITIDO: ZONA HORARIA INVALIDA", definitive: true };
   }
   return { status: "error", note: "REPEAT PURCHASE CAPI PENDIENTE POR FECHA INVALIDA", definitive: false };
 }

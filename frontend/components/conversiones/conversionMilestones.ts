@@ -46,6 +46,7 @@ const rowOmissionReasons: Record<string, string> = {
   skipped_purchase_below_min_amount: "La compra quedó por debajo del importe mínimo configurado.",
   skipped_repeat_purchase_before_first: "La fecha de esta carga es anterior a la primera compra registrada.",
   skipped_repeat_purchase_outside_window: "La recompra quedó fuera del plazo configurado para CAPI.",
+  skipped_repeat_purchase_invalid_timezone: "El píxel tiene una zona horaria inválida. Revisá su configuración.",
   skipped_workspace_capi_disabled: "CAPI está desactivado en el workspace.",
   skipped_workspace_conflict: "El workspace informado en el evento no coincide con el del recorrido.",
   skipped_chatrace_capi_disabled: "El envío CAPI está desactivado para Chatrace.",

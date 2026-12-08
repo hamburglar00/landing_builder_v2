@@ -675,6 +675,7 @@ Deno.serve(async (req) => {
             JSON.stringify({
               pixel_id: selected?.pixel_id ?? cfg.pixel_id,
               window_days: repeatWindowDays,
+              calendar_timezone: repeatCalendarTimezone,
               first_event_time: firstPurchaseEventTime,
               repeat_event_time: originalEventTime,
               reason: windowDecision.reason,

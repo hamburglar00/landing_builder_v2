@@ -25,7 +25,21 @@ from(table){
   }};
   return history;
  }
- let body=null;const q={select(){return q},eq(){return q},order(){return q},maybeSingle(){return q},upsert(value){body=value;return q},then(resolve){if(body){f.writes.push({table,body});if(table==='conversions_config')Object.assign(f.config,body);else if(table==='conversions_pixel_configs')Object.assign(f.pixel,body);else throw Error('Unexpected write');}const data=table==='profiles'?{nombre:'synthetic-client',role:'client'}:table==='conversions_config'?f.config:table==='conversions_pixel_configs'?[f.pixel]:[];return Promise.resolve({data:structuredClone(data),error:null}).then(resolve)}};return q;
+ let body=null;const q={
+  select(){return q},eq(){return q},order(){return q},maybeSingle(){return q},upsert(value){body=value;return q},
+  then(resolve){
+   if(body){
+    f.writes.push({table,body});
+    if(table==='conversions_config')Object.assign(f.config,body);
+    else if(table==='conversions_pixel_configs'){
+     if(f.pixelError)return Promise.resolve({data:null,error:f.pixelError}).then(resolve);
+     Object.assign(f.pixel,body);
+    }else throw Error('Unexpected write');
+   }
+   const data=table==='profiles'?{nombre:'synthetic-client',role:'client'}:table==='conversions_config'?f.config:table==='conversions_pixel_configs'?[f.pixel]:[];
+   return Promise.resolve({data:structuredClone(data),error:null}).then(resolve);
+  }
+ };return q;
 }};`;
 const permissions={show_kommo:false,show_chatrace:false,show_atrio:true,show_whatsapp_api:true,show_followups:true};
 const ui=await build({absWorkingDir:frontend,stdin:{contents:`import React,{useState}from'react';import{createRoot}from'react-dom/client';import Integration from'./components/integraciones/IntegracionesMetaCapi';import{AppConfirmProvider}from'./components/ui/AppConfirmDialog';import{ClientModulePermissionsContext}from'./components/clients/ClientModulePermissions';import{CurrencyFixture}from'@/components/currency/CurrencyScope';function App(){const[open,setOpen]=useState(true);return <CurrencyFixture><button onClick={()=>setOpen(v=>!v)}>Montar pantalla</button>{open&&<AppConfirmProvider><ClientModulePermissionsContext.Provider value={${JSON.stringify(permissions)}}><Integration/></ClientModulePermissionsContext.Provider></AppConfirmProvider>}</CurrencyFixture>}createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:frontend,loader:'tsx'},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_SUPABASE_URL':'"https://fixture.test"'},plugins:[{name:'fixture-io',setup(b){
@@ -162,6 +176,17 @@ for(const [engine,type]of[['Chromium',browsers.chromium],['WebKit',browsers.webk
     }
   }
   await timezone.selectOption('America/Bogota');
+  for (const [code,message] of [
+    ['PT422','Zona horaria inválida. Elegí una zona horaria de la lista.'],
+    ['PT409','El píxel usa el modo por día calendario. Recargá la página y volvé a editarlo.'],
+  ]) {
+    await page.evaluate(error=>{window.fixture.pixelError=error},{code,message});
+    await savePixel.click();
+    await page.getByRole('alert').filter({hasText:message}).waitFor();
+    assert.equal(await timezone.inputValue(),'America/Bogota');
+    assert.equal(await page.evaluate(()=>window.fixture.pixel.repeat_purchase_capi_window_days),14);
+  }
+  await page.evaluate(()=>{window.fixture.pixelError=null});
   await ms('Clasificar Purchase (first/repeat)').click();
   assert.equal(await timezone.count(),0);
   await ms('Clasificar Purchase (first/repeat)').click();

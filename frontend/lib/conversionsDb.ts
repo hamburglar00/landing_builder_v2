@@ -936,6 +936,9 @@ export async function upsertPixelConfig(input: {
   const { error } = await supabase
     .from("conversions_pixel_configs")
     .upsert(body, { onConflict: "user_id,pixel_id" });
+  if (error?.code === "PT409" || error?.code === "PT422") {
+    throw new Error(error.message);
+  }
   if (error) throw error;
 }
 

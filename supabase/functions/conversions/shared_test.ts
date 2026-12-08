@@ -12,6 +12,7 @@ import {
   resolvePurchaseCapiDecision,
   resolvePurchaseCapiMinimumDecision,
   resolvePurchaseCapiRoute,
+  repeatWindowRejection,
   resolveRepeatPurchaseCapiWindowDecision,
   resolvePurchaseRetryIdentity,
   shouldSkipCapiForNonMetaOrigin,
@@ -182,7 +183,17 @@ Deno.test("Repeat Purchase calendar mode uses the ad account midnight and origin
   assert(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, timezone).reason === "outside_window", "Cuts off at local midnight");
   assert(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, "America/Bogota").enabled, "Uses the configured timezone");
   assert(resolveRepeatPurchaseCapiWindowDecision(1, first, midnight).enabled, "Does not change the 24-hour option");
-  assert(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, "Invalid/Zone").reason === "invalid_window", "Rejects an invalid timezone");
+});
+
+Deno.test("Repeat Purchase reports an invalid timezone separately from dates", () => {
+  for (const zone of ["Invalid/Zone", "", "+03:00"]) {
+    const decision = resolveRepeatPurchaseCapiWindowDecision(null, 1_700_000_000, 1_700_001_000, zone);
+    assert(decision.reason === "invalid_calendar_timezone", "Rejects unsupported timezones and offsets");
+    const rejection = repeatWindowRejection(decision.reason);
+    assert(rejection.definitive && rejection.status !== "error", "Keeps the misconfigured event out of the retry queue");
+  }
+  const dateError = resolveRepeatPurchaseCapiWindowDecision(null, 1_700_000_000, 1e16, "UTC");
+  assert(dateError.reason === "missing_event_time", "A date outside the valid range is not a timezone error");
 });
 
 Deno.test("First Purchase lookup stays within client, phone and currency", async () => {

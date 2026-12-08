@@ -2067,3 +2067,9 @@ Para desplegar este lote, publicar primero la consulta de totales de API2. En At
 En los cuatro gateways, después de cinco minutos en segundo plano, el lobby vuelve a pedir su página al servidor con la sesión vigente. La vuelta breve conserva la pantalla. Si el jugador dejó el chat abierto, el refresco espera hasta minimizarlo, para conservar el mensaje o comprobante que esté preparando. Una partida abierta continúa en su propia pantalla. La actualización pendiente se ejecuta al regresar al lobby. Si hay un aviso o modal abierto, el lobby espera al menos un segundo y medio después de detectar su cierre. El regreso al lobby minimizado conserva esa elección.
 
 El ingreso usa el mismo control de sesión que la recarga manual. Casino y chat vuelven a resolverse juntos para la cuenta actual del navegador. La reanudación no registra cuentas ni reenvía operaciones.
+
+## Zona horaria del píxel y referencia del comprobante
+
+En Builder, el modo de Purchase por día calendario valida la zona al guardar el píxel. Si una pestaña abierta antes del cambio intenta guardar días sobre un píxel que ya usa el calendario, la base conserva la configuración y devuelve un aviso para recargar. El envío inicial y el reintento registran la zona. Si el emisor no reconoce la zona configurada, omite el evento con ese motivo para que no se repita en cada corrida.
+
+En el Inbox de Atrio, el COELSA exacto se muestra en la misma línea que la coincidencia. Si API2 encontró la transferencia por otro criterio, la referencia que se leyó del comprobante queda en la línea anterior a la coincidencia. Confirmar la acreditación no mueve esa referencia. Los gateways muestran el widget del jugador. NexoBet usa su propio detalle de referencia y conserva una copia del seguimiento de Atrio para sus pruebas.
