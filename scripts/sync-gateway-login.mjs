@@ -14,7 +14,7 @@ for (const repo of ["ases-gateway", "ganamos-gateway", "multi-skin-gateway"]) {
     await mkdir(dirname(targetRoute), { recursive: true });
     await writeFile(targetRoute, sourceRoute);
   }
-  const loginModules = ["agency-memory.ts", "agency-memory.test.ts", "gateway-chat-backend.ts", "gateway-chat-backend.test.ts", "gateway-auth-view.ts", "gateway-login.ts", "gateway-login-page.ts", "gateway-login.test.ts", "gateway-agency.ts", "gateway-agency-page.ts", "gateway-agency.test.ts", "gateway-agency-routing.test.ts", "gateway-agency-recovery.ts", "gateway-agency-recovery.test.ts", "gateway-agency-browser.ts", "gateway-browser-transfer.ts", "browser-transfer-page.ts"];
+  const loginModules = ["agency-memory.ts", "agency-memory.test.ts", "gateway-chat-backend.ts", "gateway-chat-backend.test.ts", "gateway-auth-view.ts", "gateway-login.ts", "gateway-login-page.ts", "gateway-login.test.ts", "gateway-agency.ts", "gateway-agency-page.ts", "gateway-agency.test.ts", "gateway-agency-routing.test.ts", "gateway-agency-recovery.ts", "gateway-agency-recovery.test.ts", "gateway-agency-browser.ts", "gateway-browser-transfer.ts", "gateway-agency-browser-transfer.test.ts", "browser-transfer-page.ts"];
   const appAccountModules = [
     "gateway-app-account.ts", "gateway-app-account.test.ts", "gateway-app-account-page.ts",
     "gateway-app-account-handlers.ts", "gateway-app-account-handlers.test.ts",

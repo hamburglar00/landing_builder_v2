@@ -66,6 +66,11 @@ async function checkContinue(page, path, android, control = false) {
   await dialog.getByRole("button", { name: "Continuar acá", exact: true }).click();
   await page.waitForURL(url => url.pathname === "/entry");
   assert.match(page.url(), /\/entry\?gateway_chat=open/);
+  const marker = await page.evaluate(() => JSON.parse(sessionStorage.getItem("gateway:agency-entry-timing")));
+  const url = new URL(page.url());
+  assert.equal(marker?.entrySource, path === "/318" ? "agency" : "landing");
+  assert.equal(marker.path, url.pathname + url.search);
+  assert.equal(marker.external, false);
 }
 
 async function checkAndroidReturn(page, path, persisted = false) {
@@ -105,7 +110,7 @@ async function checkAndroidReturn(page, path, persisted = false) {
     await button.tap();
     await dialog.getByRole("button", { name: "Continuar acá", exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.fixtureExternalRequests.length), 1);
-    await dialog.getByRole("button", { name: "Abrir en el navegador", exact: true }).tap();
+    await dialog.getByRole("button", { name: "Volver a mi cuenta", exact: true }).tap();
     await page.waitForFunction(() => window.fixtureExternalRequests.length === 2);
     assert.match((await page.evaluate(() => window.fixtureExternalRequests))[1], /#a\.R{43}#Intent/);
     assert.equal(issued, 2);

@@ -142,6 +142,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       await page.locator("#submit").click(); await manualConfirmation.started;
       await assertEntering("#submit"); manualConfirmation.release();
       await page.waitForURL("**/home?gateway_chat=open");
+      assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem("gateway:agency-entry-timing"))?.entrySource), "agency");
       assert.deepEqual(calls.at(-1), { agency_id: 17, action: "login", username: "cliente", password: "fixture-password" });
       assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("fixture-password")), false); checks++;
       recovery="active";await page.close();page=await context.newPage();page.on("pageerror",e=>errors.push(e.message));
