@@ -193,7 +193,7 @@ export async function handleTemplate7PreparationAccount(
     // Each worker has its own request ID. The signed attempt joins its
     // provisioning trace with the gateway's distinct navigation and request.
     const trace = {
-      ...entryRequestTrace(request, diagnosticContext),
+      ...entryRequestTrace(request, attemptId ? diagnosticContext : undefined),
       ...(earlyProof ? { request_id: randomUUID() } : {}),
     };
     const headers = new Headers({ "Content-Type": "application/json", Origin: "https://template7.internal" });

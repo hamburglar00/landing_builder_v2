@@ -67,7 +67,10 @@ async function seal(response: Response, job: Job, key: Buffer) {
     const value = response.headers.get(name);
     return value ? [[name, value]] : [];
   }));
-  const data = JSON.stringify({ body: await response.json(), status: response.status, headers });
+  const retryAfter = headers["retry-after"];
+  const retryAt = response.status === 429 && /^\d{1,4}$/.test(retryAfter ?? "")
+    ? Date.now() + Number(retryAfter) * 1000 : undefined;
+  const data = JSON.stringify({ body: await response.json(), status: response.status, headers, retryAt });
   return Buffer.concat([iv, cipher.update(data), cipher.final(), cipher.getAuthTag()]).toString("base64url");
 }
 
@@ -75,7 +78,12 @@ function unseal(data: string, job: Job, key: Buffer) {
   const bytes = Buffer.from(data, "base64url");
   const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12)).setAAD(Buffer.from(job.key));
   decipher.setAuthTag(bytes.subarray(-16));
-  const { body, status, headers } = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString("utf8"));
+  const { body, status, headers, retryAt } = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString("utf8"));
+  if (status === 429) {
+    const remaining = Math.min(Number(headers["retry-after"]), Math.ceil((retryAt - Date.now()) / 1000));
+    if (!Number.isSafeInteger(remaining) || remaining <= 0) return null;
+    headers["retry-after"] = String(remaining);
+  }
   const response = json(body, status);
   for (const name of privateHeaders) if (typeof headers[name] === "string") response.headers.set(name, headers[name]);
   return response;
@@ -105,23 +113,25 @@ export async function runEarlyAccount(
       }, RENEW_INTERVAL_MS);
       let sealed: string | null = null;
       let delivered = false;
+      let finished = false;
       try {
-        if (claim.state === "ready") {
-          const saved = unseal(claim.sealed, job, key);
+        const saved = claim.state === "ready" ? unseal(claim.sealed, job, key) : null;
+        if (saved) {
           const response = await deliver(saved);
           if (!(await store.finish(job, null, true))) throw new Error("Early account lease lost");
-          delivered = true;
+          finished = true;
           return response;
         }
+        // An expired rate limit goes through the live guard under the same claim.
         const response = await prepare();
         if (early && (response.ok || response.status === 429)) sealed = await seal(response, job, key);
-        if (!early && response.ok) delivered = true;
+        delivered = !early && (response.ok || claim.state === "ready");
         return early ? accepted() : response;
       } finally {
         clearInterval(heartbeat);
         // A failed gateway handoff releases the claim and keeps the saved
         // account, so a retry can still show the original credentials.
-        if (claim.state === "claimed" || !delivered) {
+        if (!finished) {
           await store.finish(job, sealed, delivered).catch(() => undefined);
         }
       }

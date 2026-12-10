@@ -19,7 +19,7 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 La misma migración conserva el resultado cifrado hasta el vencimiento del pase inicial y permite recuperar una reserva 12 segundos después de su última renovación. El gateway genera el enlace de entrada al recibir el resultado. PGlite y la prueba del servidor cubren la llegada a los 125 segundos, un fallo al generar el enlace seguido de un reintento, la renovación y la toma de control de una reserva vencida. Los cuatro gateways aprobaron las pruebas focalizadas de ingreso. El lote sigue local y requiere aplicar la migración antes de habilitar el alta adelantada.
 
-El alta adelantada guarda respuestas exitosas y límites de frecuencia. Ante un fallo transitorio, el gateway puede retomar el intento sin recibir el error anterior. Los registros de `template9_early_account` relacionan al emisor y al gateway mediante `early_account_attempt_id`. Guardan el modo de resolución y los tiempos de cada tramo sin registrar credenciales ni pases. El ahorro end-to-end se mide al habilitar el recorrido.
+El alta adelantada guarda respuestas exitosas y límites de frecuencia. El gateway descuenta el tiempo ya transcurrido antes de devolver un límite guardado. Si ya venció, vuelve a consultar el límite vigente. Ante un fallo transitorio, el gateway puede retomar el intento sin recibir el error anterior. Los registros de `template9_early_account` relacionan al emisor y al gateway mediante `early_account_attempt_id`. Guardan el modo de resolución y la duración total de cada solicitud sin registrar credenciales ni pases. El ahorro end-to-end se mide al habilitar el recorrido.
 
 ## Builder — hito de usuario de WhatsApp rechazado antes de CAPI
 

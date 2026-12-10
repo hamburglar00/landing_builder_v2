@@ -294,16 +294,35 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.equal((await handleTemplate7PreparationAccount(accountRequest(wrongToken, queued!.proof), earlyEnv, deps(trace), at, store)).status, 202);
   assert.deepEqual(trace, { links: 4, handoffs: 3 });
 
-  // An early rejection keeps the original status and Retry-After for the gateway.
+  // A recent rejection keeps the status and only the unelapsed Retry-After.
+  t.mock.timers.enable({ apis: ["Date"], now: at });
   const rejected = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000003"), earlyEnv, at, queue);
   const rejectedToken = new URL((await rejected.json()).handoff_url).searchParams.get("t")!;
   ds.allowStart = async () => false;
   assert.equal((await handleTemplate7PreparationAccount(accountRequest(rejectedToken, queued!.proof), earlyEnv, ds, at, store)).status, 202);
   ds.allowStart = async () => { throw new Error("The gateway must reuse the first result."); };
-  const limited = await handleTemplate7PreparationAccount(accountRequest(rejectedToken), earlyEnv, ds, at, store);
+  t.mock.timers.setTime(at + 3500);
+  const limited = await handleTemplate7PreparationAccount(accountRequest(rejectedToken), earlyEnv, ds, Date.now(), store);
   assert.equal(limited.status, 429);
-  assert.equal(limited.headers.get("Retry-After"), "10");
+  assert.equal(limited.headers.get("Retry-After"), "7");
   assert.equal(accountLogs.at(-1)?.resolution, "saved");
+
+  // A saved 429 that has aged past its window must use the live guard.
+  const expired = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000006"), earlyEnv, at, queue);
+  const expiredToken = new URL((await expired.json()).handoff_url).searchParams.get("t")!;
+  ds.allowStart = async () => false;
+  assert.equal((await handleTemplate7PreparationAccount(accountRequest(expiredToken, queued!.proof), earlyEnv, ds, Date.now(), store)).status, 202);
+  t.mock.timers.setTime(at + 13_500);
+  let liveChecks = 0;
+  ds.allowStart = async () => { liveChecks++; return true; };
+  ds.resolveAccount = async () => ({ username: "afterlimit", password: "secret", platform: "rey_de_ases", created: true });
+  const afterLimit = await handleTemplate7PreparationAccount(accountRequest(expiredToken), earlyEnv, ds, Date.now(), store);
+  assert.equal(afterLimit.status, 200);
+  assert.equal(afterLimit.headers.get("Retry-After"), null);
+  assert.equal((await afterLimit.json()).username, "afterlimit");
+  assert.equal(liveChecks, 1);
+  assert.equal(accountLogs.at(-1)?.resolution, "live");
+  t.mock.timers.reset();
 
   // A temporary error from the issuer must release the job, not replay the
   // error to the gateway. Its request can finish the same attempt.
@@ -385,7 +404,13 @@ test("failed account preparation preserves only validated diagnostics and Retry-
 test("diagnostic context follows the confirmed account handoff; invalid context never blocks entry", async () => {
   const at = Date.now();
   const context = { flow_id: "99999999-9999-4999-8999-999999999999", landing_id: landingId, template: 7,
-    telemetry_origin: "https://landing.panelbotadmin.com", started_at: at };
+    telemetry_origin: "https://landing.panelbotadmin.com", started_at: at,
+    attempt_id: "b0000000-0000-4000-8000-000000000001", attempt_number: 1 };
+  const gatewayHeaders = {
+    "x-entry-flow-id": "a0000000-0000-4000-8000-000000000001",
+    "x-entry-attempt-id": "a0000000-0000-4000-8000-000000000002",
+    "x-entry-request-id": "a0000000-0000-4000-8000-000000000003",
+  };
   for (const candidate of [context, { ...context, landing_id: ownerId }, { ...context, telemetry_origin: "https://evil.test" }]) {
     const issued = await handleTemplate7Prepare(new Request("https://mkt.example.com/api/template7/prepare", {
       method: "POST", headers: { "Content-Type": "application/json", Cookie: `lb_cid=${deviceId}` },
@@ -394,12 +419,24 @@ test("diagnostic context follows the confirmed account handoff; invalid context 
     assert.equal(issued.status, 200);
     const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
     const dependencies = deps(); let captured: unknown;
+    const allowStart = dependencies.allowStart;
+    dependencies.allowStart = async (...args) => {
+      for (const [name, expected] of Object.entries(gatewayHeaders)) {
+        assert.equal(args[0].headers.get(name), expected);
+      }
+      return allowStart(...args);
+    };
+    const resolveAccount = dependencies.resolveAccount;
+    dependencies.resolveAccount = async input => {
+      assert.equal(input.request_id, gatewayHeaders["x-entry-request-id"]);
+      return resolveAccount(input);
+    };
     dependencies.createHandoff = async (_provider,_advisor,_device, _player, account,_skin,_promo,entryFunnel) => {
       assert.equal(account.username,"player"); captured = entryFunnel;
       return { handoff_url:"https://gateway.example.com/start?t=handoff",expires_at:"2026-10-30T23:59:59Z",binding_created:false };
     };
     const response = await handleTemplate7PreparationAccount(new Request("https://mkt.example.com/api/template7/preparations/account", {
-      method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}`},body:JSON.stringify({token}),
+      method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}`,...gatewayHeaders},body:JSON.stringify({token}),
     }),env,dependencies,at+1000);
     assert.equal(response.status,200);
     const body=await response.json();
