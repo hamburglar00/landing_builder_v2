@@ -1,4 +1,4 @@
-import { getTemplate9Brand, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE, TEMPLATE9_DEFAULTS, template10TitleParts, template9Style } from "../../lib/landing/template9";
+import { getTemplate9Brand, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE, TEMPLATE9_DEFAULTS, template9Style } from "../../lib/landing/template9";
 import type { PublicLandingConfig } from "./types";
 import { template9LegalLinks } from "./template9Legal";
 
@@ -9,8 +9,8 @@ export function renderTemplate9View(config: PublicLandingConfig, preview: boolea
   const brand = getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase);
   const isWhatsapp = config.layout?.template === 10;
   const title = (config.content?.title || []).map(s => s.trim()).filter(Boolean).join("\n") || TEMPLATE9_DEFAULTS.titleLine1;
-  const whatsappTitle = template10TitleParts(config.content?.title?.[0]?.trim(), config.content?.title?.[1]?.trim());
-  const [first, accent] = whatsappTitle.some(Boolean) ? whatsappTitle : TEMPLATE10_DEFAULT_TITLE;
+  const whatsappTitle = config.content?.title?.slice(0, 2).map(line => line.trim());
+  const [first, accent] = whatsappTitle?.some(Boolean) ? whatsappTitle : TEMPLATE10_DEFAULT_TITLE;
   const titleHtml = isWhatsapp
     ? [first && escape(first), accent && `<b>${escape(accent)}</b>`].filter(Boolean).join(" ")
     : title === TEMPLATE9_DEFAULTS.titleLine1 ? "Creá tu <b>cuenta gratis</b>" : escape(title).replaceAll("\n", "<br>");

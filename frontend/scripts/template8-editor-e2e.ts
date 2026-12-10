@@ -238,8 +238,14 @@ async function main() {
         await page.getByText("No se pudo verificar el permiso de Plantilla 10. Volvé a tocar Guardar para reintentar.",{exact:true}).waitFor();
         assert.equal(await page.getByText(denied,{exact:true}).count(),0);
         await expand(page,"Textos");
-        await page.getByLabel("Primera frase",{exact:true}).fill("Jugá en");
-        await page.getByLabel("Frase destacada",{exact:true}).fill("Bet30");
+        const firstPhrase=page.getByLabel("Primera frase",{exact:true});
+        const accentPhrase=page.getByLabel("Frase destacada",{exact:true});
+        await accentPhrase.fill("");
+        await firstPhrase.fill("Creá tu cuenta gratis");
+        assert.equal(await firstPhrase.inputValue(),"Creá tu cuenta gratis");
+        assert.equal(await accentPhrase.inputValue(),"");
+        await firstPhrase.fill("Jugá en");
+        await accentPhrase.fill("Bet30");
         await page.getByLabel("Información",{exact:true}).fill("Online todo el día");
         assert.equal(await page.getByLabel("Línea 3",{exact:true}).count(),0);
         const emailToggle=page.getByRole("switch",{name:"Activar captura de email"});

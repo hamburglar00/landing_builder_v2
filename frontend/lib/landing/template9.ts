@@ -10,11 +10,6 @@ export const TEMPLATE9_DEFAULTS = {
 export const TEMPLATE10_CTA_TEXT = "CONTINUAR POR WHATSAPP";
 export const TEMPLATE10_DEFAULT_TITLE = ["Creá tu", "cuenta gratis"] as const;
 
-export function template10TitleParts(first = "", second = "") {
-  if (first === TEMPLATE9_DEFAULTS.titleLine1 && !second) return TEMPLATE10_DEFAULT_TITLE;
-  return [first, second] as const;
-}
-
 export function usesTemplate9Design(template?: number) {
   return template === 9 || template === 10;
 }

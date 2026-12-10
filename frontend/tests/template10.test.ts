@@ -88,7 +88,7 @@ test("Template 10 keeps the two title phrases together and only displays the fir
   assert.match(html, /<p class="template9__subtitle">Online todo el día<\/p>/);
   assert.doesNotMatch(html, /<h1>[^<]*Línea vieja|<p class="template9__subtitle">[^<]*Información vieja|data-inline-email-input/);
   custom.content.title = ["Creá tu cuenta gratis", "", ""];
-  assert.match(render(custom), /<h1>Creá tu <b>cuenta gratis<\/b><\/h1>/);
+  assert.match(render(custom), /<h1>Creá tu cuenta gratis<\/h1>/);
 });
 
 test("Template 10 defaults to the pilot and follows changes to the client permission", async () => {
@@ -185,7 +185,9 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
             : renderPublicLandingHtml({ slug: "fixture", config });
           const errors: string[] = [];
           const requests: string[] = [];
+          const pixel: Array<{ pixel: string; event: string; eventId?: string }> = [];
           page.on("pageerror", error => errors.push(error.message));
+          await page.exposeFunction("recordFixturePixel", (call: typeof pixel[number]) => { pixel.push(call); });
           // WebKit's intercepted beacon omits its body. Exercise the same payload through fetch.
           await page.addInitScript(() => { navigator.sendBeacon = () => false; });
           await page.route("**/*", async route => {
@@ -194,7 +196,19 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
             if (url.pathname === "/l/fixture") return route.fulfill({ contentType: "text/html", body: html });
             if (url.hostname === "wa.me") return route.fulfill({ status: 204 });
             if (url.hostname === "connect.facebook.net") {
-              return route.fulfill({ contentType: "application/javascript", body: "window.__fixturePixelDownloaded = true;" });
+              // Record the calls before the CTA navigates to WhatsApp and destroys this document.
+              return route.fulfill({ contentType: "application/javascript", body: `
+                const queue = window.fbq.queue;
+                const record = call => {
+                  if (call[0] === "trackSingle") {
+                    window.recordFixturePixel({ pixel: call[1], event: call[2], eventId: call[4]?.eventID });
+                  }
+                };
+                queue.forEach(record);
+                const push = queue.push.bind(queue);
+                queue.push = (...calls) => { calls.forEach(record); return push(...calls); };
+                window.__fixturePixelDownloaded = true;
+              ` });
             }
             if (url.pathname === "/api/journey-start") {
               const input = route.request().postDataJSON();
@@ -250,10 +264,6 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
           assert.equal(tracked.campana, "fixture-campaign");
           assert.equal(tracked.sendContactPixel, pixelEnabled);
           assert.equal(requests.filter(request => request.includes("/functions/v1/landing-phone")).length, 1);
-          const pixel = await page.evaluate(() => {
-            const queue = Reflect.get(window, "fbq")?.queue as IArguments[];
-            return queue.filter(call => call[0] === "trackSingle").map(call => ({ pixel: call[1], event: call[2], eventId: call[4]?.eventID }));
-          });
           assert.ok(pixel.some(event => event.pixel === "123456789" && event.event === "PageView"));
           assert.equal(pixel.some(event => event.event === "ViewContent" && event.eventId === "fixture-view"), pixelEnabled);
           assert.equal(pixel.some(event => event.event === "Contact" && event.eventId === tracked.event_id), pixelEnabled);

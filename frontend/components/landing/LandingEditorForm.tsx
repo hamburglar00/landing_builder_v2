@@ -15,7 +15,6 @@ import { buildLandingConfig } from "@/lib/landing/buildLandingConfig";
 import { normalizeTemplate8Cover, TEMPLATE8_PROVIDER_NAMES } from "@/lib/landing/template8";
 import { MULTI_SKIN_CODES, MULTI_SKIN_CATALOG, type MultiSkinCode } from "@/lib/multi-skin-catalog";
 import { normalizeTemplate6Cover, TEMPLATE6_CARD_COUNT, template6Lines } from "@/lib/landing/template6";
-import { template10TitleParts } from "@/lib/landing/template9";
 import {
   switchLandingTemplate,
   withCurrentTemplateSnapshot,
@@ -268,7 +267,6 @@ export function LandingEditorForm({
   const isTemplate5 = config.template === "template5";
   const isTemplate9 = config.template === "template9";
   const isTemplate10 = config.template === "template10";
-  const template10Title = template10TitleParts(config.titleLine1, config.titleLine2);
   const isTemplate8 = config.template === "template8";
   const isTemplate6 = config.template === "template6" || isTemplate8;
   const isTemplate7 = config.template === "template7" || isTemplate8 || isTemplate9;
@@ -1087,11 +1085,8 @@ export function LandingEditorForm({
                     <input
                       id={fieldId(`title-line-${index + 1}`)}
                       type="text"
-                      value={isTemplate10 ? template10Title[index] : config[key]}
-                      onChange={(event) => updateConfig(setConfig, {
-                        ...(isTemplate10 ? { titleLine1: template10Title[0], titleLine2: template10Title[1] } : {}),
-                        [key]: event.target.value,
-                      })}
+                      value={config[key]}
+                      onChange={(event) => updateConfig(setConfig, { [key]: event.target.value })}
                       className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
                     />
                   </div>
