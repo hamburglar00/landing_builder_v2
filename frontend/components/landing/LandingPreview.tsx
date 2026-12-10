@@ -3,6 +3,7 @@
 import { renderTemplate9View } from "@/components/public-landing/template9View";
 import { Template9Preview } from "./Template9Preview";
 import { TEMPLATE9_CSS } from "@/components/public-landing/template9Css";
+import { renderInlineEmailCapture } from "@/components/public-landing/whatsappLandingExtras";
 import { PUBLIC_LANDING_CSS } from "@/components/public-landing/publicLandingCss";
 import { fitTemplate4Messages, TEMPLATE4_BUBBLE_MOTION_CSS } from "@/components/public-landing/template4Motion";
 import { buildLandingConfig } from "@/lib/landing/buildLandingConfig";
@@ -1090,10 +1091,14 @@ export function LandingPreview({
       </div>
     );
   }
-  if (config.template === "template9") {
+  if (config.template === "template9" || config.template === "template10") {
     const preview = buildLandingConfig({ id: "", name: "Vista previa", comment: "", pixelId: "", postUrl: "", landingTag: "", config });
-    const view = renderTemplate9View({ ...preview, layout: { ...preview.layout, ctaPosition: config.ctaPosition } }, gallery ? "gallery" : true);
-    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${PUBLIC_LANDING_CSS.slice(0, PUBLIC_LANDING_CSS.indexOf("body.public-lead-capture-open"))}${TEMPLATE9_CSS}</style></head><body>${view}</body></html>`;
+    const email = config.template === "template10" && config.emailCaptureEnabled ? renderInlineEmailCapture() : "";
+    const view = renderTemplate9View({ ...preview, layout: { ...preview.layout, ctaPosition: config.ctaPosition } }, gallery ? "gallery" : true, undefined, "", email);
+    const css = email
+      ? PUBLIC_LANDING_CSS
+      : PUBLIC_LANDING_CSS.slice(0, PUBLIC_LANDING_CSS.indexOf("body.public-lead-capture-open"));
+    const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}${TEMPLATE9_CSS}</style></head><body>${view}</body></html>`;
     return <Template9Preview html={html} compact={compact} gallery={gallery} />;
   }
   return renderTemplate1();

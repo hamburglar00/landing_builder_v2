@@ -2,7 +2,7 @@ import { experimentHead } from "../../lib/landing/entryExperiments";
 import { renderTemplate8View as renderTemplate8, renderTemplate7View as renderTemplate7, renderTemplate6View as renderTemplate6 } from "./template8View";
 import { renderTemplate9View, TEMPLATE9_UI_SCRIPT } from "./template9View";
 import { TEMPLATE9_CSS } from "./template9Css";
-import { getTemplate9Brand, template9CanvasAttribute, TEMPLATE9_DEFAULTS } from "../../lib/landing/template9";
+import { getTemplate9Brand, template9CanvasAttribute, TEMPLATE9_DEFAULTS, usesTemplate9Design } from "../../lib/landing/template9";
 import { buildTemplate7ResourceWarmup } from "./template7ResourceWarmup";
 import PhonePrewarmScript from "./PhonePrewarmScript";
 import PublicLandingRuntimeScript from "./PublicLandingRuntimeScript";
@@ -24,6 +24,7 @@ import {
 } from "./metaPixelHtml";
 import type { PublicLandingConfig, PublicLandingPhoneResponse } from "./types";
 import { WHATSAPP_GREEN_PATH, WHATSAPP_WHITE_PATH } from "./whatsAppBrandIcon";
+import { renderInlineEmailCapture } from "./whatsappLandingExtras";
 import { buildLandingEntryFunnelScript } from '../../lib/landing/entryFunnel.bootstrap';
 import type { EntryFunnelTemplate } from '../../lib/landing/entryFunnel';
 
@@ -133,7 +134,7 @@ function buildImageSrcSet(image?: ResponsiveImage) {
 }
 
 function buildPreloadLinks(config: PublicLandingConfig, assetBase = "") {
-  if (config.layout?.template === 9) return `<link rel="preload" as="image" href="${getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase).logo}" fetchpriority="high">`;
+  if (usesTemplate9Design(config.layout?.template)) return `<link rel="preload" as="image" href="${getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase).logo}" fetchpriority="high">`;
   if (config.layout?.template === 7) {
     const logo = config.content;
     return logo?.logoUrl
@@ -190,7 +191,7 @@ function template7GatewayOrigin(config: PublicLandingConfig): string {
 }
 
 function publicMetadata(config: PublicLandingConfig, slug: string) {
-  if (config.layout?.template === 9) return {
+  if (usesTemplate9Design(config.layout?.template)) return {
     title: config.content?.title?.map(line => line.trim()).filter(Boolean).join(" ") || TEMPLATE9_DEFAULTS.titleLine1,
     description: config.content?.subtitle?.map(line => line.trim()).filter(Boolean).join(" ") || TEMPLATE9_DEFAULTS.subtitleLine1,
     image: getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code).logo,
@@ -234,7 +235,7 @@ function buildPublicMetadataTags(
 ) {
   const metadata = publicMetadata(config, slug);
   const canonical = String(canonicalUrl ?? "").trim();
-  if (config.layout?.template === 9 && canonical) metadata.image = new URL(metadata.image, canonical).href;
+  if (usesTemplate9Design(config.layout?.template) && canonical) metadata.image = new URL(metadata.image, canonical).href;
 
   return [
     `<meta name="description" content="${escapeHtml(metadata.description)}">`,
@@ -317,7 +318,7 @@ function renderTemplate5Avatar(profileImageUrl: string) {
 }
 
 function renderPrivacyFooter(config: PublicLandingConfig) {
-  if (config.layout?.template === 9) return ""; // T9 links to its branded legal pages.
+  if (usesTemplate9Design(config.layout?.template)) return ""; // Branded design links to its legal pages.
   const businessName = config.name || "el responsable de esta landing";
   const template7IdentityNotice = config.layout?.template === 7
     ? '<p><strong>Identidad técnica.</strong> Usamos la cookie propia necesaria <code>lb_cid</code> para conservar su identidad técnica y evitar cuentas duplicadas. Dura dos años. Si elimina las cookies del navegador, puede generarse una identidad nueva.</p>'
@@ -485,10 +486,6 @@ function normalizeCtaPosition(config: PublicLandingConfig) {
   const value = rawPosition === "below_info" ? "between_info_and_badge" : rawPosition;
   const allowed = ["top", "between_title_and_info", "between_info_and_badge", "bottom"];
   return allowed.includes(value) ? value : "between_title_and_info";
-}
-
-function renderInlineEmailCapture() {
-  return `<div class="inline-email-capture"><div class="inline-email-capture__field"><svg class="inline-email-capture__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg><input data-inline-email-input type="email" inputmode="email" autocomplete="email" maxlength="254" aria-label="Email para desbloquear un bono" aria-describedby="inline-email-error" placeholder="Ingresa tu email para desbloquear un bono"></div><small id="inline-email-error" data-inline-email-error role="status"></small></div>`;
 }
 
 function renderTemplate1({ config }: RenderParams) {
@@ -688,6 +685,10 @@ function resourceWarmup(config: PublicLandingConfig) {
 }
 
 function renderTemplate(params: RenderParams) {
+  if (params.config.layout?.template === 10) {
+    const email = params.config.emailCapture?.enabled ? renderInlineEmailCapture() : "";
+    return renderTemplate9View(params.config, false, params.legalBasePath || `/l/${encodeURIComponent(params.slug)}`, params.publicAssetBase ?? params.assetBase, email) + TEMPLATE9_UI_SCRIPT;
+  }
   if (params.config.layout?.template === 9) {
     const code = params.config.tracking?.skin_code;
     const brand = landingEntryBrand(params.config.tracking?.target_provider, code, 9);
@@ -703,14 +704,14 @@ function renderTemplate(params: RenderParams) {
   return renderTemplate1(params);
 }
 
-export function renderPublicLandingHtml(params: RenderParams) {
+export function renderPublicLandingHtml(params: RenderParams, inline = false) {
   params = { ...params, config: optimizeTemplate7Images(params.config) };
   const { slug, config, cachedPhone, canonicalUrl, engine = 'constructor' } = params;
   const isTemplate8 = config.layout?.template === 8;
   const isTemplate7 = config.layout?.template === 7 || isTemplate8 || config.layout?.template === 9;
   const pixelId = String(config.tracking?.pixelId || "").trim().replace(/\D+/g, "");
   const metadata = publicMetadata(config, slug);
-  const t9Brand = config.layout?.template === 9 ? getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code) : null;
+  const t9Brand = usesTemplate9Design(config.layout?.template) ? getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code) : null;
   const canvasAttribute = t9Brand ? template9CanvasAttribute(t9Brand) : config.layout?.template === 4 ? ' style="background-color:#102326"' : "";
   const themeColor = config.layout?.template === 4 ? "#102326" : t9Brand?.deep ?? "#000000";
   const supabaseOrigin = (() => {
@@ -740,14 +741,10 @@ export function renderPublicLandingHtml(params: RenderParams) {
   const template7PlaceholderScript = isTemplate7 && config.layout?.template !== 9
     ? `<script>(()=>{const input=document.querySelector('[data-template7-name]');if(!input)return;const names=${JSON.stringify(TEMPLATE7_EXAMPLE_NAMES)};input.placeholder='Ej.: '+names[Math.floor(Math.random()*names.length)];})();</script>`
     : "";
+  const whatsappBrandStyle = config.layout?.template === 10 ? `<style>${TEMPLATE9_CSS}</style>` : "";
 
-  const html = `<!doctype html><html lang="es"${canvasAttribute}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${experimentHead(config)}<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 1) as EntryFunnelTemplate, engine, apiBase: params.apiBase, captureWhatsapp: config.template7Capture?.whatsapp })}</script><title>${escapeHtml(
-    metadata.title,
-  )}</title>${buildPublicMetadataTags(
-    config,
-    slug,
-    canonicalUrl,
-  )}${params.publicAssetBase ? `<link rel="preconnect" href="${escapeHtml(params.publicAssetBase)}">` : ""}${params.assetBase ? PUBLIC_LANDING_FAVICON_LINK.replace('href="/', `href="${escapeHtml(params.assetBase)}/`) : PUBLIC_LANDING_FAVICON_LINK}<meta name="theme-color" content="${themeColor}">${
+  const bootstrap = `${experimentHead(config)}<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 1) as EntryFunnelTemplate, engine, apiBase: params.apiBase, captureWhatsapp: config.template7Capture?.whatsapp })}</script>`;
+  const resources = `${params.publicAssetBase ? `<link rel="preconnect" href="${escapeHtml(params.publicAssetBase)}">` : ""}${params.assetBase ? PUBLIC_LANDING_FAVICON_LINK.replace('href="/', `href="${escapeHtml(params.assetBase)}/`) : PUBLIC_LANDING_FAVICON_LINK}<meta name="theme-color" content="${themeColor}">${
     supabaseOrigin
       ? `<link rel="preconnect" href="${escapeHtml(supabaseOrigin)}" crossorigin><link rel="dns-prefetch" href="${escapeHtml(supabaseOrigin)}">`
       : ""
@@ -759,15 +756,18 @@ export function renderPublicLandingHtml(params: RenderParams) {
     pixelId
       ? '<link rel="preconnect" href="https://www.facebook.com"><link rel="preconnect" href="https://connect.facebook.net">'
       : ""
-  }${runtimeAsset?.preload || ""}${identityBootstrap}${runtimeAsset?.config || ""}${phonePrewarmScript}${buildPreloadLinks(config, params.publicAssetBase ?? params.assetBase)}${isTemplate7 ? `<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>` : `<link rel="stylesheet" href="/public-assets/template-entry/${publicLandingStyleAsset.name}">`}${pixelScriptForTemplate(
+  }${runtimeAsset?.preload || ""}${identityBootstrap}${runtimeAsset?.config || ""}${phonePrewarmScript}${buildPreloadLinks(config, params.publicAssetBase ?? params.assetBase)}${isTemplate7 ? `<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>` : `<link rel="stylesheet" href="/public-assets/template-entry/${publicLandingStyleAsset.name}">${whatsappBrandStyle}`}${pixelScriptForTemplate(
     pixelId,
     slug,
     config.tracking?.phoneCountryCode || "54",
     config.layout?.template || 0,
     engine === 'classic' && !isTemplate7,
-  )}</head><body${canvasAttribute}>${buildPixelNoscript(pixelId)}${renderTemplate(params)}${template7PlaceholderScript}${renderPrivacyFooter(
+  )}`;
+  const content = `${buildPixelNoscript(pixelId)}${renderTemplate(params)}${template7PlaceholderScript}${renderPrivacyFooter(
     config,
-  )}${runtimeScript}${isTemplate7 ? resourceWarmup(config) : ""}</body></html>`;
+  )}${runtimeScript}${isTemplate7 ? resourceWarmup(config) : ""}`;
+  if (inline) return bootstrap + resources + content;
+  const html = `<!doctype html><html lang="es"${canvasAttribute}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${bootstrap}<title>${escapeHtml(metadata.title)}</title>${buildPublicMetadataTags(config, slug, canonicalUrl)}${resources}</head><body${canvasAttribute}>${content}</body></html>`;
   if (!isTemplate7 || isTemplate8 || engine === "gateway") return html;
   const reentry = buildTemplate7ReentryScript(gatewayOrigin, `/l/${encodeURIComponent(slug)}`, config.tracking?.target_provider !== "multi_skin");
   return reentry ? guardTemplate7ReentryScripts(html).replace("<head>", "<head>" + reentry) : html;
@@ -800,4 +800,8 @@ export function renderClassicTemplate7Html(params: RenderParams, deviceIdScript:
 export function renderClassicPublicLandingHtml(params: RenderParams, deviceIdScript: string) {
   if ([7, 8, 9].includes(Number(params.config.layout?.template))) return renderClassicTemplate7Html(params, deviceIdScript);
   return renderPublicLandingHtml({ ...params, engine: 'classic', legalBasePath: `/${encodeURIComponent(params.slug)}` });
+}
+
+export function renderClassicTemplate10InlineHtml(params: RenderParams) {
+  return renderPublicLandingHtml({ ...params, engine: 'classic', legalBasePath: `/${encodeURIComponent(params.slug)}` }, true);
 }

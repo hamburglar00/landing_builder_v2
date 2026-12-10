@@ -4,6 +4,16 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## Template 10 · Piloto de WhatsApp
+
+El superadministrador habilita Template 10 desde Clientes → Administrar, en los permisos del cliente. El acceso inicial queda habilitado para la cuenta piloto de Golden Cajeros. El superadministrador puede editar Template 10 en las landings de clientes habilitados. Los clientes solo pueden usarla en su propio espacio. Usa la tarjeta, el logo y los colores de Template 9. La página o skin elegida define el diseño. El número, la asignación de gerencia, el mensaje y la captura opcional siguen el recorrido de WhatsApp de Template 2.
+
+La landing publicada se sirve en Builder y en Landing Clásica. El selector de páginas sirve para elegir la marca. La versión de diseño compartida conserva el registro de Template 9 en NexoBet.
+
+El permiso controla el uso de Template 10 en el editor. Al revocarlo, las landings ya publicadas siguen disponibles para las campañas. Para volver a guardar una de esas landings corresponde elegir otra plantilla habilitada o restablecer el permiso.
+
+Template 10 conserva los eventos de Meta y el diagnóstico interno de entrada del recorrido de WhatsApp en Constructor y Landing Clásica. El editor ofrece la captura de email y el formulario opcional previo a WhatsApp. La tarjeta usa el diseño de Template 9 y la marca elegida.
+
 ## Template 9 · Acceso desde Facebook y ayuda de comprobantes
 
 - Las landings de Builder, Clásica y NexoBet solicitan omitir el autocompletado de nombre. WhatsApp conserva el campo telefónico opcional y su teclado. Atrio y NexoBet solicitan lo mismo para el formulario de mensajes. La hoja nativa depende de Facebook y se verifica en Android físico.

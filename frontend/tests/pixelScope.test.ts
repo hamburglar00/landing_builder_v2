@@ -31,7 +31,9 @@ function pixelHarness() {
 
 for (const engine of ["constructor", "classic"] as const) {
   test(`${engine}: PageView and every CTA stay on the configured pixel when another pixel exists`, () => {
-    for (const template of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
+    for (const template of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const) {
+      // Keep the expected channels independent of the shared classifier so this test can catch drift.
+      const usesAtrio = template >= 7 && template <= 9;
       for (const selectedEvent of ["Lead", "CompleteRegistration"] as const) {
         const { context, deliveries } = pixelHarness();
         const config = {
@@ -40,7 +42,7 @@ for (const engine of ["constructor", "classic"] as const) {
         } as PublicLandingConfig;
         const init = buildPixelInitScript(config.tracking.pixelId, "fixture", "54", engine === "classic");
         runInNewContext(init.replace(/^<script>/, "").replace(/<\/script>$/, ""), context);
-        const source = template >= 7
+        const source = usesAtrio
           ? buildTemplate7FastRuntime("fixture", config, engine === "classic" ? "function getOrCreateDeviceId(){return 'device';}" : "", false)
           : buildPublicLandingRuntimeSource();
         const dispatch = source.match(/function firePixelContact\(eventId\) \{[\s\S]*?\n      \}/)![0];
@@ -48,7 +50,7 @@ for (const engine of ["constructor", "classic"] as const) {
         runInNewContext(dispatch + ';firePixelContact("original-capi-id");', { ...context, cfg });
         assert.deepEqual(deliveries, [
           { pixel: "123456", event: "PageView", eventId: undefined },
-          { pixel: "123456", event: template >= 7 ? selectedEvent : "Contact", eventId: "original-capi-id" },
+          { pixel: "123456", event: usesAtrio ? selectedEvent : "Contact", eventId: "original-capi-id" },
         ], `${engine} T${template} ${selectedEvent}`);
       }
     }

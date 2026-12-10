@@ -1,4 +1,5 @@
 import type { LandingThemeConfig } from "@/lib/landing/types";
+import { templateChannel } from "@/lib/landing/channels";
 
 type PixelFlag = "sendViewContentPixel" | "sendContactPixel";
 
@@ -6,7 +7,7 @@ export function LandingPixelSwitches({ config, onChange }: {
   config: LandingThemeConfig;
   onChange: (flag: PixelFlag, checked: boolean) => void;
 }) {
-  const isAtrio = ["template7", "template8", "template9"].includes(config.template);
+  const isAtrio = templateChannel(config.template) === "atrio";
   const switches: Array<{ flag: PixelFlag; label: string; checked: boolean }> = [
     { flag: "sendViewContentPixel", label: "Enviar ViewContent por Pixel", checked: config.sendViewContentPixel === true },
     {

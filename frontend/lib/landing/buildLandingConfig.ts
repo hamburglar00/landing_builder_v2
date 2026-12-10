@@ -5,23 +5,12 @@ import type { LandingThemeConfig, LandingWorkspaceCurrency, MultiSkinCode, Targe
 import { COLOR_MAP } from "./constants";
 import { buildOptimizedImageUrl, buildResponsiveImageSet } from "./imageUrl";
 import { normalizeTemplate6Cover, TEMPLATE6_CARD_COUNT, template6Lines } from "./template6";
+import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../../../supabase/functions/_shared/landing-template";
 
 function phoneCountryCodeForWorkspace(
   workspaceCurrency: LandingWorkspaceCurrency,
 ): "54" | "595" {
   return workspaceCurrency === "PYG" ? "595" : "54";
-}
-
-function templateNumberForOption(template: LandingThemeConfig["template"]) {
-  if (template === "template2") return 2;
-  if (template === "template3") return 3;
-  if (template === "template4") return 4;
-  if (template === "template5") return 5;
-  if (template === "template6") return 6;
-  if (template === "template7") return 7;
-  if (template === "template8") return 8;
-  if (template === "template9") return 9;
-  return 1;
 }
 
 function isFixedVisualTemplate(template: LandingThemeConfig["template"]) {
@@ -224,6 +213,9 @@ export function buildLandingConfig({
     ctaGlowColor: COLOR_MAP[config.ctaGlowColor],
   };
   const fixedVisualTemplate = isFixedVisualTemplate(themeWithHex.template);
+  const templateNumber = templateNumberForOption(themeWithHex.template);
+  const usesAtrio = usesAtrioTemplate(templateNumber);
+  const usesBrand = usesBrandedPage(templateNumber);
   const template8Cover = normalizeTemplate8Cover(themeWithHex.template8Cover);
   const template6Cover = normalizeTemplate6Cover(themeWithHex.template6Cover);
   const isTemplate4 = themeWithHex.template === "template4";
@@ -252,11 +244,11 @@ export function buildLandingConfig({
       postUrl,
       landingTag,
       sendContactPixel: config.sendContactPixel,
-      ...(["template7", "template8", "template9"].includes(config.template)
+      ...(usesAtrio
         ? { ctaMetaEvent: config.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" as const : "Lead" as const } : {}),
-      ctaDestination: (config.template === "template7" || config.template === "template8" || config.template === "template9") ? "atrio" : "whatsapp",
-      ...((config.template === "template7" || config.template === "template8" || config.template === "template9") ? { target_provider: config.targetProvider } : {}),
-      ...((config.template === "template7" || config.template === "template8" || config.template === "template9") && config.targetProvider === "multi_skin"
+      ctaDestination: usesAtrio ? "atrio" : "whatsapp",
+      ...(usesBrand ? { target_provider: config.targetProvider } : {}),
+      ...(usesBrand && config.targetProvider === "multi_skin"
         ? { skin_code: config.multiSkinCode }
         : {}),
       atrioRedirectUrl: config.atrioRedirectUrl.trim(),
@@ -379,19 +371,19 @@ export function buildLandingConfig({
     }),
     layout: {
       ctaPosition: themeWithHex.ctaPosition,
-      template: templateNumberForOption(themeWithHex.template),
+      template: templateNumber,
     },
     socialProof: {
-      enabled: (themeWithHex.template !== "template7" && themeWithHex.template !== "template8" && themeWithHex.template !== "template9") && themeWithHex.socialProofEnabled,
+      enabled: !usesBrand && themeWithHex.socialProofEnabled,
     },
     interactions: {
-      enabled: fixedVisualTemplate || (themeWithHex.template === "template7" || themeWithHex.template === "template8" || themeWithHex.template === "template9") ? false : themeWithHex.interactionsEnabled,
-      whatsappPrefillText: fixedVisualTemplate || (themeWithHex.template === "template7" || themeWithHex.template === "template8" || themeWithHex.template === "template9")
+      enabled: fixedVisualTemplate || usesAtrio ? false : themeWithHex.interactionsEnabled,
+      whatsappPrefillText: fixedVisualTemplate || usesAtrio
         ? ""
         : themeWithHex.whatsappPrefillText.trim(),
     },
     leadCapture: {
-      enabled: fixedVisualTemplate || (themeWithHex.template === "template7" || themeWithHex.template === "template8" || themeWithHex.template === "template9") ? false : themeWithHex.leadCapture?.enabled === true,
+      enabled: !fixedVisualTemplate && !usesAtrio && themeWithHex.leadCapture?.enabled === true,
       title: themeWithHex.leadCapture?.title?.trim() || "",
       description: themeWithHex.leadCapture?.description?.trim() || "",
       fields: {
@@ -401,7 +393,7 @@ export function buildLandingConfig({
         email: themeWithHex.leadCapture?.fields?.email === true,
       },
     },
-    ...((themeWithHex.template === "template7" || themeWithHex.template === "template8" || themeWithHex.template === "template9") ? {
+    ...(usesAtrio ? {
       ...(normalizeGatewayEntry(themeWithHex.gatewayEntry) ? { gatewayEntry: normalizeGatewayEntry(themeWithHex.gatewayEntry) } : {}),
       ...(themeWithHex.template === "template9" && themeWithHex.entryExperimentMask ? { entryExperimentMask: themeWithHex.entryExperimentMask } : {}),
       template7Capture: {
@@ -409,7 +401,7 @@ export function buildLandingConfig({
       },
     } : {}),
     emailCapture: {
-      enabled: !fixedVisualTemplate && (themeWithHex.template !== "template7" && themeWithHex.template !== "template8" && themeWithHex.template !== "template9") && themeWithHex.emailCaptureEnabled === true,
+      enabled: !fixedVisualTemplate && !usesAtrio && themeWithHex.emailCaptureEnabled === true,
     },
   };
 }

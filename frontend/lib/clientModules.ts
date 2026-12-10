@@ -5,6 +5,7 @@ export const CLIENT_MODULES = [
   { key: "show_atrio", label: "Atrio y sus plantillas", path: "/dashboard/atrio" },
   { key: "show_kommo", label: "Integraciones: Kommo", path: null },
   { key: "show_chatrace", label: "Integraciones: Chatrace", path: null },
+  { key: "show_template10", label: "Plantilla 10 (WhatsApp)", path: null },
 ] as const;
 
 export type ClientModuleKey = (typeof CLIENT_MODULES)[number]["key"];
@@ -18,6 +19,7 @@ export const DEFAULT_CLIENT_MODULE_PERMISSIONS: ClientModulePermissions = {
   show_atrio: false,
   show_kommo: false,
   show_chatrace: false,
+  show_template10: false,
 };
 
 // Client visibility switches do not restrict the superadmin's own workspace.

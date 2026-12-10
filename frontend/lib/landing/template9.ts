@@ -7,6 +7,12 @@ export const TEMPLATE9_DEFAULTS = {
   ctaText: "CREAR MI CUENTA · +18",
 } as const;
 
+export const TEMPLATE10_CTA_TEXT = "CONTINUAR POR WHATSAPP";
+
+export function usesTemplate9Design(template?: number) {
+  return template === 9 || template === 10;
+}
+
 export type Template9Brand = { name: string; logo: string; primary: string; secondary: string; highlight: string; deep: string; neutralSurface?: boolean; monochrome?: boolean; logoScale?: number };
 const violet = { primary: "#7c34e8", secondary: "#b02cf0", highlight: "#e6a3ff", deep: "#0d0618" };
 const ganamosWordmark = "/public-assets/template9/ganamos_net_logo.webp";

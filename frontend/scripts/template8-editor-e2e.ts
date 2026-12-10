@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { handleManagerDestinations, type DestinationBackend } from "../lib/atrio/managerDestinations.server";
+import type { LandingGerenciaAssignment } from "../lib/gerencias/gerenciasDb";
+import { templateChannel } from "../lib/landing/channels";
 import { DEFAULT_CONFIG } from "../lib/landing/mocks";
 
 async function expand(page: Page, title: string) {
@@ -23,6 +25,7 @@ async function main() {
   await mkdir(outputDirectory,{recursive:true});
   const require = createRequire(path.join(root, "package.json"));
   const id = (n: number) => `b0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const whatsappAgency = { id: 42, nombre: "Gerencia de WhatsApp", gerencia_id: null, workspace_currency: "ARS", source_type: "manual", user_id: id(2) };
   const clients = ["gera", "diana"].map((slug, i) => ({ id:id(i+10), atrio_id:id(i+20), user_id:id(2), workspace_currency:"ARS", slug, usage_count:0 }));
   const connections = [
     [1035, "rey_de_ases", 0], [1040, "ases_del_norte", 0],
@@ -30,7 +33,7 @@ async function main() {
   ].map(([manager, provider, advisor], i) => ({ connection_id:id(i+100), advisor_id:clients[Number(advisor)].atrio_id, advisor_slug:clients[Number(advisor)].slug, advisor_name:null,
     manager_id:manager, agency_id:manager, agency_name:`Gerencia ${manager}`, target_provider:provider, manager_type:"mkt", active:true, verified_at:null, usage_count:0, chats_started:0, messages_received:0 }));
   const advisors = clients.map(client => ({id:client.atrio_id,slug:client.slug,name:client.slug,connections:connections.filter(connection=>connection.advisor_id===client.atrio_id)}));
-  let landing: any, pools: Record<string, any> = {}, operations: any[] = [], actorMode = "dashboard", allowAtrio=true;
+  let landing: any, pools: Record<string, any> = {}, operations: any[] = [], actorMode = "dashboard", allowAtrio=true, allowTemplate10=false, template10Unavailable=false;
   const reset = () => {
     landing = {id:id(1),userId:id(2),workspaceCurrency:"ARS",landingType:"internal",publishTarget:"constructor",externalDomain:"",name:"Nueva-landing-fixture",pixelId:"123456",landingTag:"EDITOR8",comment:"Isolated editor E2E",
       gerenciaSelectionMode:"weighted_random",gerenciaFairCriterion:"usage_count",atrioSelectionMode:"weighted_random",atrioFairCriterion:"usage_count",phoneMode:"random",phoneKind:"mkt",phoneIntervalStartHour:null,phoneIntervalEndHour:null,postUrl:"",config:{...DEFAULT_CONFIG}};
@@ -65,7 +68,7 @@ async function main() {
       else if(url.pathname==="/editor.js")response=new Response(javascript,{headers:{"Content-Type":"text/javascript"}});
       else if(url.pathname==="/editor.css")response=new Response(css,{headers:{"Content-Type":"text/css"}});
       else if(["/brand/atrio/icon.svg","/whatsapp-icon.png"].includes(url.pathname))response=new Response(await readFile(path.join(root,"public",url.pathname)),{headers:{"Content-Type":url.pathname.endsWith("svg")?"image/svg+xml":"image/png"}});
-      else if(url.pathname.startsWith("/dashboard/")||url.pathname.startsWith("/admin/"))response=new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/editor.css"></head><body><div id="root"></div><script>window.fixture=${JSON.stringify({id:id(1),owner:id(2),actor:actorMode==="admin"?id(3):id(2),clients,mode:actorMode,allowAtrio})}</script><script src="/editor.js"></script></body></html>`,{headers:{"Content-Type":"text/html"}});
+      else if(url.pathname.startsWith("/dashboard/")||url.pathname.startsWith("/admin/"))response=new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/editor.css"></head><body><div id="root"></div><script>window.fixture=${JSON.stringify({id:id(1),owner:id(2),actor:actorMode==="admin"?id(3):id(2),clients,mode:actorMode,allowAtrio,allowTemplate10,template10Unavailable})}</script><script src="/editor.js"></script></body></html>`,{headers:{"Content-Type":"text/html"}});
       else throw Error(`Unexpected local request: ${url.pathname}`);
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
     }catch(error){res.writeHead(500);res.end(String(error));}
@@ -78,15 +81,22 @@ async function main() {
       navigation:`const router={push(value){window.fixtureDestination=value},replace(value){window.fixtureDestination=value}};export const useRouter=()=>router;export const useParams=()=>({id:window.fixture.id});export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);`,
       link:`import React from 'react';export default function Link({href,prefetch,...props}){return <a href={href} {...props}/>}`,
       supabase:`const query=table=>{let single=false;const q=new Proxy({},{get(_,key){if(key==='then')return resolve=>{const values={profiles:{id:window.fixture.owner,nombre:'editor-test',role:window.fixture.mode==='admin'?'admin':'client'},landings:{user_id:window.fixture.owner},settings:{id:1,url_base:location.origin,show_client_landing_preview:false},client_template_permissions:{template7_enabled:true,template8_enabled:true}};resolve({data:single?(values[table]??null):[],error:null})};return()=>{if(key==='single'||key==='maybeSingle')single=true;return q}}});return q};export const supabase={from:query,auth:{getUser:async()=>({data:{user:{id:window.fixture.actor}},error:null}),getSession:async()=>({data:{session:{access_token:'fixture-token'}},error:null})}};`,
-      landings:`export const UNIQUE_VIOLATION_CODE='23505';export const fetchLandingById=async()=>fetch('/fixture/landing').then(r=>r.json());export const fetchAtrioTemplatePermission=async()=>window.fixture.allowAtrio!==false;export async function updateLanding(id,payload){const response=await fetch('/fixture/landing',{method:'POST',body:JSON.stringify({id,payload})});if(!response.ok)throw Error('Fixture save failed')}export const deleteLanding=async()=>{window.fixtureDeleted=true};`,
-      gerencias:`export const fetchGerencias=async()=>[];export const fetchGerenciasForAdmin=async()=>[];export const fetchGerenciaWorkGroups=async()=>[];export const fetchLandingGerencias=async()=>[];export const setLandingGerencias=async()=>{};export const assertLandingGerenciasWorkspaceCompatible=async()=>{};`,
+      landings:`export const UNIQUE_VIOLATION_CODE='23505';export const fetchLandingById=async()=>fetch('/fixture/landing').then(r=>r.json());export const fetchAtrioTemplatePermission=async()=>window.fixture.allowAtrio!==false;export const fetchTemplate10Permission=async(owner)=>{if(window.fixture.template10Unavailable)throw Error('Fixture permission read failed');return owner===window.fixture.owner&&window.fixture.allowTemplate10};export async function updateLanding(id,payload){const response=await fetch('/fixture/landing',{method:'POST',body:JSON.stringify({id,payload})});if(!response.ok)throw Error('Fixture save failed')}export const deleteLanding=async()=>{window.fixtureDeleted=true};`,
+      gerencias:`
+        export const fetchGerencias=async()=>[${JSON.stringify(whatsappAgency)}];
+        export const fetchGerenciasForAdmin=fetchGerencias;
+        export const fetchGerenciaWorkGroups=async()=>[];
+        export const fetchLandingGerencias=async()=>[];
+        export const setLandingGerencias=async(id,assignments)=>{window.fixture.whatsappSave={id,assignments}};
+        export const assertLandingGerenciasWorkspaceCompatible=async()=>{};
+      `,
       atrio:`export const fetchAtrioClients=async()=>window.fixture.clients;export const fetchLandingAtrioAssignments=async()=>[];export const setLandingAtrioAssignments=async()=>{};`,
       publish:`export async function publishLandingChanges(){const response=await fetch('/fixture/publish',{method:'POST'});if(!response.ok)throw Error('Fixture publish failed');return {revalidated:true}}`,
       dialogs:`export const useAppConfirm=()=>async(options)=>{window.fixtureConfirmOptions=options;return window.fixtureConfirm!==false};export const useAppPrompt=()=>async()=>null;`,
     };
     const bundle=await build({absWorkingDir:root,tsconfig:path.join(root,"tsconfig.json"),stdin:{resolveDir:root,loader:"tsx",contents:`import React from 'react';import{createRoot}from'react-dom/client';import Client from './app/(panel)/dashboard/landing/[id]/editar/page';import Admin from './app/(panel)/admin/landings/[id]/editar/page';import{CurrencyScopeProvider}from './components/currency/CurrencyScope';import{ActionFeedbackProvider}from './components/ui/ActionNotice';const Page=window.fixture.mode==='admin'?Admin:Client;createRoot(document.getElementById('root')).render(<ActionFeedbackProvider><CurrencyScopeProvider><Page/></CurrencyScopeProvider></ActionFeedbackProvider>);`},bundle:true,write:false,outfile:path.join(root,"test-results/template8/editor.js"),platform:"browser",format:"iife",jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',"process.env.NEXT_PUBLIC_SUPABASE_URL":JSON.stringify(origin),"process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY":'"synthetic-public"'},plugins:[{name:"isolated-editor",setup(b){
       b.onResolve({filter:/^(next\/navigation|next\/link|@\/lib\/supabaseClient|@\/lib\/landing\/landingsDb|@\/lib\/gerencias\/gerenciasDb|@\/lib\/atrio\/atrioDb|@\/lib\/landing\/publishLanding|@\/components\/ui\/AppConfirmDialog)$/},args=>({path:({"next/navigation":"navigation","next/link":"link","@/lib/supabaseClient":"supabase","@/lib/landing/landingsDb":"landings","@/lib/gerencias/gerenciasDb":"gerencias","@/lib/atrio/atrioDb":"atrio","@/lib/landing/publishLanding":"publish","@/components/ui/AppConfirmDialog":"dialogs"} as Record<string,string>)[args.path],namespace:"fixture"}));
-      b.onResolve({filter:/^@\/components\/landing\/(LandingPreview|Template6AnalyticsSection|GerenciaRedirectSection|GerenciasAssignmentSummary)$/},args=>({path:args.path.split("/").at(-1)!,namespace:"empty-component"}));
+      b.onResolve({filter:/^@\/components\/landing\/(LandingPreview|Template6AnalyticsSection|GerenciasAssignmentSummary)$/},args=>({path:args.path.split("/").at(-1)!,namespace:"empty-component"}));
       b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],loader:"tsx",resolveDir:root}));
       b.onLoad({filter:/.*/,namespace:"empty-component"},args=>({contents:`export const ${args.path}=()=>null;`,loader:"tsx",resolveDir:root}));
     }}]});
@@ -207,10 +217,52 @@ async function main() {
       await mobile.close();
     }
     allowAtrio=true;
-    for(const mode of ["dashboard","admin"])for(const width of [390,1280])for(const number of [1,2,3,4,5,6,7,8,9,0]){
+    for(const mode of ["dashboard","admin"]){
+      reset();
+      actorMode=mode;
+      allowTemplate10=true;
+      template10Unavailable=true;
+      landing.name="private-template-fixture";
+      landing.config={...DEFAULT_CONFIG,template:"template10",ctaDestination:"whatsapp"};
+      const privateTemplateContext=await browser.newContext({viewport:{width:390,height:850}});
+      try{
+        const page=await privateTemplateContext.newPage();
+        await privateTemplateContext.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+        await page.goto(`${origin}/${mode==="admin"?"admin/landings":"dashboard/landing"}/${id(1)}/editar`);
+        await expand(page,"Plantilla");
+        const selected=page.getByRole("radio",{name:"Plantilla 10 (WhatsApp)"});
+        const denied="Plantilla 10 no está habilitada para este cliente. Elegí otra plantilla para guardar.";
+        const save=page.getByRole("button",{name:"Guardar",exact:true});
+        assert.equal(await selected.isChecked(),true);
+        assert.equal(await selected.isDisabled(),true);
+        await page.getByText("No se pudo verificar el permiso de Plantilla 10. Volvé a tocar Guardar para reintentar.",{exact:true}).waitFor();
+        assert.equal(await page.getByText(denied,{exact:true}).count(),0);
+        await save.click();
+        await page.getByText("No se pudo verificar el permiso de Plantilla 10. Intentá de nuevo.",{exact:true}).waitFor();
+        assert.equal(operations.some(operation=>operation.action==="save"),false);
+        await page.evaluate(()=>{(window as any).fixture.template10Unavailable=false;});
+        await Promise.all([
+          page.waitForResponse(response=>response.url().endsWith("/fixture/landing") && response.request().method()==="POST" && response.ok()),
+          save.click(),
+        ]);
+        assert.equal(await selected.isEnabled(),true);
+        await page.evaluate(()=>{(window as any).fixture.allowTemplate10=false;});
+        await save.click();
+        await page.getByText(denied,{exact:true}).first().waitFor();
+        assert.equal(operations.filter(operation=>operation.action==="save").length,1);
+        results.push({mode:`${mode}-template10`,distinguishesReadFailure:true,saveRetriesPermission:true,revocationBlocksSave:true});
+      }finally{
+        template10Unavailable=false;
+        allowTemplate10=false;
+        await privateTemplateContext.close();
+      }
+    }
+    for(const mode of ["dashboard","admin"])for(const width of [390,1280])for(const number of [1,2,3,4,5,6,7,8,9,10,0]){
       reset();actorMode=mode;
       const template=number||1;
-      landing.config={...DEFAULT_CONFIG,template:`template${template}`,ctaDestination:template>=7?"atrio":"whatsapp"};
+      const templateOption=`template${template}`;
+      allowTemplate10=template===10;
+      landing.config={...DEFAULT_CONFIG,template:templateOption,ctaDestination:templateChannel(templateOption)};
       if(!number)landing.landingType="external";
       const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage();
       const errors:string[]=[];page.on("pageerror",error=>errors.push(error.message));
@@ -228,6 +280,19 @@ async function main() {
         assert.equal(await actions.locator("button svg").count(),2);
         assert.equal(await actions.evaluate(el=>el===el.parentElement?.lastElementChild),true,"actions follow the editor");
         if(number)assert.equal(await actions.evaluate(el=>el.previousElementSibling?.tagName),"FORM");
+        if(template===10){
+          await expand(page,"Redirección");
+          await page.getByText("Todas las gerencias",{exact:true}).click();
+          const agency=page.getByRole("row").filter({hasText:whatsappAgency.nombre});
+          const assignment=agency.getByRole("checkbox").first();
+          await assignment.check();
+          await actions.getByRole("button",{name:"Guardar",exact:true}).click();
+          const saved=await page.waitForFunction(()=>(window as any).fixture.whatsappSave);
+          const expected: LandingGerenciaAssignment = {
+            gerencia_id: whatsappAgency.id, weight: 1, phoneMode: "random", phoneKind: "mkt", intervalStartHour: null, intervalEndHour: null,
+          };
+          assert.deepEqual(await saved.jsonValue(),{id:id(1),assignments:[expected]});
+        }
         if(template===5&&number){
           await expand(page,"Live");assert.equal(await page.getByRole("button",{name:"Live",exact:true}).getAttribute("aria-expanded"),"true");
           await page.getByRole("button",{name:"Live",exact:true}).click();

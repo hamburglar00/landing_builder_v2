@@ -95,7 +95,7 @@ test("Template 9 diagnostic context is accepted end to end without accepting unk
   const context = { landing_id: id, flow_id: id, template: 9, telemetry_origin: "https://landing.panelbotadmin.com", started_at: Date.now() };
   assert.equal(validateEntryFunnelContext(context)?.template, 9);
   assert.equal(validateEntryFunnelBatch({ landing_id: id, flow_id: id, template: 9, events: [{ id, name: "cta_clicked", elapsed_ms: 10 }] })?.template, 9);
-  assert.equal(validateEntryFunnelContext({ ...context, template: 10 }), null);
+  assert.equal(validateEntryFunnelContext({ ...context, template: 11 }), null);
 });
 
 test("T9 legal links keep the exact landing in Builder and classic, without advertising or entry side effects", () => {

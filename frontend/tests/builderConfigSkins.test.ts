@@ -70,6 +70,20 @@ function runtimeConfig(html: string) {
   return JSON.parse(source);
 }
 
+test("a landing configured as T6 keeps that layout when the published layout is missing", async () => {
+  const draft = { template: "template6" };
+  const savedWithoutTemplate = { ...published(6), layout: { ctaPosition: "bottom" } };
+  for (const saved of [null, savedWithoutTemplate]) {
+    const response = await requestConfig(draft, saved);
+    assert.equal(response.status, 200);
+    const config = await response.json() as PublicLandingConfig;
+    assert.equal(config.layout.template, 6);
+    for (const engine of ["constructor", "classic"] as const) {
+      assert.match(renderPublicLandingHtml({ slug: name, config, engine }), /class="public-landing template6\b/);
+    }
+  }
+});
+
 test("the public Edge Function preserves every saved T7 skin into both renderers", async () => {
   for (const skin of MULTI_SKIN_CODES) {
     const base = { template: "template7", targetProvider: "multi_skin", multiSkinCode: skin };
@@ -93,6 +107,59 @@ test("T7 keeps a published skin for missing legacy config and uses the active te
   assert.equal((await (await requestConfig(raw)).json()).tracking.skin_code, "ganamos_plus");
   const active = { ...raw, multiSkinCode: "jugamos", templateConfigs: { template7: { multiSkinCode: "bet30" } } };
   assert.equal((await (await requestConfig(active, published())).json()).tracking.skin_code, "bet30");
+});
+
+test("Template 10 publishes the selected visual brand with the WhatsApp options", async () => {
+  const raw = {
+    template: "template10", ctaDestination: "atrio", targetProvider: "multi_skin", multiSkinCode: "bet30",
+    interactionsEnabled: true, whatsappPrefillText: "Hola", emailCaptureEnabled: true,
+    leadCapture: { enabled: true },
+  };
+  const stale = published(9);
+  stale.tracking.target_provider = "rey_de_ases";
+  stale.tracking.skin_code = "jugamos";
+  for (const saved of [null, stale]) {
+    const response = await requestConfig(raw, saved);
+    assert.equal(response.status, 200);
+    const payload = await response.json() as PublicLandingConfig;
+    assert.equal(payload.layout.template, 10);
+    assert.equal(payload.tracking.ctaDestination, "whatsapp");
+    assert.equal(payload.tracking.target_provider, "multi_skin");
+    assert.equal(payload.tracking.skin_code, "bet30");
+    assert.deepEqual(payload.interactions, { enabled: true, whatsappPrefillText: "Hola" });
+    assert.equal(payload.leadCapture?.enabled, true);
+    assert.equal(payload.emailCapture?.enabled, true);
+  }
+  const singleBrand = await requestConfig({ ...raw, targetProvider: "ganamos_net" }, stale);
+  const singleBrandPayload = await singleBrand.json() as PublicLandingConfig;
+  assert.equal(singleBrandPayload.tracking.target_provider, "ganamos_net");
+  assert.equal(singleBrandPayload.tracking.skin_code, undefined);
+  const invalid = await requestConfig({ ...raw, multiSkinCode: "unknown" }, stale);
+  assert.equal(invalid.status, 500);
+});
+
+test("an already published Template 10 stays public independently of its owner's editor permission", async () => {
+  // The public configuration reader has access to the published landing only in this fixture.
+  const response = await requestConfig({ template: "template10", targetProvider: "multi_skin", multiSkinCode: "bet30" }, published(10));
+  assert.equal(response.status, 200);
+  const payload = await response.json() as PublicLandingConfig;
+  assert.equal(payload.layout.template, 10);
+  assert.equal(payload.tracking.ctaDestination, "whatsapp");
+  assert.equal(payload.tracking.skin_code, "bet30");
+});
+
+test("only the canonical theme field can select the private template", async () => {
+  for (const layoutTemplate of [10, "10", "10.0", " 10", "1e1", "0xA", [10]]) {
+    const saved = { ...published(2), layout: { ctaPosition: "bottom", template: layoutTemplate } };
+    const response = await requestConfig({ template: "template2" }, saved);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).layout.template, 2);
+  }
+  for (const saved of [null, published(10)]) {
+    const response = await requestConfig({ template: " template10 " }, saved);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).layout.template, 1);
+  }
 });
 
 test("both public T8 payload branches keep each card's skin independently of the T7 skin", async () => {

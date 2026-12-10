@@ -190,7 +190,7 @@ Deno.serve(async (req) => {
     if (templatePermissionsError) throw templatePermissionsError;
     const { data: modulePermissions, error: modulePermissionsError } = await supabaseAdmin
       .from("client_module_permissions")
-      .select("user_id,show_followups,show_whatsapp_api,show_notifications,show_atrio,show_kommo,show_chatrace")
+      .select("user_id,show_followups,show_whatsapp_api,show_notifications,show_atrio,show_kommo,show_chatrace,show_template10")
       .in("user_id", ids);
     if (modulePermissionsError) throw modulePermissionsError;
     const { data: subsRows } = await supabaseAdmin

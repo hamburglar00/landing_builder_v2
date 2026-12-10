@@ -9,9 +9,6 @@ const sessionId = "a1000000-0000-4000-8000-000000000002";
 const pixel = "123456789";
 const time = Date.now();
 const fbc = `fb.1.${time}.CurrentClick`;
-const origin = "https://mkt.panelbotadmin.com";
-const request = { url: origin + "/api/journey-start", nextUrl: new URL(origin),
-  headers: new Headers({ origin }) };
 const input = { landing_id: landingId, sessionId, fbc, provenance: {
   version: 2, landing_id: landingId, pixel_id: pixel, workspace_currency: "ARS",
   entry_source: "url", fbc_source: "url", captured_at: time,
@@ -19,6 +16,9 @@ const input = { landing_id: landingId, sessionId, fbc, provenance: {
 
 for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
   ["Clásica", process.argv[2] || path.join(root, "..", "landing-prueba-1")]]) {
+  const origin = engine === "Constructor" ? "https://mkt.panelbotadmin.com" : "https://landing.panelbotadmin.com";
+  const request = { url: origin + "/api/journey-start", nextUrl: new URL(origin),
+    headers: new Headers({ origin }) };
   const fixture = { pending: [], sent: [], claims: 0 };
   globalThis.viewContentFixture = fixture;
   const captureAtrioMetaView = await loadCaptureAtrioView(folder);
@@ -29,13 +29,13 @@ for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
     return Response.json({ events_received: 1 });
   };
   try {
-    for (const destination of ["whatsapp", "atrio"]) {
+    for (const [template, destination] of [["template2", "whatsapp"], ["template10", "whatsapp"], ["template9", "atrio"]]) {
       let expectedId;
       for (const [browser, capi] of [[false, false], [false, true], [true, false], [true, true]]) {
         Object.assign(fixture, { pending: [], sent: [], claims: 0 });
         const ledger = new Map();
         const landing = { id: landingId, name: "fixture", user_id: "fixture-owner", pixel_id: pixel,
-          workspace_currency: "ARS", config: { ctaDestination: destination, sendViewContentPixel: browser } };
+          workspace_currency: "ARS", config: { template, ctaDestination: destination, sendViewContentPixel: browser } };
         fixture.db = { from(table) {
           const rows = {
             landings: landing, conversions_config: { capi_workspace_settings: {} },
@@ -96,7 +96,7 @@ for (const [engine, folder] of [["Constructor", path.join(root, "frontend")],
         }
       }
     }
-    console.log(`${engine}: Pixel/CAPI independientes, deduplicación y vigencia de origen OK`);
+    console.log(`${engine}: T2, T9 y T10 conservan Pixel/CAPI independientes, deduplicación y vigencia de origen.`);
   } finally {
     globalThis.fetch = originalFetch;
     delete globalThis.viewContentFixture;

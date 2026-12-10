@@ -54,7 +54,8 @@ export type TemplateOption =
   | "template6"
   | "template7"
   | "template8"
-  | "template9";
+  | "template9"
+  | "template10";
 
 /**
  * Motor que sirve la URL publica de una landing creada en el constructor.
@@ -225,7 +226,7 @@ export interface LandingThemeConfig {
    * Apagado por defecto para no agregar friccion.
    */
   leadCapture: LandingLeadCaptureConfig;
-  /** Campo de email visible encima del CTA en templates 1 y 2. */
+  /** Campo de email visible encima del CTA en templates 1, 2 y 10. */
   emailCaptureEnabled?: boolean;
   template4Chat?: LandingTemplate4ChatConfig;
   template5Live?: LandingTemplate5LiveConfig;

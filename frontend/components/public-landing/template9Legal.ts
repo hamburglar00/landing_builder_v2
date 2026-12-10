@@ -1,4 +1,4 @@
-import { getTemplate9Brand, template9Style } from "../../lib/landing/template9";
+import { getTemplate9Brand, template9Style, usesTemplate9Design } from "../../lib/landing/template9";
 import type { PublicLandingConfig } from "./types";
 
 export const TEMPLATE9_LEGAL_PAGES = {
@@ -18,7 +18,7 @@ export function template9LegalLinks(basePath: string, preview = false) {
 
 /** Branded informational pages only: no Pixel, entry runtime or account requests. */
 export function renderTemplate9LegalHtml(config: PublicLandingConfig, page: string, basePath: string, assetBase = ""): string | null {
-  if (config.layout?.template !== 9 || !Object.hasOwn(TEMPLATE9_LEGAL_PAGES, page)) return null;
+  if (!usesTemplate9Design(config.layout?.template) || !Object.hasOwn(TEMPLATE9_LEGAL_PAGES, page)) return null;
   const brand = getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase);
   const name = escape(brand.name);
   const country = (config.workspaceCurrency || config.tracking?.currency) === "PYG" ? "Paraguay" : "Argentina";
@@ -46,5 +46,20 @@ export function renderTemplate9LegalHtml(config: PublicLandingConfig, page: stri
       section("Señales para prestar atención", "Detenete si jugás más de lo previsto, ocultás lo que gastás, descuidás obligaciones o sentís que no podés parar. Evitá jugar bajo efectos del alcohol o cuando estás angustiado.") +
       section("Pausas y ayuda", `Si necesitás dejar de jugar, pedí ayuda a una persona de confianza y a un profesional de salud. Consultá en la atención de ${name} qué opciones de pausa, límites o autoexclusión ofrece esa plataforma y cómo solicitarlas. No esperes a recuperar lo perdido para pedir ayuda.`),
   };
+  if (config.layout?.template === 10) {
+    content.privacidad =
+      section("Sobre esta página", `Esta landing de ${name} permite iniciar una conversación por WhatsApp.`) +
+      section("Datos y finalidad", "La página puede utilizar datos técnicos de navegación y los que ingreses en el formulario opcional para atender tu consulta y medir el funcionamiento de la landing. Al continuar se abre WhatsApp, donde podés elegir qué información compartir con el asesor.") +
+      section("Medición publicitaria", "Cuando la landing tiene medición habilitada, Meta Pixel y Conversions API pueden recibir identificadores y eventos para atribuir conversiones.") +
+      section("Tus datos y preferencias", `Podés consultar al asesor sobre tus datos y revisar la <a href="${escape(basePath)}/cookies">información sobre cookies</a>.`);
+    content.terminos =
+      section("Acceso", `Este acceso a ${name} está destinado a mayores de 18 años en ${country}. El botón abre WhatsApp para solicitar atención.`) +
+      section("Cuenta, cargas y promociones", "Consultá con el asesor los requisitos de la cuenta, los medios disponibles y las condiciones vigentes. Ningún resultado de juego está garantizado.") +
+      section("Juego responsable", `El juego implica riesgo de pérdida. Leé las <a href="${escape(basePath)}/juego-responsable">recomendaciones de juego responsable</a> antes de participar.`);
+    content.cookies =
+      section("Cookies y almacenamiento del navegador", "La página puede guardar identificadores de navegación y preferencias como el cierre del aviso de cookies.") +
+      section("Medición de Meta", "Si la landing tiene medición habilitada, puede utilizar identificadores como _fbp y _fbc para atribuir visitas y conversiones.") +
+      section("Cómo administrarlas", "Podés borrar o bloquear cookies y almacenamiento local desde tu navegador. El botón «Entendido» cierra el aviso; tus preferencias de publicidad se administran desde el navegador o Meta.");
+  }
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="theme-color" content="${brand.deep}"><title>${title} · ${name}</title><style>*{box-sizing:border-box}body{margin:0;background:var(--t9-deep);color:#eee;font:16px/1.65 system-ui,-apple-system,sans-serif}main{max-width:840px;margin:auto;padding:28px 22px 56px}header{display:flex;align-items:center;gap:14px}header img{width:112px;height:56px;object-fit:contain;flex-shrink:0}@media(max-width:380px){header img{width:88px}header{gap:10px}}header strong{font-size:20px}header span{margin-left:auto;color:var(--t9-highlight)}nav{display:flex;flex-wrap:wrap;gap:12px 20px;margin:24px 0}a{color:var(--t9-secondary);text-underline-offset:3px}a:focus-visible{outline:2px solid var(--t9-highlight);outline-offset:4px}article{padding:24px;border:1px solid color-mix(in srgb,var(--t9-secondary) 30%,transparent);border-radius:24px;background:var(--t9-card-bottom,#120922)}h1{font-size:30px;line-height:1.2;margin:0 0 24px}h2{font-size:20px;margin:24px 0 6px}p{margin:8px 0;color:#c7c7c7}footer{margin-top:24px}@media(max-width:420px){main{padding:20px 16px 40px}article{padding:20px}h1{font-size:26px}}</style></head><body style="${template9Style(brand)}"><main><header><img src="${brand.logo}" alt="" width="112" height="56"><strong>${name}</strong><span>+18</span></header><nav aria-label="Información del sitio">${template9LegalLinks(basePath)}</nav><article><h1>${title}</h1>${content[page]}</article><footer><a href="${escape(basePath)}">← Volver a la landing</a></footer></main></body></html>`;
 }

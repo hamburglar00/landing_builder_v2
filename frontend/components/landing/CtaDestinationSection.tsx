@@ -8,7 +8,7 @@ import { switchLandingTemplate } from "@/lib/landing/templateVariants";
 import CustomSelect from "@/components/ui/CustomSelect";
 import { MULTI_SKIN_CATALOG, MULTI_SKIN_CODES, type MultiSkinCode } from "@/lib/multi-skin-catalog";
 export function isAtrioUrlValidForSave(config: LandingThemeConfig) {
-  return config.ctaDestination === (["template7", "template8", "template9"].includes(config.template) ? "atrio" : "whatsapp");
+  return config.ctaDestination === templateChannel(config.template);
 }
 export function CtaDestinationSection({ config, setConfig, allowAtrio = true }: {
   config: LandingThemeConfig; setConfig: (updater: SetStateAction<LandingThemeConfig>) => void; atrioClients?: AtrioClient[];
@@ -23,11 +23,10 @@ export function CtaDestinationSection({ config, setConfig, allowAtrio = true }: 
     setConfig(current => switchLandingTemplate(current, nextTemplate));
   }
   useEffect(() => {
-    const channel = ["template7", "template8", "template9"].includes(config.template) ? "atrio" : "whatsapp";
     if (config.ctaDestination !== channel) setConfig(prev => ({ ...prev, ctaDestination: channel }));
-  }, [config.template, config.ctaDestination, setConfig]);
-  const usesAtrio = ["template7", "template8", "template9"].includes(config.template);
-  const showPlatform = config.template === "template7" || config.template === "template9";
+  }, [channel, config.ctaDestination, setConfig]);
+  const usesAtrio = channel === "atrio";
+  const showPlatform = config.template === "template7" || config.template === "template9" || config.template === "template10";
   return <section className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/50" aria-label="Canal de la landing">
     <h2 className="border-b border-zinc-800 px-4 py-3 text-sm font-semibold text-zinc-200">Canal</h2>
     <div className="space-y-4 p-4">
@@ -51,7 +50,7 @@ export function CtaDestinationSection({ config, setConfig, allowAtrio = true }: 
     </div>
     <p className="text-xs leading-relaxed text-zinc-400">{usesAtrio ? "El cliente crea su usuario y continúa con su asesor en el chat de Atrio." : "El cliente continúa la conversación por WhatsApp."}</p>
     {showPlatform && <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-2)] p-4">
-    <label htmlFor="template7-target-provider" className="block text-sm font-semibold">Plataforma</label>
+    <label htmlFor="template7-target-provider" className="block text-sm font-semibold">{config.template === "template10" ? "Página para el diseño" : "Plataforma"}</label>
           <CustomSelect
             portal
             id="template7-target-provider"

@@ -159,6 +159,17 @@ export async function fetchAtrioTemplatePermission(userId: string): Promise<bool
   return data?.show_atrio === true;
 }
 
+export async function fetchTemplate10Permission(userId: string | undefined): Promise<boolean> {
+  if (!userId) throw new Error("No se pudo determinar el titular de la landing.");
+  const { data, error } = await supabase
+    .from("client_module_permissions")
+    .select("show_template10")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.show_template10 === true;
+}
+
 /**
  * Crea una nueva landing para el usuario. Devuelve el id asignado.
  */

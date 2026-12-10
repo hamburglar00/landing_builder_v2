@@ -67,19 +67,19 @@ test("superadmin retains its own sections and integrations with client defaults 
   }
 });
 
-test("admin form shows all six choices unchecked by default and preserves saved choices", () => {
+test("admin form shows each choice unchecked by default and preserves saved choices", () => {
   const defaults = renderToStaticMarkup(createElement(ClientModulePermissionsFields, {
     value: DEFAULT_CLIENT_MODULE_PERMISSIONS,
     onChange: () => {},
   }));
-  assert.equal((defaults.match(/type="checkbox"/g) ?? []).length, 6);
+  assert.equal((defaults.match(/type="checkbox"/g) ?? []).length, CLIENT_MODULES.length);
   assert.doesNotMatch(defaults, /checked=""/);
   const html = renderToStaticMarkup(createElement(ClientModulePermissionsFields, {
-    value: normalizeClientModulePermissions({ show_atrio: true, show_notifications: true }),
+    value: normalizeClientModulePermissions({ show_atrio: true, show_notifications: true, show_template10: true }),
     onChange: () => {},
   }));
-  assert.equal((html.match(/type="checkbox"/g) ?? []).length, 6);
-  assert.equal((html.match(/checked=""/g) ?? []).length, 2);
+  assert.equal((html.match(/type="checkbox"/g) ?? []).length, CLIENT_MODULES.length);
+  assert.equal((html.match(/checked=""/g) ?? []).length, 3);
   for (const { label } of CLIENT_MODULES) assert.ok(html.includes(label));
 });
 
@@ -87,6 +87,7 @@ test("admin API accepts explicit false and partial updates; rejects malformed or
   assert.equal(parseModuleVisibility(undefined), undefined);
   assert.deepEqual(parseModuleVisibility({ show_atrio: false }), { show_atrio: false });
   assert.deepEqual(parseModuleVisibility({ show_notifications: true }), { show_notifications: true });
+  assert.deepEqual(parseModuleVisibility({ show_template10: false }), { show_template10: false });
   assert.deepEqual(parseModuleVisibility(DEFAULT_CLIENT_MODULE_PERMISSIONS), DEFAULT_CLIENT_MODULE_PERMISSIONS);
   for (const payload of [null, [], true, "false", { show_atrio: "false" }, { show_kommo: null }, { user_id: "other" }, { show_atrio: 0 }]) {
     assert.throws(() => parseModuleVisibility(payload));
@@ -120,4 +121,35 @@ test("permission reads distinguish absent rows from failures and always scope to
   });
   result = { data: null, error: { message: "unavailable" } };
   await assert.rejects(fetchClientModulePermissions("test-client"));
+});
+
+test("Template 10 permission distinguishes a disabled client from an unavailable query", async t => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||= "http://127.0.0.1:54321";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= "synthetic-anon";
+  const { supabase } = await import("../lib/supabaseClient");
+  const { fetchTemplate10Permission } = await import("../lib/landing/landingsDb");
+  await assert.rejects(fetchTemplate10Permission(undefined), /titular de la landing/);
+  let result: { data: unknown; error: unknown } = { data: { show_template10: true }, error: null };
+  t.mock.method(supabase, "from", (table: string) => {
+    assert.equal(table, "client_module_permissions");
+    return {
+      select: (columns: string) => {
+        assert.equal(columns, "show_template10");
+        return {
+          eq: (key: string, value: string) => {
+            assert.equal(key, "user_id");
+            assert.equal(value, "landing-owner");
+            return { maybeSingle: async () => result };
+          },
+        };
+      },
+    } as never;
+  });
+  assert.equal(await fetchTemplate10Permission("landing-owner"), true);
+  result = { data: { show_template10: false }, error: null };
+  assert.equal(await fetchTemplate10Permission("landing-owner"), false);
+  result = { data: null, error: null };
+  assert.equal(await fetchTemplate10Permission("landing-owner"), false);
+  result = { data: null, error: new Error("permission query unavailable") };
+  await assert.rejects(fetchTemplate10Permission("landing-owner"), /permission query unavailable/);
 });

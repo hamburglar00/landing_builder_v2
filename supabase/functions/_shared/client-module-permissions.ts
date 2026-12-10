@@ -1,5 +1,6 @@
 export const CLIENT_MODULE_KEYS = [
   "show_followups", "show_whatsapp_api", "show_notifications", "show_atrio", "show_kommo", "show_chatrace",
+  "show_template10",
 ] as const;
 export type ClientModulePermissions = Record<(typeof CLIENT_MODULE_KEYS)[number], boolean>;
 

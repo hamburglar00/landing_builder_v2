@@ -12,7 +12,7 @@ export function LandingEditorPreview({ config, children }: { config: LandingThem
   return <>
     <div className="mb-8 mt-8 w-full max-w-[380px] xl:hidden">
       <p className="mb-3 text-xs font-medium text-zinc-500">Vista previa</p>
-      {config.template === "template9" ? <LandingPreview config={config} /> : <EditorPreviewFrame><LandingPreview config={config} /></EditorPreviewFrame>}
+      {config.template === "template9" || config.template === "template10" ? <LandingPreview config={config} /> : <EditorPreviewFrame><LandingPreview config={config} /></EditorPreviewFrame>}
       <p className="mt-3 text-[11px] leading-4 text-[var(--color-text-disabled)]">{help}</p>
       {children}
     </div>
@@ -25,7 +25,7 @@ export function LandingEditorPreview({ config, children }: { config: LandingThem
       </div>
       <div aria-label="Contenido de la vista previa" className="px-3 pb-5">
         <div className="overflow-hidden rounded-xl border border-[var(--color-border-subtle)]">
-          {config.template === "template9" ? <LandingPreview config={config} /> : (
+          {config.template === "template9" || config.template === "template10" ? <LandingPreview config={config} /> : (
             <EditorPreviewFrame><LandingPreview config={config} /></EditorPreviewFrame>
           )}
         </div>

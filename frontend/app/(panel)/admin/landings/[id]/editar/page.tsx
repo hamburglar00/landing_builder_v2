@@ -10,11 +10,13 @@ import type { Landing, LandingThemeConfig } from "@/lib/landing/types";
 import { DEFAULT_CONFIG } from "@/lib/landing/mocks";
 import {
   fetchLandingById,
+  fetchTemplate10Permission,
   updateLanding,
   deleteLanding,
   UNIQUE_VIOLATION_CODE,
 } from "@/lib/landing/landingsDb";
 import { uploadLandingImage } from "@/lib/landing/upload";
+import { TEMPLATE10_PERMISSION_MESSAGE, TEMPLATE10_PERMISSION_RETRY_MESSAGE, templateChannel } from "@/lib/landing/channels";
 import { LandingEditorPreview } from "@/components/landing/LandingEditorPreview";
 import { Template6AnalyticsSection } from "@/components/landing/Template6AnalyticsSection";
 import {
@@ -176,6 +178,7 @@ export default function AdminLandingEditarPage() {
   const [landing, setLanding] = useState<Landing | null>(null);
   const [savedTemplate6, setSavedTemplate6] = useState(false);
   const [experimentOwner, setExperimentOwner] = useState(false);
+  const [template10Enabled, setTemplate10Enabled] = useState<boolean | null>(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [saveError, setSaveError, saveErrorNoticeKey] = useActionMessage<string | null>(null);
@@ -231,6 +234,7 @@ export default function AdminLandingEditarPage() {
         setAssignments(assigned);
         setUrlBase(settings.url_base ?? null);
         const ownerId = owner.data?.user_id ?? "";
+        setTemplate10Enabled(await fetchTemplate10Permission(found.userId).catch(() => null));
         const allGerencias = await fetchGerenciasForAdmin(user.id, found.workspaceCurrency);
         if (ownerId) {
           setOwnerUserId(ownerId);
@@ -293,6 +297,23 @@ export default function AdminLandingEditarPage() {
     if (!landing) return;
     if (saving) return;
     setSaveError(null);
+    if (landing.config.template === "template10") {
+      setSaving(true);
+      try {
+        const enabled = await fetchTemplate10Permission(landing.userId);
+        setTemplate10Enabled(enabled);
+        if (!enabled) {
+          setSaveError(TEMPLATE10_PERMISSION_MESSAGE);
+          return;
+        }
+      } catch {
+        setTemplate10Enabled(null);
+        setSaveError(`${TEMPLATE10_PERMISSION_RETRY_MESSAGE} Intentá de nuevo.`);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
     if (/\s/.test(landing.name)) {
       setSaveError("El nombre no debe contener espacios.");
       return;
@@ -386,6 +407,7 @@ export default function AdminLandingEditarPage() {
           ? `${supabaseBase}/functions/v1/conversions?name=${encodeURIComponent(clientName)}`
           : landing.postUrl;
       const configToSave = withCurrentTemplateSnapshot(landing.config);
+      const savesWhatsappAssignments = templateChannel(configToSave.template) === "whatsapp";
 
       const landingConfig = buildLandingConfig({
         id: landing.id,
@@ -400,7 +422,7 @@ export default function AdminLandingEditarPage() {
         updatedAt: undefined,
       });
 
-      if (configToSave.ctaDestination !== "atrio" && !["template7", "template8", "template9"].includes(configToSave.template)) {
+      if (savesWhatsappAssignments) {
         await assertLandingGerenciasWorkspaceCompatible(
           landing.id,
           assignments,
@@ -433,7 +455,7 @@ export default function AdminLandingEditarPage() {
         config: configToSave,
         landingConfig,
       });
-      if (!["template7", "template8", "template9"].includes(configToSave.template)) await setLandingGerencias(landing.id, assignments);
+      if (savesWhatsappAssignments) await setLandingGerencias(landing.id, assignments);
       if (configToSave.template === "template8") {
         const cover = normalizeTemplate8Cover(configToSave.template8Cover);
         for (const provider of new Set(cover.cards.slice(0, cover.cardCount).map(card => card.targetProvider))) {
@@ -518,6 +540,7 @@ export default function AdminLandingEditarPage() {
   if (!ready || !landing) {
     return <LandingBuilderLoading />;
   }
+  const usesAtrio = templateChannel(landing.config.template) === "atrio";
   const isDraftLanding = Boolean(
     (initialName && initialName.startsWith("Nueva-landing-")) ||
     !landing.landingTag.trim(),
@@ -632,7 +655,7 @@ export default function AdminLandingEditarPage() {
           <>
             <LandingUrlParametersCard landingName={landing.name} />
             <CtaDestinationSection config={landing.config} setConfig={setConfig} />
-            <LandingTemplateSection config={landing.config} setConfig={setConfig} />
+            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowTemplate10={template10Enabled} />
             {experimentOwner && landing.config.template === "template9" && landing.config.ctaDestination === "atrio" &&
               <EntryExperimentCard mask={landing.config.entryExperimentMask} onChange={entryExperimentMask => setConfig(c => ({ ...c, entryExperimentMask }))} />}
           </>
@@ -782,7 +805,7 @@ export default function AdminLandingEditarPage() {
           </div>
         </CollapsibleSection>
 
-        {["template7", "template8", "template9"].includes(landing.config.template) ? (
+        {usesAtrio ? (
           <AtrioRedirectSection
             landing={landing}
             setLanding={setLanding}
@@ -821,7 +844,7 @@ export default function AdminLandingEditarPage() {
             pixelId={landing.pixelId}
             postUrl={landing.postUrl}
             landingTag={landing.landingTag}
-            getPhoneForPreview={["template7", "template8", "template9"].includes(landing.config.template) ? undefined : async () => {
+            getPhoneForPreview={usesAtrio ? undefined : async () => {
               try {
                 const base =
                   process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") ?? "";

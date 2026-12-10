@@ -15,6 +15,7 @@ try {
     await db.exec(await readFile(new URL(`../supabase/migrations/${migration}.sql`, import.meta.url), "utf8"));
   }
   await db.exec(await readFile(new URL("../supabase/migrations/20261130145945_t9_entry_client_cohort.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261210014456_template10_entry_funnel.sql", import.meta.url), "utf8"));
   await db.query("insert into landings values($1,$2,$3)", [id(1),id(2),{template:"template7"}]);
   const record = async (events, flow=id(3)) => {
     await db.exec("set role service_role");
@@ -90,5 +91,16 @@ try {
     const value=(await db.query("select has_function_privilege($1,'record_entry_funnel_events(uuid,uuid,integer,jsonb)','execute') as callable,has_table_privilege($1,'entry_funnel_events','select') as readable",[role])).rows[0];
     assert.deepEqual(value,{callable:false,readable:false}); checks++;
   }
+  await db.query("insert into landings values($1,$2,$3)", [id(600),id(2),{template:"template10"}]);
+  const events = JSON.stringify([{id:id(601),name:"cta_clicked",elapsed_ms:20,engine:"constructor",component:"landing"}]);
+  await db.exec("set role service_role");
+  const recordTemplate = (landing, template) => db.query(
+    "select public.record_entry_funnel_events($1,$2,$3,$4::jsonb) as ok", [landing,id(602),template,events],
+  );
+  assert.equal((await recordTemplate(id(600),10)).rows[0].ok,true); checks++;
+  assert.equal((await recordTemplate(id(1),10)).rows[0].ok,false); checks++;
+  assert.equal((await recordTemplate(id(600),11)).rows[0].ok,false); checks++;
+  await db.exec("reset role");
+  assert.deepEqual((await db.query("select template, event_name from entry_funnel_events where event_id = $1", [id(601)])).rows,[{template:10,event_name:"cta_clicked"}]); checks++;
   console.log(JSON.stringify({checks, database:"PGlite in-memory", remote:false, limits:{flow24h:2000,navigation:300,landingMinute:3000}}));
 } finally { await db.close(); }

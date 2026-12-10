@@ -21,7 +21,7 @@ import {
 } from "@/lib/landing/templateVariants";
 import ModalPortal from "@/components/ui/ModalPortal";
 import CustomSelect from "@/components/ui/CustomSelect";
-import { templateChannel, templatesForChannel } from "@/lib/landing/channels";
+import { templateChannel, templatesForChannel, TEMPLATE10_PERMISSION_MESSAGE, TEMPLATE10_PERMISSION_RETRY_MESSAGE } from "@/lib/landing/channels";
 import { CtaDestinationSection } from "./CtaDestinationSection";
 
 interface LandingEditorFormProps {
@@ -127,6 +127,7 @@ const TEMPLATE_OPTIONS: { label: string; value: TemplateOption }[] = [
   { label: "Plantilla 7", value: "template7" },
   { label: "Plantilla 8 (Atrio por página)", value: "template8" },
   { label: "Plantilla 9 (registro)", value: "template9" },
+  { label: "Plantilla 10 (WhatsApp)", value: "template10" },
 ];
 
 const LEAD_CAPTURE_DEFAULT_TITLE =
@@ -157,11 +158,15 @@ export function LandingTemplateSection({
   config,
   setConfig,
   allowAtrio = true,
+  allowTemplate10 = false,
 }: {
   config: LandingThemeConfig;
   setConfig: React.Dispatch<React.SetStateAction<LandingThemeConfig>>;
   allowAtrio?: boolean;
+  allowTemplate10?: boolean | null;
 }) {
+  const template10Locked = config.template === "template10" && !allowTemplate10;
+  const options = templatesForChannel(TEMPLATE_OPTIONS, templateChannel(config.template), allowAtrio, allowTemplate10 || template10Locked);
   return (
     <CollapsibleSection title="Plantilla" keepMounted>
       <div className="space-y-3">
@@ -169,16 +174,17 @@ export function LandingTemplateSection({
           Elegí la plantilla de layout que define qué secciones se configuran.
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
-          {templatesForChannel(TEMPLATE_OPTIONS, templateChannel(config.template), allowAtrio).map((opt) => (
+          {options.map((opt) => (
             <label
               key={opt.value}
-              className="flex flex-1 cursor-pointer items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800"
+              className="flex flex-1 cursor-pointer items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 has-[:disabled]:cursor-not-allowed"
             >
               <input
                 type="radio"
                 name="landing-template"
                 value={opt.value}
                 checked={config.template === opt.value}
+                disabled={opt.value === "template10" && template10Locked}
                 onChange={() =>
                   setConfig((current) => switchLandingTemplate(current, opt.value))
                 }
@@ -193,6 +199,13 @@ export function LandingTemplateSection({
             Atrio no está habilitado para esta cuenta. Elegí el canal WhatsApp para guardar cambios.
           </p>
         ) : null}
+        {allowTemplate10 === null ? (
+          <p className="text-xs text-amber-300" role="alert">
+            {TEMPLATE10_PERMISSION_RETRY_MESSAGE} {template10Locked ? "Volvé a tocar Guardar para reintentar." : "Volvé a abrir el editor para reintentar."}
+          </p>
+        ) : template10Locked && (
+          <p className="text-xs text-amber-300" role="alert">{TEMPLATE10_PERMISSION_MESSAGE}</p>
+        )}
       </div>
     </CollapsibleSection>
   );
@@ -253,12 +266,13 @@ export function LandingEditorForm({
   const isTemplate4 = config.template === "template4";
   const isTemplate5 = config.template === "template5";
   const isTemplate9 = config.template === "template9";
+  const isTemplate10 = config.template === "template10";
   const isTemplate8 = config.template === "template8";
   const isTemplate6 = config.template === "template6" || isTemplate8;
   const isTemplate7 = config.template === "template7" || isTemplate8 || isTemplate9;
   const isFixedVisualTemplate =
     config.template === "template4" || config.template === "template5" || isTemplate6;
-  const hidesVisualControls = isTemplate3 || isFixedVisualTemplate || isTemplate9;
+  const hidesVisualControls = isTemplate3 || isFixedVisualTemplate || isTemplate9 || isTemplate10;
   const template4Chat = {
     ...TEMPLATE4_CHAT_DEFAULTS,
     ...(config.template4Chat ?? {}),
@@ -429,7 +443,7 @@ export function LandingEditorForm({
       )}
 
       {isTemplate9 && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-300">El logo y los colores se adaptan a la plataforma seleccionada. La tarjeta conserva el diseño de registro de Plantilla 9.</div>}
-      {["template7", "template8", "template9"].includes(config.template) && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+      {templateChannel(config.template) === "atrio" && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
         <label htmlFor={fieldId("cta-meta-event")} className="block text-sm font-semibold">Evento de Meta al tocar el CTA</label>
         <CustomSelect portal id={fieldId("cta-meta-event")} value={config.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" : "Lead"}
           onChange={value => updateConfig(setConfig, { ctaMetaEvent: value === "CompleteRegistration" ? "CompleteRegistration" : "Lead" })}
@@ -437,7 +451,7 @@ export function LandingEditorForm({
           className="mt-2" buttonClassName="h-10 bg-zinc-950 px-3 text-sm" />
         <p className="mt-2 text-xs text-zinc-400">Se envía al ingresar un nombre válido y continuar, antes de conocer el resultado de la creación de cuenta. El envío por servidor también respeta los eventos habilitados del píxel.</p>
       </div>}
-      {(!hidesVisualControls || isTemplate6) && (
+      {(!hidesVisualControls || isTemplate6 || isTemplate10) && (
         <CollapsibleSection title="CTA">
         <div className="space-y-3">
           <div>
@@ -457,6 +471,7 @@ export function LandingEditorForm({
               className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
             />
           </div>
+          {!isTemplate10 && <>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -550,6 +565,7 @@ export function LandingEditorForm({
               }
             />
           )}
+          </>}
           {getPhoneForPreview && (
             <div className="mt-3 space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1049,7 +1065,7 @@ export function LandingEditorForm({
         </CollapsibleSection>
       )}
 
-      {!hidesVisualControls && (
+      {(!hidesVisualControls || isTemplate10) && (
         <CollapsibleSection title="Textos">
         <div className="space-y-6">
           <div className="space-y-3">
@@ -1110,7 +1126,7 @@ export function LandingEditorForm({
                   />
                 </div>
               </div>
-              <div className="space-y-3">
+              {!isTemplate10 && <div className="space-y-3">
                 <div>
                   <label
                     htmlFor={fieldId("title-font-size")}
@@ -1150,9 +1166,9 @@ export function LandingEditorForm({
                     Negrita
                   </label>
                 </div>
-              </div>
+              </div>}
             </div>
-            <div>
+            {!isTemplate10 && <div>
               <ColorSelect
                 label="Color del título"
                 value={config.titleColor}
@@ -1160,7 +1176,7 @@ export function LandingEditorForm({
                   updateConfig(setConfig, { titleColor })
                 }
               />
-            </div>
+            </div>}
           </div>
 
           <div className="space-y-3 border-t border-zinc-800 pt-4">
@@ -1189,6 +1205,7 @@ export function LandingEditorForm({
                   />
                 </div>
               ))}
+              {!isTemplate10 && <>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label
@@ -1237,10 +1254,11 @@ export function LandingEditorForm({
                   updateConfig(setConfig, { subtitleColor })
                 }
               />
+              </>}
             </div>
           </div>
 
-          {!isTemplate7 && <div className="space-y-3 border-t border-zinc-800 pt-4">
+          {!isTemplate7 && !isTemplate10 && <div className="space-y-3 border-t border-zinc-800 pt-4">
             <span className="block text-xs font-medium text-zinc-400 mb-1">
               Texto final (3 líneas)
             </span>
@@ -1413,7 +1431,7 @@ export function LandingEditorForm({
         </section>
       )}
 
-      {!hidesVisualControls && !isTemplate7 && (
+      {(!hidesVisualControls || isTemplate10) && !isTemplate7 && (
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -1436,7 +1454,7 @@ export function LandingEditorForm({
         </section>
       )}
 
-      {!hidesVisualControls && !isTemplate7 && (
+      {(!hidesVisualControls || isTemplate10) && !isTemplate7 && (
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
           <div className="flex items-center justify-between gap-4">
             <div>

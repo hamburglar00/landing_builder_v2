@@ -11,11 +11,13 @@ import { DEFAULT_CONFIG } from "@/lib/landing/mocks";
 import {
   fetchLandingById,
   fetchAtrioTemplatePermission,
+  fetchTemplate10Permission,
   updateLanding,
   deleteLanding,
   UNIQUE_VIOLATION_CODE,
 } from "@/lib/landing/landingsDb";
 import { uploadLandingImage } from "@/lib/landing/upload";
+import { TEMPLATE10_PERMISSION_MESSAGE, TEMPLATE10_PERMISSION_RETRY_MESSAGE, templateChannel } from "@/lib/landing/channels";
 import type { Gerencia } from "@/lib/gerencias/types";
 import type { GerenciaWorkGroup } from "@/lib/gerencias/types";
 import type { LandingGerenciaAssignment } from "@/lib/gerencias/gerenciasDb";
@@ -190,6 +192,7 @@ export default function DashboardLandingEditarPage() {
   const [urlBase, setUrlBase] = useState<string | null>(null);
   const [clientName, setClientName] = useState<string | null>(null);
   const [atrioEnabled, setAtrioEnabled] = useState(false);
+  const [template10Enabled, setTemplate10Enabled] = useState<boolean | null>(false);
   const [pixelOptions, setPixelOptions] = useState<Array<{ pixel_id: string; comment: string }>>([]);
   const [atrioClients, setAtrioClients] = useState<AtrioClient[]>([]);
   const [pageDrafts, setPageDrafts] = useState<Record<string, ManagerDestinationDraft>>({});
@@ -212,13 +215,14 @@ export default function DashboardLandingEditarPage() {
 
       setUserId(user.id);
       try {
-        const [found, assigned, assignedAtrio, settings, profile, canUseTemplate7] = await Promise.all([
+        const [found, assigned, assignedAtrio, settings, profile, canUseTemplate7, canUseTemplate10] = await Promise.all([
           fetchLandingById(id),
           fetchLandingGerencias(id),
           fetchLandingAtrioAssignments(id),
           getSettings(),
           supabase.from("profiles").select("nombre").eq("id", user.id).maybeSingle(),
           fetchAtrioTemplatePermission(user.id),
+          fetchTemplate10Permission(user.id).catch(() => null),
         ]);
         if (!found) {
           router.replace("/dashboard");
@@ -244,6 +248,7 @@ export default function DashboardLandingEditarPage() {
         setUrlBase(settings.url_base ?? null);
         setClientName(profile.data?.nombre ?? null);
         setAtrioEnabled(canUseTemplate7);
+        setTemplate10Enabled(canUseTemplate10);
         const { data: pixels } = await supabase
           .from("conversions_pixel_configs")
           .select("pixel_id,comment")
@@ -281,7 +286,24 @@ export default function DashboardLandingEditarPage() {
     if (!landing) return;
     if (saving) return;
     setSaveError(null);
-    if (["template7", "template8", "template9"].includes(landing.config.template)) {
+    if (landing.config.template === "template10") {
+      setSaving(true);
+      try {
+        const enabled = await fetchTemplate10Permission(landing.userId);
+        setTemplate10Enabled(enabled);
+        if (!enabled) {
+          setSaveError(TEMPLATE10_PERMISSION_MESSAGE);
+          return;
+        }
+      } catch {
+        setTemplate10Enabled(null);
+        setSaveError(`${TEMPLATE10_PERMISSION_RETRY_MESSAGE} Intentá de nuevo.`);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+    if (templateChannel(landing.config.template) === "atrio") {
       try {
         if (!(await fetchAtrioTemplatePermission(userId ?? ""))) {
           setSaveError("Atrio no está habilitado para esta cuenta.");
@@ -385,6 +407,7 @@ export default function DashboardLandingEditarPage() {
           ? `${supabaseBase}/functions/v1/conversions?name=${encodeURIComponent(clientName)}`
           : landing.postUrl;
       const configToSave = withCurrentTemplateSnapshot(landing.config);
+      const savesWhatsappAssignments = templateChannel(configToSave.template) === "whatsapp";
 
       const landingConfig = buildLandingConfig({
         id: landing.id,
@@ -399,7 +422,7 @@ export default function DashboardLandingEditarPage() {
         updatedAt: undefined,
       });
 
-      if (configToSave.ctaDestination !== "atrio" && !["template7", "template8", "template9"].includes(configToSave.template)) {
+      if (savesWhatsappAssignments) {
         await assertLandingGerenciasWorkspaceCompatible(
           landing.id,
           assignments,
@@ -432,7 +455,7 @@ export default function DashboardLandingEditarPage() {
         config: configToSave,
         landingConfig,
       });
-      if (!["template7", "template8", "template9"].includes(configToSave.template)) await setLandingGerencias(landing.id, assignments);
+      if (savesWhatsappAssignments) await setLandingGerencias(landing.id, assignments);
       if (configToSave.template === "template8") {
         const cover = normalizeTemplate8Cover(configToSave.template8Cover);
         for (const provider of new Set(cover.cards.slice(0, cover.cardCount).map(card => card.targetProvider))) {
@@ -517,6 +540,7 @@ export default function DashboardLandingEditarPage() {
   if (!ready || !landing) {
     return <LandingBuilderLoading />;
   }
+  const usesAtrio = templateChannel(landing.config.template) === "atrio";
   const isDraftLanding = Boolean(
     (initialName && initialName.startsWith("Nueva-landing-")) ||
     !landing.landingTag.trim(),
@@ -639,7 +663,7 @@ export default function DashboardLandingEditarPage() {
           <>
             <LandingUrlParametersCard landingName={landing.name} />
             <CtaDestinationSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} />
-            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} />
+            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} allowTemplate10={template10Enabled} />
             {experimentOwner && landing.config.template === "template9" && landing.config.ctaDestination === "atrio" &&
               <EntryExperimentCard mask={landing.config.entryExperimentMask} onChange={entryExperimentMask => setConfig(c => ({ ...c, entryExperimentMask }))} />}
           </>
@@ -772,7 +796,7 @@ export default function DashboardLandingEditarPage() {
           </div>
         </CollapsibleSection>
 
-        {["template7", "template8", "template9"].includes(landing.config.template) ? (
+        {usesAtrio ? (
           <AtrioRedirectSection
             landing={landing}
             setLanding={setLanding}
@@ -813,7 +837,7 @@ export default function DashboardLandingEditarPage() {
             pixelId={landing.pixelId}
             postUrl={landing.postUrl}
             landingTag={landing.landingTag}
-            getPhoneForPreview={["template7", "template8", "template9"].includes(landing.config.template) ? undefined : async () => {
+            getPhoneForPreview={usesAtrio ? undefined : async () => {
               try {
                 const base =
                   process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") ?? "";

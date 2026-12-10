@@ -3,6 +3,7 @@ import { phoneCountryCodeForWorkspace } from "./market.ts";
 import { targetProviderForTemplate7 } from "./provider.ts";
 import { publicSkinCode } from "./skin.ts";
 import { resolveEffectiveLandingConfig } from "../_shared/effective-landing-config.ts";
+import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../_shared/landing-template.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -83,16 +84,15 @@ function buildResponsiveImageSet(rawUrl: string): {
   };
 }
 
-function templateNumberForOption(template: unknown): number {
-  const value = String(template || "").trim().toLowerCase();
-  if (value === "template2") return 2;
-  if (value === "template3") return 3;
-  if (value === "template4") return 4;
-  if (value === "template5") return 5;
-  if (value === "template7") return 7;
-  if (value === "template8") return 8;
-  if (value === "template9") return 9;
-  return 1;
+function brandTrackingForTemplate(template: number, theme: Record<string, unknown>, publishedSkin?: unknown) {
+  if (!usesBrandedPage(template)) return {};
+  const provider = targetProviderForTemplate7(theme);
+  return {
+    target_provider: provider,
+    ...(provider === "multi_skin"
+      ? { skin_code: publicSkinCode(theme.multiSkinCode, publishedSkin) }
+      : template === 10 ? { skin_code: undefined } : {}),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -236,6 +236,10 @@ Deno.serve(async (req) => {
     };
 
     const rawConfig = resolveEffectiveLandingConfig(data.config, asAny.landing_config);
+    // The private template is enabled only by the exact value guarded by RLS in config.
+    const isTemplate10 = isRecord(data.config) && data.config.template === "template10";
+    const legacyTemplate = templateNumberForOption(String(rawConfig.template || "").trim().toLowerCase());
+    const configuredTemplate = isTemplate10 ? 10 : legacyTemplate === 10 ? 1 : legacyTemplate;
     const workspaceCurrency = String(data.workspace_currency ?? "ARS").trim().toUpperCase() === "PYG"
       ? "PYG"
       : "ARS";
@@ -259,10 +263,13 @@ Deno.serve(async (req) => {
         (rawConfig.leadCapture as Record<string, unknown>) ?? {};
       const rawConfigLeadCaptureFields =
         (rawConfigLeadCapture.fields as Record<string, unknown>) ?? {};
-      const publishedTemplate = rawConfig.template === "template9" ? 9 : rawConfig.template === "template8" ? 8 : rawConfig.template === "template7" ? 7 : Number(
-        ((cfg.layout as Record<string, unknown> | undefined)?.template) ??
-          templateNumberForOption(rawConfig.template),
-      );
+      const layoutTemplate = (cfg.layout as Record<string, unknown> | undefined)?.template;
+      const layoutNumber = typeof layoutTemplate === "number" || typeof layoutTemplate === "string"
+        ? Number(layoutTemplate)
+        : configuredTemplate;
+      const useConfiguredTemplate = isTemplate10 || usesAtrioTemplate(templateNumberForOption(rawConfig.template));
+      const publishedTemplate = useConfiguredTemplate || layoutNumber === 10 ? configuredTemplate : layoutNumber;
+      const usesAtrio = usesAtrioTemplate(publishedTemplate);
       const rawImages = Array.isArray(rawBackground.images)
         ? (rawBackground.images as string[])
         : [];
@@ -272,11 +279,8 @@ Deno.serve(async (req) => {
         workspaceCurrency,
         tracking: {
           ...tracking,
-          ctaDestination: (publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) ? "atrio" : tracking.ctaDestination,
-          ...((publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) ? { target_provider: targetProviderForTemplate7(rawConfig) } : {}),
-          ...((publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) && targetProviderForTemplate7(rawConfig) === "multi_skin"
-            ? { skin_code: publicSkinCode(rawConfig.multiSkinCode, tracking.skin_code) }
-            : {}),
+          ctaDestination: usesAtrio ? "atrio" : publishedTemplate === 10 ? "whatsapp" : tracking.ctaDestination,
+          ...brandTrackingForTemplate(publishedTemplate, rawConfig, tracking.skin_code),
           postUrl: effectivePostUrl,
           phoneCountryCode,
           currency: workspaceCurrency,
@@ -316,17 +320,17 @@ Deno.serve(async (req) => {
         } : {}),
         interactions: {
           ...rawInteractions,
-          enabled: (publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) ? false : typeof rawConfig.interactionsEnabled === "boolean"
+          enabled: usesAtrio ? false : typeof rawConfig.interactionsEnabled === "boolean"
             ? rawConfig.interactionsEnabled
             : ((rawInteractions.enabled as boolean | undefined) ?? false),
-          whatsappPrefillText: (publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) ? "" : typeof rawConfig.whatsappPrefillText === "string"
+          whatsappPrefillText: usesAtrio ? "" : typeof rawConfig.whatsappPrefillText === "string"
             ? rawConfig.whatsappPrefillText
             : ((rawInteractions.whatsappPrefillText as string | undefined) ??
               ""),
         },
         leadCapture: {
           ...rawLeadCapture,
-          enabled: (publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) ? false : typeof rawConfigLeadCapture.enabled === "boolean"
+          enabled: usesAtrio ? false : typeof rawConfigLeadCapture.enabled === "boolean"
             ? rawConfigLeadCapture.enabled
             : ((rawLeadCapture.enabled as boolean | undefined) ?? false),
           title: typeof rawConfigLeadCapture.title === "string"
@@ -353,13 +357,13 @@ Deno.serve(async (req) => {
               : ((rawLeadCaptureFields.email as boolean | undefined) ?? true),
           },
         },
-        ...((publishedTemplate === 7 || publishedTemplate === 8 || publishedTemplate === 9) ? {
+        ...(usesAtrio ? {
           template7Capture: {
             whatsapp: rawConfig.template7WhatsappEnabled === true,
           },
         } : {}),
         emailCapture: {
-          enabled: (publishedTemplate === 1 || publishedTemplate === 2) && (typeof rawConfig.emailCaptureEnabled === "boolean"
+          enabled: [1, 2, 10].includes(publishedTemplate) && (typeof rawConfig.emailCaptureEnabled === "boolean"
             ? rawConfig.emailCaptureEnabled
             : ((cfg.emailCapture as Record<string, unknown> | undefined)?.enabled === true)),
         },
@@ -387,8 +391,9 @@ Deno.serve(async (req) => {
       ctaBackgroundColor: toHex(rawConfig.ctaBackgroundColor, "#25D366"),
       ctaGlowColor: toHex(rawConfig.ctaGlowColor, "#000000"),
     } as Record<string, unknown>;
-    const templateNumber = templateNumberForOption(themeWithHex.template);
-    const fixedVisualTemplate = templateNumber === 4 || templateNumber === 5 || (templateNumber === 7 || templateNumber === 8 || templateNumber === 9);
+    const templateNumber = configuredTemplate;
+    const usesAtrio = usesAtrioTemplate(templateNumber);
+    const fixedVisualTemplate = templateNumber === 4 || templateNumber === 5 || usesAtrio;
     const rawImages = (themeWithHex.backgroundImages as string[]) ?? [];
 
     const payload = {
@@ -404,11 +409,8 @@ Deno.serve(async (req) => {
         pixelId: data.pixel_id ?? "",
         postUrl: effectivePostUrl,
         landingTag: data.landing_tag ?? "",
-        ctaDestination: (templateNumber === 7 || templateNumber === 8 || templateNumber === 9) ? "atrio" : (themeWithHex.ctaDestination === "atrio" ? "atrio" : "whatsapp"),
-        ...((templateNumber === 7 || templateNumber === 8 || templateNumber === 9) ? { target_provider: targetProviderForTemplate7(rawConfig) } : {}),
-        ...((templateNumber === 7 || templateNumber === 8 || templateNumber === 9) && targetProviderForTemplate7(rawConfig) === "multi_skin"
-          ? { skin_code: publicSkinCode(rawConfig.multiSkinCode) }
-          : {}),
+        ctaDestination: usesAtrio || (templateNumber !== 10 && themeWithHex.ctaDestination === "atrio") ? "atrio" : "whatsapp",
+        ...brandTrackingForTemplate(templateNumber, rawConfig),
         atrioRedirectUrl: (themeWithHex.atrioRedirectUrl as string) ?? "",
         atrioClientId: (themeWithHex.atrioClientId as string) ?? "",
         atrioId: (themeWithHex.atrioId as string) ?? "",
@@ -517,13 +519,13 @@ Deno.serve(async (req) => {
               ?.email as boolean | undefined) ?? true,
         },
       },
-      ...((templateNumber === 7 || templateNumber === 8 || templateNumber === 9) ? {
+      ...(usesAtrio ? {
         template7Capture: {
           whatsapp: themeWithHex.template7WhatsappEnabled === true,
         },
       } : {}),
       emailCapture: {
-        enabled: (templateNumber === 1 || templateNumber === 2) && themeWithHex.emailCaptureEnabled === true,
+        enabled: [1, 2, 10].includes(templateNumber) && themeWithHex.emailCaptureEnabled === true,
       },
       layout: {
         ctaPosition: (themeWithHex.ctaPosition as

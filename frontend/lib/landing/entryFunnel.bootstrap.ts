@@ -28,7 +28,7 @@ m.source=navigator.webdriver===true?'synthetic':m.source;
 w.__ENTRY_FUNNEL_METADATA__=Object.assign({},m);
 if(w.__entryFunnel||w.__ENTRY_FUNNEL_EARLY__)return;
 var uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-if(!uuid.test(c.landingId)||![1,2,3,4,5,6,7,8,9].includes(c.template))return;
+if(!uuid.test(c.landingId)||![1,2,3,4,5,6,7,8,9,10].includes(c.template))return;
 function id(){
   if(crypto.randomUUID)return crypto.randomUUID();
   var b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;

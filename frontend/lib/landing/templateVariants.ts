@@ -1,4 +1,4 @@
-import { TEMPLATE9_DEFAULTS } from "./template9";
+import { TEMPLATE9_DEFAULTS, TEMPLATE10_CTA_TEXT } from "./template9";
 import { defaultGatewayEntry } from "./gatewayEntry";
 import { DEFAULT_CONFIG } from "./mocks";
 import type {
@@ -153,6 +153,11 @@ export function switchLandingTemplate(
     template: nextTemplate,
     ...(config.gatewayEntryFollowsTemplate ? { gatewayEntry: defaultGatewayEntry(nextTemplate) } : {}),
     ...(nextTemplate === "template9" && !savedNextVariant ? { ...TEMPLATE9_DEFAULTS, template7WhatsappEnabled: false } : {}),
+    ...(nextTemplate === "template10" && !savedNextVariant ? {
+      ...TEMPLATE9_DEFAULTS,
+      ctaText: TEMPLATE10_CTA_TEXT,
+      socialProofEnabled: false,
+    } : {}),
     ...((config.template === "template7" || config.template === "template8" || config.template === "template9") && (nextTemplate !== "template7" && nextTemplate !== "template8" && nextTemplate !== "template9") ? {
       ctaDestination: savedNextVariant?.ctaDestination ?? DEFAULT_CONFIG.ctaDestination,
     } : {}),
