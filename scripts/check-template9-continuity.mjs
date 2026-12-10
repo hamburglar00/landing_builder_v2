@@ -37,9 +37,54 @@ function sameLayout(actual, reference, description) {
   }
 }
 
+async function checkTimedEntry(browser, renderPreparationPage, theme, entry, continueButtonEnabled) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    await page.clock.install();
+    let release;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const result = {
+      ...account,
+      entry_wait: { enabled: true, seconds: 60, continueButtonEnabled,
+        ...(continueButtonEnabled ? { template9Created: true } : {}) },
+    };
+    await context.route("**/*", async route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      if (pathname === "/prepare") return route.fulfill({ contentType: "text/html",
+        body: renderPreparationPage("p1.fixture", theme, "", { template9: entry, template9Layout: searchParams.get("t9") }) });
+      if (pathname === "/api/preparations/complete") {
+        await waiting;
+        return route.fulfill({ json: result });
+      }
+      if (pathname === "/start") return route.fulfill({ json: { ...result, redirect_url: "/entry",
+        entry_confirmation: "fixture", entry_id: "fixture" } });
+      if (pathname === "/api/session/recover") return route.fulfill({ json: { active: true, entry_confirmed: true, entry_id: "fixture" } });
+      if (pathname === "/entry") return route.fulfill({ body: "Entry ready" });
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto(gateway + "/prepare?t=p1.fixture&t9=1-390-844-34-326-250-640#creando-cuenta", { waitUntil: "domcontentloaded" });
+    const loading = await geometry(page, { cta: ".template9__loading-progress" });
+    const login = page.waitForResponse(response => new URL(response.url()).pathname === "/start");
+    release();
+    await login;
+    await page.locator('#state[data-view="account"] #status:empty').waitFor({ state: "attached" });
+    const progress = page.getByRole("progressbar");
+    assert.equal(await page.locator("#continue").isVisible(), continueButtonEnabled);
+    assert.equal(await progress.isVisible(), !continueButtonEnabled, "The waiting indicator should use the hidden CTA's space");
+    assert.equal(await page.locator("[data-entry-progress]").count(), 1);
+    sameLayout(await geometry(page, { cta: continueButtonEnabled ? "#continue" : ".template9__account-action" }), loading,
+      `timed entry (Continue ${continueButtonEnabled})`);
+    await page.clock.fastForward(60_000);
+    await page.waitForURL(gateway + "/entry");
+  } finally {
+    await context.close();
+  }
+}
+
 const common = { card: ".template9__card", logo: ".template9__logo" };
-let checks = 0;
 for (const engine of [chromium, webkit]) {
+  let checks = 0;
   const browser = await engine.launch();
   try {
     for (const { repo, code } of targets) {
@@ -56,7 +101,8 @@ for (const engine of [chromium, webkit]) {
         for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
           for (const whatsapp of [true, false]) for (const custom of !whatsapp && code === "ganamos_net" && viewport.width === 390 ? [false, true] : [false]) {
             const description = [engine.name(), skin ?? code, viewport.width, whatsapp, custom].join(" ");
-            const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
+            const context = await browser.newContext({ viewport, reducedMotion: "reduce",
+              ...(custom ? { isMobile: true, deviceScaleFactor: 2.625 } : {}) });
             const page = await context.newPage();
             let release;
             const wait = new Promise(resolve => { release = resolve; });
@@ -88,8 +134,13 @@ for (const engine of [chromium, webkit]) {
               if (whatsapp) Object.assign(reference, await geometry(page, { phone: "#template9-whatsapp" }));
               await page.evaluate(() => setEntryFormBusy(document.querySelector("[data-public-landing-cta]"), true, true));
               sameLayout(await geometry(page, { ...common, cta: "[data-template7-creating]" }), reference, description + " submit");
-              const layout = await page.evaluate(() => window.__T9_PREPARE_LAYOUT__());
+              let layout = await page.evaluate(() => window.__T9_PREPARE_LAYOUT__());
               assert.match(layout, /^1(?:-[0-9]+){6}$/);
+              if (custom) {
+                const [version, width, height, ...dimensions] = layout.split("-");
+                // Simulate a one-pixel difference between the reported viewport and the media query.
+                layout = [version, Number(width) + 1, Number(height) - 1, ...dimensions].join("-");
+              }
               await page.goto(gateway + "/prepare?t=p1.fixture&t9=" + layout + "#creando-cuenta", { waitUntil: "domcontentloaded" });
               sameLayout(await geometry(page, { ...common, cta: ".template9__loading-progress" }), reference, description + " loading");
               assert.equal(await page.locator(".template9__logo").getAttribute("src"), entry.logo);
@@ -106,12 +157,23 @@ for (const engine of [chromium, webkit]) {
               if (process.env.TEMPLATE9_ARTIFACT_DIR && engine.name() === "webkit" && code === "ganamos_net" && viewport.width === 390 && whatsapp) {
                 await page.screenshot({ path: resolve(process.env.TEMPLATE9_ARTIFACT_DIR, "template9-credenciales.png") });
               }
+              if (custom) {
+                const card = page.locator(".template9--preparation");
+                const measuredAction = () => card.evaluate(node => getComputedStyle(node).getPropertyValue("--t9-landed-action").trim());
+                assert.equal(await measuredAction(), `${Math.round(reference.cta.height * 10) / 10}px`, description);
+                await page.setViewportSize({ ...viewport, width: viewport.width + 3 });
+                assert.equal(await measuredAction(), "", description + " changed viewport");
+              }
               checks++;
             } finally {
               release();
               await context.close();
             }
           }
+        }
+        for (const continueButtonEnabled of [true, false]) {
+          await checkTimedEntry(browser, renderPreparationPage, theme, entry, continueButtonEnabled);
+          checks++;
         }
       }
     }
