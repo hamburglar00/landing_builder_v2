@@ -66,9 +66,12 @@ export function buildTemplate7FastRuntime(
         if (window.__T7_SET_FORM_BUSY__) window.__T7_SET_FORM_BUSY__(button,false);
         if (template7Transition) template7Transition.finish();`);
   source = replaceOnce(source, "      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params) {", `      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params) {
-        if (template7HasSavedName(atrioData)) {
+        ${isTemplate8 ? "" : `var earlyAccountAttempt = cfg.entryTemplate === 9 && template7AttemptContext && !template7HasSavedName(atrioData) && typeof crypto.randomUUID === "function"
+          ? (template7AttemptContext.earlyAccountAttempt || (template7AttemptContext.earlyAccountAttempt = crypto.randomUUID())) : undefined;
+        `}if (template7HasSavedName(atrioData)) {
           name = atrioData.existingName; promoCode = atrioData.promoCode;
         }`);
+  if (!isTemplate8) source = replaceOnce(source, "            experiment_cohort: window.__T9_ENTRY_COHORT__,", "            experiment_cohort: window.__T9_ENTRY_COHORT__,\n            early_account_attempt: earlyAccountAttempt,");
   source = replaceOnce(source, "      function processCtaClick(button, leadCaptureValues) {", `      function processCtaClick(button, leadCaptureValues) {
         if (template7UnavailableKey === template7DestinationKey()) return;
         var entryAttempt = template7EntryGeneration;`);

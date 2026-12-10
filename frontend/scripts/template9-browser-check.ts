@@ -156,6 +156,8 @@ async function main(){
           assert.equal(sent.name,'Martín');assert.equal(sent.advisor_id,advisor.atrioId);
           assert.equal(sent.entry_funnel.template,9);
           assert.equal(sent.attribution.target_provider,provider);
+          assert.match(sent.early_account_attempt,/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+          if(scenario==='retry')assert.equal(starts[0].payload.early_account_attempt,sent.early_account_attempt);
           let contactTimer:ReturnType<typeof setTimeout>|undefined;
           try{await Promise.race([contactReady,new Promise((_resolve,reject)=>{contactTimer=setTimeout(()=>reject(Error('Missing Contact')),5000)})])}finally{clearTimeout(contactTimer)}
           const contacts=beacons.length?beacons:requests.map(r=>r.payload.payload||r.payload).filter(p=>p.event_name==='Contact');

@@ -160,6 +160,7 @@ async function handleTemplate7StartInner(
   deps: StartDependencies,
   identity: ClientIdentity,
   accountReadyResponder?: AccountReadyResponder,
+  requireTemplate9 = false,
 ): Promise<Response> {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) return json({ error: "invalid_request" }, 415);
@@ -223,6 +224,7 @@ async function handleTemplate7StartInner(
       provider = candidateProvider;
     }
     const effectiveConfig = resolveEffectiveLandingConfig(landing.config, landing.landing_config);
+    if (requireTemplate9 && effectiveConfig.template !== "template9") return json({ error: "early_account_not_applicable" }, 400);
     const effectiveProvider = effectiveConfig.template === "template8" ? template8Provider(effectiveConfig, payload.card_index) : configuredTargetProvider(landing);
     if (effectiveProvider !== provider) return json({ error: "integration_pending" }, 503);
     const skinCode = configuredSkinCode(landing, provider, payload.card_index);
@@ -355,8 +357,9 @@ export async function handleTemplate7AccountWithIdentity(
   deps: StartDependencies,
   identity: ClientIdentity,
   responder: AccountReadyResponder,
+  requireTemplate9 = false,
 ): Promise<Response> {
-  const response = await handleTemplate7StartInner(request, deps, identity, responder);
+  const response = await handleTemplate7StartInner(request, deps, identity, responder, requireTemplate9);
   return withClientIdentityCookie(response,
     response.status === 429 ? { ...identity, needsCookie: false } : identity);
 }

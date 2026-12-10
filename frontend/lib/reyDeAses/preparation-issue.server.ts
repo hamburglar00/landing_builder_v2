@@ -1,5 +1,5 @@
 // Lightweight token issuance: no database, provider client, or account-creation imports.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type { StartRequest } from "./contracts";
 import { gatewayOriginFor } from "./gatewayOrigins";
@@ -24,9 +24,12 @@ export type PreparationClaims = {
   payload: StartRequest;
   identity: ClientIdentity;
   client_ip: string | null;
+  early_account_attempt?: string;
 };
 
 export type PreparationEnvironment = Record<string, string | undefined>;
+export type QueueEarlyAccount = (token: string, proof: string) => void;
+export const EARLY_ACCOUNT_HEADER = "x-template9-early-account";
 
 export function json(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -70,6 +73,10 @@ export function encryptionKey(env: PreparationEnvironment): Buffer {
     .digest();
 }
 
+export function earlyAccountProof(token: string, env: PreparationEnvironment) {
+  return createHmac("sha256", encryptionKey(env)).update("template9:early-account\n").update(token).digest("hex");
+}
+
 export function clientIp(request: Request): string | null {
   for (const header of ["x-vercel-forwarded-for", "cf-connecting-ip", "x-real-ip", "x-forwarded-for"]) {
     const first = (request.headers.get(header) || "").split(",")[0]?.trim() || "";
@@ -109,6 +116,7 @@ export function decryptClaims(token: string, env: PreparationEnvironment, now: n
       claims.expires_at - claims.issued_at !== TOKEN_TTL_SECONDS ||
       !parseTemplate7StartPayload(claims.payload) ||
       !claims.identity || !isDeviceId(claims.identity.deviceId) || typeof claims.identity.needsCookie !== "boolean" ||
+      (claims.early_account_attempt !== undefined && !isDeviceId(claims.early_account_attempt)) ||
       Reflect.get(claims, "demo_requested") === true ||
       (claims.client_ip !== null && !isIP(claims.client_ip))) {
     throw new Error("invalid token");
@@ -130,13 +138,19 @@ export async function handleTemplate7Prepare(
   request: Request,
   env: PreparationEnvironment = process.env,
   now = Date.now(),
+  queueEarlyAccount?: QueueEarlyAccount,
 ): Promise<Response> {
   const invalid = validJsonRequest(request);
   if (invalid) return invalid;
   const identity = getOrCreateClientIdentity(request);
   try {
-    const payload = parseTemplate7StartPayload(await readJson(request));
+    const body = await readJson(request);
+    const payload = parseTemplate7StartPayload(body);
     if (!payload) return withClientIdentityCookie(json({ error: "invalid_request" }, 400), identity);
+    const candidate = body && typeof body === "object" ? Reflect.get(body, "early_account_attempt") : undefined;
+    const earlyAttempt = queueEarlyAccount && env.TEMPLATE9_EARLY_ACCOUNT_ENABLED === "1" &&
+      !identity.needsCookie && !payload.card_index && isDeviceId(candidate)
+      ? candidate : undefined;
     const issuedAt = Math.floor(now / 1000);
     const token = encryptClaims({
       version: 1,
@@ -145,12 +159,17 @@ export async function handleTemplate7Prepare(
       payload,
       identity,
       client_ip: clientIp(request),
+      ...(earlyAttempt ? { early_account_attempt: earlyAttempt } : {}),
     }, env);
     const destination = new URL("/prepare", gatewayOrigin(payload, env));
     destination.searchParams.set("t", token);
     const skin = payload.attribution?.skin_code;
     if (payload.attribution?.target_provider === "multi_skin" && isMultiSkinCode(skin) && skin !== "ganamos_plus")
       destination.searchParams.set("skin", skin);
+    if (earlyAttempt) {
+      try { queueEarlyAccount!(token, earlyAccountProof(token, env)); }
+      catch { /* The gateway can still use this preparation. */ }
+    }
     return withClientIdentityCookie(json({ handoff_url: destination.toString() }, 200), identity);
   } catch {
     return withClientIdentityCookie(json({ error: "service_unavailable" }, 503), identity);

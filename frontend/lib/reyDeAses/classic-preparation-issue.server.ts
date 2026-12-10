@@ -1,7 +1,8 @@
 import { CLIENT_ID_COOKIE_NAME, isDeviceId } from "./clientIdentity.server";
-import { handleTemplate7Prepare, json, readJson, validJsonRequest, type PreparationEnvironment } from "./preparation-issue.server";
+import { handleTemplate7Prepare, json, readJson, validJsonRequest, type PreparationEnvironment, type QueueEarlyAccount } from "./preparation-issue.server";
 
 export { assignedExperiment } from "../landing/entryExperiments";
+export { EARLY_ACCOUNT_HEADER } from "./preparation-issue.server";
 
 /** Preserve the classic browser identity when issuing the same opaque preparation
  * used by Builder. This endpoint creates no player, provider account or session.
@@ -10,6 +11,7 @@ export async function handleClassicTemplate7Prepare(
   request: Request,
   env: PreparationEnvironment = process.env,
   now = Date.now(),
+  queueEarlyAccount?: QueueEarlyAccount,
 ): Promise<Response> {
   const invalid = validJsonRequest(request);
   if (invalid) return invalid;
@@ -28,5 +30,5 @@ export async function handleClassicTemplate7Prepare(
   headers.set("cookie", `${CLIENT_ID_COOKIE_NAME}=${deviceId}`);
   return handleTemplate7Prepare(new Request(request.url, {
     method: "POST", headers, body: JSON.stringify(body),
-  }), env, now);
+  }), env, now, queueEarlyAccount);
 }

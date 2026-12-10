@@ -6,7 +6,8 @@ import { isMultiSkinCode } from "../multi-skin-catalog";
 import { validateEntryFunnelContext, type EntryFunnelContext } from "../landing/entryFunnel";
 import { CLIENT_ID_COOKIE_NAME, isDeviceId } from "./clientIdentity.server";
 import { finalizeTemplate7PreparedStart, handleTemplate7AccountWithIdentity, handleTemplate7StartWithIdentity, productionDependencies, type StartDependencies, type Template7PreparedStart } from "./start.server";
-import { decryptClaims, encryptionKey, gatewayOrigin, json, readJson, requireSecret, TOKEN_TTL_SECONDS, MAX_TOKEN_LENGTH, type PreparationEnvironment } from "./preparation-issue.server";
+import { decryptClaims, EARLY_ACCOUNT_HEADER, earlyAccountProof, encryptionKey, gatewayOrigin, json, readJson, requireSecret, TOKEN_TTL_SECONDS, MAX_TOKEN_LENGTH, type PreparationEnvironment } from "./preparation-issue.server";
+import { runEarlyAccount, type EarlyAccountStore } from "./early-account.server";
 import { separatePreparationTiming } from "./performance.server";
 import { canonicalStartHandoffUrl } from "./handoff-url";
 export { handleTemplate7Prepare } from "./preparation-issue.server";
@@ -165,6 +166,7 @@ export async function handleTemplate7PreparationAccount(
   env: PreparationEnvironment = process.env,
   deps: StartDependencies = productionDependencies(),
   now = Date.now(),
+  earlyStore?: EarlyAccountStore,
 ): Promise<Response> {
   if (request.method !== "POST" || !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
     return json({ error: "invalid_request" }, 400);
@@ -173,14 +175,18 @@ export async function handleTemplate7PreparationAccount(
   try {
     const expected = requireSecret("TEMPLATE7_PREPARATION_API_KEY", env);
     const authorization = request.headers.get("authorization") || "";
-    if (!authorization.startsWith("Bearer ") || !sameSecret(authorization.slice(7), expected)) {
+    const earlyProof = request.headers.get(EARLY_ACCOUNT_HEADER);
+    if (!earlyProof && (!authorization.startsWith("Bearer ") || !sameSecret(authorization.slice(7), expected))) {
       return json({ error: "unauthorized" }, 401);
     }
     const data = await readJson(request, MAX_TOKEN_LENGTH + 128) as { token?: unknown };
     if (!data || typeof data !== "object" || typeof data.token !== "string") {
       return json({ error: "invalid_request" }, 400);
     }
+    if (earlyProof && !sameSecret(earlyProof, earlyAccountProof(data.token, env)))
+      return json({ error: "unauthorized" }, 401);
     const claims = decryptClaims(data.token, env, now);
+    if (earlyProof && !claims.early_account_attempt) return json({ error: "invalid_request" }, 400);
     diagnosticContext = validateEntryFunnelContext(claims.payload.entry_funnel, now, entryFunnelGatewayOrigins(env));
     const headers = new Headers({ "Content-Type": "application/json", Origin: "https://template7.internal" });
     for (const [field, value] of Object.entries(entryRequestTrace(request))) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
@@ -192,7 +198,7 @@ export async function handleTemplate7PreparationAccount(
       headers,
       body: JSON.stringify(claims.payload),
     });
-    const result = await handleTemplate7AccountWithIdentity(
+    const prepare = () => handleTemplate7AccountWithIdentity(
       internalRequest,
       deps,
       claims.identity,
@@ -215,7 +221,12 @@ export async function handleTemplate7PreparationAccount(
         }
         return response;
       },
+      Boolean(earlyProof),
     );
+    const result = claims.early_account_attempt
+      ? await runEarlyAccount(claims, env, Boolean(earlyProof), prepare, request.signal, earlyStore)
+        .catch(() => json({ error: "preparation_unavailable", retryable: true }, 503))
+      : await prepare();
     separatePreparationTiming(result.headers);
     if (!result.ok && diagnosticContext) {
       // Diagnostics originate in the authenticated, decrypted preparation. No token/name is returned.

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
 import { readEarlyWallet } from "../lib/reyDeAses/integrations.server";
+import { EARLY_ACCOUNT_HEADER } from "../lib/reyDeAses/preparation-issue.server";
+import { handleClassicTemplate7Prepare } from "../lib/reyDeAses/classic-preparation-issue.server";
+import type { EarlyAccountStore } from "../lib/reyDeAses/early-account.server";
 import type { StartDependencies } from "../lib/reyDeAses/start.server";
 import {
   handleTemplate7PreparationAccount,
@@ -107,6 +112,137 @@ async function prepareToken(): Promise<string> {
   assert.doesNotMatch(token, /"(?:form_name|landing_slug|password)"\s*:/);
   return token;
 }
+
+test("T9 issuer starts once before the gateway arrives and only delivers the encrypted result to one gateway request", { timeout: 25_000 }, async t => {
+  const at = Date.now();
+  const earlyEnv = { ...env, TEMPLATE9_EARLY_ACCOUNT_ENABLED: "1" };
+  const attempt = "99999999-9999-4999-8999-999999999999";
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
+  await db.exec(await readFile(new URL("../../supabase/migrations/20261210143000_template9_early_account.sql", import.meta.url), "utf8"));
+  assert.deepEqual((await db.query(`
+    select has_table_privilege('anon','public.template9_early_account_jobs','SELECT') as exposed,
+           has_function_privilege('authenticated','public.claim_template9_early_account(text,uuid,timestamptz,boolean)','EXECUTE') as claim
+  `)).rows, [{ exposed: false, claim: false }]);
+
+  const pending = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const continueAccount = Promise.withResolvers<void>();
+  const store: EarlyAccountStore = {
+    async claim(job) {
+      const { rows } = await db.query<{ result: Awaited<ReturnType<EarlyAccountStore["claim"]>> }>(
+        "select public.claim_template9_early_account($1,$2,$3,$4) as result",
+        [job.key, job.worker, job.expires, job.early]);
+      const result = rows[0].result;
+      if (!job.early && result.state === "pending") pending.resolve();
+      return result;
+    },
+    async finish(job, sealed, delivered) {
+      await db.query("select public.finish_template9_early_account($1,$2,$3,$4)",
+        [job.key, job.worker, sealed, delivered]);
+    },
+  };
+  const trace = { links: 0, handoffs: 0 };
+  const ds = deps(trace);
+  const loadLanding = ds.db.landing;
+  ds.db.landing = async id => {
+    const row = (await loadLanding(id))!;
+    return { ...row, config: { ...(row.config as object), template: "template9", gatewayEntry: { mode: "credentials_manual", seconds: 4 } },
+      landing_config: { layout: { template: 9 }, gatewayEntry: { mode: "credentials_manual", seconds: 4 } } };
+  };
+  let resolves = 0;
+  ds.resolveAccount = async () => {
+    resolves++;
+    const created = resolves === 1;
+    started.resolve();
+    await continueAccount.promise;
+    return { username: "player", password: "secret", platform: "rey_de_ases", created };
+  };
+  const accountRequest = (token: string, proof?: string) => new Request("https://issuer.test/account", {
+    method: "POST", headers: {
+      "Content-Type": "application/json",
+      ...(proof ? { [EARLY_ACCOUNT_HEADER]: proof } : { Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}` }),
+    },
+    body: JSON.stringify({ token }),
+  });
+  const request = (cookie: boolean, attemptId = attempt) => new Request("https://issuer.test/api/template7/prepare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: `lb_cid=${deviceId}` } : {}) },
+    body: JSON.stringify({ ...payload, device_id: deviceId, early_account_attempt: attemptId }),
+  });
+  let queued: { token: string; proof: string } | undefined;
+  const queue = (token: string, proof: string) => { queued = { token, proof }; };
+  await handleTemplate7Prepare(request(false), earlyEnv, at, queue);
+  assert.equal(queued, undefined, "a lost first identity cookie must not orphan an account");
+  await handleClassicTemplate7Prepare(request(false), { ...earlyEnv, TEMPLATE9_EARLY_ACCOUNT_ENABLED: "0" }, at, queue);
+  assert.equal(queued, undefined);
+  const issued = await handleClassicTemplate7Prepare(request(false), earlyEnv, at, queue);
+  const token = new URL((await issued.json()).handoff_url).searchParams.get("t")!;
+  assert.equal(queued!.token, token);
+  assert.equal((await handleTemplate7PreparationAccount(accountRequest(token, "bad-proof"), earlyEnv, ds, at, store)).status, 401);
+  const early = handleTemplate7PreparationAccount(accountRequest(token, queued!.proof), earlyEnv, ds, at, store);
+  await started.promise;
+
+  // A retry can reissue the ciphertext. Both issuers share this signed attempt.
+  const second = await handleTemplate7Prepare(request(true), earlyEnv, at + 100, queue);
+  const newToken = new URL((await second.json()).handoff_url).searchParams.get("t")!;
+  assert.notEqual(newToken, token);
+  const gateway = handleTemplate7PreparationAccount(accountRequest(newToken), earlyEnv, ds, at + 200, store);
+  await pending.promise;
+  assert.equal(resolves, 1);
+  continueAccount.resolve();
+  const earlyResponse = await early;
+  assert.equal(earlyResponse.status, 202);
+  assert.deepEqual(await earlyResponse.json(), {});
+  const result = await gateway;
+  const account = await result.json();
+  assert.equal(result.status, 200);
+  assert.equal(account.password, "secret");
+  assert.match(result.headers.get("Server-Timing") || "", /desc="created"/);
+  assert.deepEqual(trace, { links: 1, handoffs: 1 });
+  assert.equal(resolves, 1);
+  assert.deepEqual((await db.query("select delivered, sealed_result from public.template9_early_account_jobs")).rows,
+    [{ delivered: true, sealed_result: null }]);
+
+  // Reloads follow live recovery for the same signed identity. The consumed
+  // account-creation response never sends credentials a second time.
+  const recovered = await handleTemplate7PreparationAccount(accountRequest(newToken), earlyEnv, ds, at + 300, store);
+  assert.equal(recovered.status, 200);
+  const recovery = await recovered.json();
+  assert.equal(recovery.username, account.username);
+  assert.equal(recovery.account_created, false);
+  assert.equal(recovery.password, undefined);
+
+  // If the worker finishes first the database only holds encrypted material.
+  const finished = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000001"), earlyEnv, at, queue);
+  const finishedToken = new URL((await finished.json()).handoff_url).searchParams.get("t")!;
+  ds.resolveAccount = async () => ({ username: "newplayer", password: "secret", platform: "rey_de_ases", created: true });
+  assert.equal((await handleTemplate7PreparationAccount(accountRequest(finishedToken, queued!.proof), earlyEnv, ds, at, store)).status, 202);
+  const encrypted = (await db.query<{sealed_result: string}>("select sealed_result from public.template9_early_account_jobs where sealed_result is not null")).rows;
+  assert.equal(encrypted.length, 1);
+  assert.match(encrypted[0].sealed_result, /^[a-zA-Z0-9_-]+$/);
+  assert.doesNotMatch(encrypted[0].sealed_result, /"password"|"newplayer"/);
+  const ready = await handleTemplate7PreparationAccount(accountRequest(finishedToken), earlyEnv, ds, at, store);
+  assert.equal((await ready.json()).username, "newplayer");
+  assert.deepEqual(trace, { links: 3, handoffs: 3 });
+
+  // A signed attempt cannot cause a different published template to register early.
+  const wrongTemplate = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000002"), earlyEnv, at, queue);
+  const wrongToken = new URL((await wrongTemplate.json()).handoff_url).searchParams.get("t")!;
+  assert.equal((await handleTemplate7PreparationAccount(accountRequest(wrongToken, queued!.proof), earlyEnv, deps(trace), at, store)).status, 202);
+  assert.deepEqual(trace, { links: 3, handoffs: 3 });
+
+  // An early rejection keeps the original status and Retry-After for the gateway.
+  const rejected = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000003"), earlyEnv, at, queue);
+  const rejectedToken = new URL((await rejected.json()).handoff_url).searchParams.get("t")!;
+  ds.allowStart = async () => false;
+  assert.equal((await handleTemplate7PreparationAccount(accountRequest(rejectedToken, queued!.proof), earlyEnv, ds, at, store)).status, 202);
+  ds.allowStart = async () => { throw new Error("The gateway must reuse the first result."); };
+  const limited = await handleTemplate7PreparationAccount(accountRequest(rejectedToken), earlyEnv, ds, at, store);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("Retry-After"), "10");
+});
 
 test("failed account preparation preserves only validated diagnostics and Retry-After", async () => {
   const at = Date.now();
