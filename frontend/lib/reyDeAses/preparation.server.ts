@@ -1,7 +1,7 @@
 import { readEarlyWallet } from "./integrations.server";
-import { entryRequestTrace } from "../landing/entryFunnel.server";
+import { entryLogTrace, entryRequestTrace } from "../landing/entryFunnel.server";
 import { entryFunnelGatewayOrigins } from "../landing/entryFunnel.origins.server";
-import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { isMultiSkinCode } from "../multi-skin-catalog";
 import { validateEntryFunnelContext, type EntryFunnelContext } from "../landing/entryFunnel";
 import { CLIENT_ID_COOKIE_NAME, isDeviceId } from "./clientIdentity.server";
@@ -171,6 +171,7 @@ export async function handleTemplate7PreparationAccount(
   if (request.method !== "POST" || !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
     return json({ error: "invalid_request" }, 400);
   }
+  const started = performance.now();
   let diagnosticContext: EntryFunnelContext | null = null;
   try {
     const expected = requireSecret("TEMPLATE7_PREPARATION_API_KEY", env);
@@ -186,10 +187,17 @@ export async function handleTemplate7PreparationAccount(
     if (earlyProof && !sameSecret(earlyProof, earlyAccountProof(data.token, env)))
       return json({ error: "unauthorized" }, 401);
     const claims = decryptClaims(data.token, env, now);
-    if (earlyProof && !claims.early_account_attempt) return json({ error: "invalid_request" }, 400);
+    const attemptId = claims.early_account_attempt;
+    if (earlyProof && !attemptId) return json({ error: "invalid_request" }, 400);
     diagnosticContext = validateEntryFunnelContext(claims.payload.entry_funnel, now, entryFunnelGatewayOrigins(env));
+    // Each worker has its own request ID. The signed attempt joins its
+    // provisioning trace with the gateway's distinct navigation and request.
+    const trace = {
+      ...entryRequestTrace(request, diagnosticContext),
+      ...(earlyProof ? { request_id: randomUUID() } : {}),
+    };
     const headers = new Headers({ "Content-Type": "application/json", Origin: "https://template7.internal" });
-    for (const [field, value] of Object.entries(entryRequestTrace(request))) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
+    for (const [field, value] of Object.entries(trace)) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));
     if (claims.client_ip) headers.set("X-Vercel-Forwarded-For", claims.client_ip);
@@ -212,28 +220,51 @@ export async function handleTemplate7PreparationAccount(
         handoff_url: handoff.handoff_url,
       }, 200);
     };
-    const prepare = () => handleTemplate7AccountWithIdentity(
-      internalRequest,
-      deps,
-      claims.identity,
-      // The account can outlive a gateway handoff. Issue the handoff only
-      // after the gateway requests the saved account.
-      prepared => earlyProof
-        ? Promise.resolve(json({ continuation_token: encryptContinuation(prepared, env, Math.max(now, claims.issued_at * 1000)) }, 200))
-        : completeAccount(prepared),
-      Boolean(earlyProof),
-    );
+    let resolution: "live" | "saved" | "none" = "none";
+    let accountStatus: number | undefined;
+    const prepare = async () => {
+      resolution = "live";
+      const response = await handleTemplate7AccountWithIdentity(
+        internalRequest,
+        deps,
+        claims.identity,
+        // The account can outlive a gateway handoff. Issue the handoff only
+        // after the gateway requests the saved account.
+        prepared => earlyProof
+          ? Promise.resolve(json({ continuation_token: encryptContinuation(prepared, env, Math.max(now, claims.issued_at * 1000)) }, 200))
+          : completeAccount(prepared),
+        Boolean(earlyProof),
+      );
+      accountStatus = response.status;
+      return response;
+    };
     const deliver = async (saved: Response) => {
+      resolution = "saved";
+      if (!saved.ok) return saved;
       const body = await saved.json() as { continuation_token: string };
       const { prepared } = decryptContinuation(body.continuation_token, env, now);
-      prepared.diagnosticTrace = entryRequestTrace(request, prepared.entryFunnel);
+      prepared.diagnosticTrace = trace;
       const response = await completeAccount(prepared);
       return new Response(response.body, { status: response.status, headers: saved.headers });
     };
-    const result = claims.early_account_attempt
+    const result = attemptId
       ? await runEarlyAccount(claims, env, Boolean(earlyProof), prepare, deliver, request.signal, earlyStore)
         .catch(() => json({ error: "preparation_unavailable", retryable: true }, 503))
       : await prepare();
+    if (attemptId) {
+      console.info(JSON.stringify({
+        ...entryLogTrace(trace),
+        source: "landing_builder.performance",
+        flow: "template9_early_account",
+        stage: earlyProof ? "issuer" : "gateway",
+        early_account_attempt_id: attemptId,
+        resolution,
+        started_at_ms: now,
+        duration_ms: Math.round(performance.now() - started),
+        http_status: result.status,
+        account_status: accountStatus,
+      }));
+    }
     separatePreparationTiming(result.headers);
     if (!result.ok && diagnosticContext) {
       // Diagnostics originate in the authenticated, decrypted preparation. No token/name is returned.

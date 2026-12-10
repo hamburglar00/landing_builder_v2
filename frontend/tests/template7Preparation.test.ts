@@ -117,6 +117,14 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const at = Date.now();
   const earlyEnv = { ...env, TEMPLATE9_EARLY_ACCOUNT_ENABLED: "1" };
   const attempt = "99999999-9999-4999-8999-999999999999";
+  const navigationId = "a0000000-0000-4000-8000-000000000002";
+  const gatewayRequestId = "a0000000-0000-4000-8000-000000000003";
+  const accountLogs: Array<Record<string, unknown>> = [];
+  t.mock.method(console, "info", (entry: unknown) => {
+    if (typeof entry === "string" && entry.includes('"flow":"template9_early_account"')) {
+      accountLogs.push(JSON.parse(entry));
+    }
+  });
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
@@ -161,9 +169,11 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
       landing_config: { layout: { template: 9 }, gatewayEntry: { mode: "credentials_manual", seconds: 4 } } };
   };
   let resolves = 0;
-  ds.resolveAccount = async () => {
+  let provisioningRequestId: string | undefined;
+  ds.resolveAccount = async request => {
     resolves++;
     const created = resolves === 1;
+    if (created) provisioningRequestId = request.request_id;
     started.resolve();
     await continueAccount.promise;
     return { username: "player", password: "secret", platform: "rey_de_ases", created };
@@ -171,7 +181,11 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const accountRequest = (token: string, proof?: string) => new Request("https://issuer.test/account", {
     method: "POST", headers: {
       "Content-Type": "application/json",
-      ...(proof ? { [EARLY_ACCOUNT_HEADER]: proof } : { Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}` }),
+      ...(proof ? { [EARLY_ACCOUNT_HEADER]: proof } : {
+        Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}`,
+        "x-entry-navigation-id": navigationId,
+        "x-entry-request-id": gatewayRequestId,
+      }),
     },
     body: JSON.stringify({ token }),
   });
@@ -216,6 +230,18 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.match(result.headers.get("Server-Timing") || "", /desc="created"/);
   assert.deepEqual(trace, { links: 1, handoffs: 1 });
   assert.equal(resolves, 1);
+  const issuerLog = accountLogs.find(log => log.stage === "issuer");
+  const gatewayLog = accountLogs.find(log => log.stage === "gateway");
+  assert.equal(issuerLog?.early_account_attempt_id, attempt);
+  assert.equal(gatewayLog?.early_account_attempt_id, attempt);
+  assert.match(String(provisioningRequestId), /^[a-f0-9-]{36}$/);
+  assert.equal(issuerLog?.request_id, provisioningRequestId);
+  assert.notEqual(issuerLog?.request_id, gatewayRequestId);
+  assert.equal(gatewayLog?.request_id, gatewayRequestId);
+  assert.equal(gatewayLog?.navigation_id, navigationId);
+  assert.equal(gatewayLog?.resolution, "saved");
+  assert.equal(gatewayLog?.started_at_ms, at + 200);
+  assert.doesNotMatch(JSON.stringify(accountLogs), /password|secret|continuation_token|p1\./);
   assert.deepEqual((await db.query("select delivered, sealed_result from public.template9_early_account_jobs")).rows,
     [{ delivered: true, sealed_result: null }]);
   t.mock.timers.reset();
@@ -277,6 +303,29 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const limited = await handleTemplate7PreparationAccount(accountRequest(rejectedToken), earlyEnv, ds, at, store);
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get("Retry-After"), "10");
+  assert.equal(accountLogs.at(-1)?.resolution, "saved");
+
+  // A temporary error from the issuer must release the job, not replay the
+  // error to the gateway. Its request can finish the same attempt.
+  const failureAttempt = "b0000000-0000-4000-8000-000000000005";
+  const failed = await handleTemplate7Prepare(request(true, failureAttempt), earlyEnv, at, queue);
+  const failedToken = new URL((await failed.json()).handoff_url).searchParams.get("t")!;
+  ds.allowStart = async () => true;
+  let transientAttempts = 0;
+  ds.resolveAccount = async () => {
+    if (++transientAttempts === 1) throw new Error("temporary provider error");
+    return { username: "retried", password: "secret", platform: "rey_de_ases", created: true };
+  };
+  const failureAck = await handleTemplate7PreparationAccount(accountRequest(failedToken, queued!.proof), earlyEnv, ds, at, store);
+  assert.equal(failureAck.status, 202);
+  const retried = await handleTemplate7PreparationAccount(accountRequest(failedToken), earlyEnv, ds, at, store);
+  assert.equal(retried.status, 200);
+  assert.equal((await retried.json()).username, "retried");
+  assert.equal(transientAttempts, 2);
+  const failureLogs = accountLogs.filter(log => log.early_account_attempt_id === failureAttempt);
+  assert.deepEqual(failureLogs.map(log => [log.stage, log.resolution, log.account_status]), [
+    ["issuer", "live", 503], ["gateway", "live", 200],
+  ]);
 
   // An issuer that stopped without finishing leaves only a brief lease. The
   // gateway claims the same job and an expired worker cannot overwrite it.

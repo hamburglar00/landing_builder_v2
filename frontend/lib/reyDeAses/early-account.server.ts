@@ -108,13 +108,13 @@ export async function runEarlyAccount(
       try {
         if (claim.state === "ready") {
           const saved = unseal(claim.sealed, job, key);
-          const response = saved.ok ? await deliver(saved) : saved;
+          const response = await deliver(saved);
           if (!(await store.finish(job, null, true))) throw new Error("Early account lease lost");
           delivered = true;
           return response;
         }
         const response = await prepare();
-        if (early && response.status !== 400) sealed = await seal(response, job, key);
+        if (early && (response.ok || response.status === 429)) sealed = await seal(response, job, key);
         if (!early && response.ok) delivered = true;
         return early ? accepted() : response;
       } finally {
