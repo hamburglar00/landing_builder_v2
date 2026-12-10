@@ -198,33 +198,40 @@ export async function handleTemplate7PreparationAccount(
       headers,
       body: JSON.stringify(claims.payload),
     });
+    const completeAccount = async (prepared: Template7PreparedStart) => {
+      // All gateways already accept a ready handoff and skip /finalize.
+      const handoff = await finalizeTemplate7PreparedStart(prepared, deps);
+      const continuationToken = encryptContinuation({ ...prepared, completedHandoff: handoff }, env, now);
+      return json({
+        username: prepared.account.username,
+        account_created: prepared.account.created,
+        ...(prepared.experiment ? { entry_experiment: prepared.experiment } : {}),
+        ...(prepared.newAccountCredentials ? { password: prepared.account.password } : {}),
+        ...(prepared.entryFunnel ? { entry_funnel: prepared.entryFunnel } : {}),
+        continuation_token: continuationToken,
+        handoff_url: handoff.handoff_url,
+      }, 200);
+    };
     const prepare = () => handleTemplate7AccountWithIdentity(
       internalRequest,
       deps,
       claims.identity,
-      async (prepared) => {
-        // Complete the independent link + handoff work on the same server trip.
-        // All gateways already accept a ready handoff and skip /finalize.
-        const handoff = await finalizeTemplate7PreparedStart(prepared, deps);
-        const continuationToken = encryptContinuation({ ...prepared, completedHandoff: handoff }, env, now);
-        const response = json({
-          username: prepared.account.username,
-          account_created: prepared.account.created,
-          ...(prepared.experiment ? { entry_experiment: prepared.experiment } : {}),
-          ...(prepared.newAccountCredentials ? { password: prepared.account.password } : {}),
-          ...(prepared.entryFunnel ? { entry_funnel: prepared.entryFunnel } : {}),
-          continuation_token: continuationToken,
-          handoff_url: handoff.handoff_url,
-        }, 200);
-        if (Number.isSafeInteger(prepared.accountResolutionMs) && Number(prepared.accountResolutionMs) >= 0) {
-          response.headers.set('Server-Timing', `t7-account;dur=${prepared.accountResolutionMs};desc="${prepared.account.created ? 'created' : 'recovered'}"`);
-        }
-        return response;
-      },
+      // The account can outlive a gateway handoff. Issue the handoff only
+      // after the gateway requests the saved account.
+      prepared => earlyProof
+        ? Promise.resolve(json({ continuation_token: encryptContinuation(prepared, env, Math.max(now, claims.issued_at * 1000)) }, 200))
+        : completeAccount(prepared),
       Boolean(earlyProof),
     );
+    const deliver = async (saved: Response) => {
+      const body = await saved.json() as { continuation_token: string };
+      const { prepared } = decryptContinuation(body.continuation_token, env, now);
+      prepared.diagnosticTrace = entryRequestTrace(request, prepared.entryFunnel);
+      const response = await completeAccount(prepared);
+      return new Response(response.body, { status: response.status, headers: saved.headers });
+    };
     const result = claims.early_account_attempt
-      ? await runEarlyAccount(claims, env, Boolean(earlyProof), prepare, request.signal, earlyStore)
+      ? await runEarlyAccount(claims, env, Boolean(earlyProof), prepare, deliver, request.signal, earlyStore)
         .catch(() => json({ error: "preparation_unavailable", retryable: true }, 503))
       : await prepare();
     separatePreparationTiming(result.headers);

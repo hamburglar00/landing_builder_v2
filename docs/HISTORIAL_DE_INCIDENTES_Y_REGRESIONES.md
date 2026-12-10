@@ -13,6 +13,12 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder — recuperación del alta adelantada de Template 9
+
+**10/12/2026, Argentina.** El lote local iniciado en `5d855516` dejaba de entregar la clave si el gateway llegaba más de 15 segundos después de terminar el alta. Un proceso interrumpido también podía conservar la reserva durante 50 segundos, por encima de los 34 segundos de espera del servidor. La migración original reprodujo ambos plazos en PGlite.
+
+La misma migración conserva el resultado cifrado hasta el vencimiento del pase inicial y permite recuperar una reserva 12 segundos después de su última renovación. El gateway genera el enlace de entrada al recibir el resultado. PGlite y la prueba del servidor cubren la llegada a los 125 segundos, un fallo al generar el enlace seguido de un reintento, la renovación y la toma de control de una reserva vencida. Los cuatro gateways aprobaron las pruebas focalizadas de ingreso. El lote sigue local y requiere aplicar la migración antes de habilitar el alta adelantada.
+
 ## Builder — hito de usuario de WhatsApp rechazado antes de CAPI
 
 **06/12/2026, Argentina.** API2 recibió HTTP 503 de Builder al enviar `PLAYER_USERNAME`. En 24 horas, el receptor registró 5.859 respuestas 503 con `tracking_http_503` distribuidas entre 189 identificadores de evento. La marca `requested` se guardaba antes del fallo. La lectura usada para preparar CAPI pedía `workspace_currency` a `public.conversions`, donde la columna se llama `currency`. En `conversion_inbox` sí existe `workspace_currency`. La consulta fallaba antes de llamar a Meta. La etiqueta `UNKNOWN` proviene del logger y el prefijo `PurchaseTracking` identifica el transporte compartido.

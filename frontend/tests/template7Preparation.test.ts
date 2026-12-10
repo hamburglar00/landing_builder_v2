@@ -123,12 +123,14 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   await db.exec(await readFile(new URL("../../supabase/migrations/20261210143000_template9_early_account.sql", import.meta.url), "utf8"));
   assert.deepEqual((await db.query(`
     select has_table_privilege('anon','public.template9_early_account_jobs','SELECT') as exposed,
-           has_function_privilege('authenticated','public.claim_template9_early_account(text,uuid,timestamptz,boolean)','EXECUTE') as claim
-  `)).rows, [{ exposed: false, claim: false }]);
+           has_function_privilege('authenticated','public.claim_template9_early_account(text,uuid,timestamptz,boolean)','EXECUTE') as claim,
+           has_function_privilege('authenticated','public.renew_template9_early_account(text,uuid)','EXECUTE') as renew
+  `)).rows, [{ exposed: false, claim: false, renew: false }]);
 
   const pending = Promise.withResolvers<void>();
   const started = Promise.withResolvers<void>();
   const continueAccount = Promise.withResolvers<void>();
+  const firstRenewal = Promise.withResolvers<boolean>();
   const store: EarlyAccountStore = {
     async claim(job) {
       const { rows } = await db.query<{ result: Awaited<ReturnType<EarlyAccountStore["claim"]>> }>(
@@ -138,9 +140,16 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
       if (!job.early && result.state === "pending") pending.resolve();
       return result;
     },
+    async renew(job) {
+      const result = await db.query<{ renewed: boolean }>(
+        "select public.renew_template9_early_account($1,$2) as renewed", [job.key, job.worker]);
+      firstRenewal.resolve(result.rows[0].renewed);
+      return result.rows[0].renewed;
+    },
     async finish(job, sealed, delivered) {
-      await db.query("select public.finish_template9_early_account($1,$2,$3,$4)",
+      const result = await db.query<{ finished: boolean }>("select public.finish_template9_early_account($1,$2,$3,$4) as finished",
         [job.key, job.worker, sealed, delivered]);
+      return result.rows[0].finished;
     },
   };
   const trace = { links: 0, handoffs: 0 };
@@ -181,8 +190,13 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const token = new URL((await issued.json()).handoff_url).searchParams.get("t")!;
   assert.equal(queued!.token, token);
   assert.equal((await handleTemplate7PreparationAccount(accountRequest(token, "bad-proof"), earlyEnv, ds, at, store)).status, 401);
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const early = handleTemplate7PreparationAccount(accountRequest(token, queued!.proof), earlyEnv, ds, at, store);
   await started.promise;
+  await db.exec("update public.template9_early_account_jobs set lease_until = clock_timestamp() + interval '2 seconds'");
+  t.mock.timers.tick(4000);
+  assert.equal(await firstRenewal.promise, true);
+  assert.deepEqual((await db.query("select lease_until > clock_timestamp() + interval '8 seconds' as extended from public.template9_early_account_jobs")).rows, [{ extended: true }]);
 
   // A retry can reissue the ciphertext. Both issuers share this signed attempt.
   const second = await handleTemplate7Prepare(request(true), earlyEnv, at + 100, queue);
@@ -204,6 +218,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.equal(resolves, 1);
   assert.deepEqual((await db.query("select delivered, sealed_result from public.template9_early_account_jobs")).rows,
     [{ delivered: true, sealed_result: null }]);
+  t.mock.timers.reset();
 
   // Reloads follow live recovery for the same signed identity. The consumed
   // account-creation response never sends credentials a second time.
@@ -219,19 +234,39 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const finishedToken = new URL((await finished.json()).handoff_url).searchParams.get("t")!;
   ds.resolveAccount = async () => ({ username: "newplayer", password: "secret", platform: "rey_de_ases", created: true });
   assert.equal((await handleTemplate7PreparationAccount(accountRequest(finishedToken, queued!.proof), earlyEnv, ds, at, store)).status, 202);
+  assert.deepEqual(trace, { links: 2, handoffs: 2 }, "do not mint a handoff before the gateway arrives");
   const encrypted = (await db.query<{sealed_result: string}>("select sealed_result from public.template9_early_account_jobs where sealed_result is not null")).rows;
   assert.equal(encrypted.length, 1);
   assert.match(encrypted[0].sealed_result, /^[a-zA-Z0-9_-]+$/);
   assert.doesNotMatch(encrypted[0].sealed_result, /"password"|"newplayer"/);
-  const ready = await handleTemplate7PreparationAccount(accountRequest(finishedToken), earlyEnv, ds, at, store);
-  assert.equal((await ready.json()).username, "newplayer");
-  assert.deepEqual(trace, { links: 3, handoffs: 3 });
+  // The first request arrives after the old result TTL and an example 120 s
+  // handoff TTL. A failed handoff must leave the saved account for its retry.
+  await db.exec("update public.template9_early_account_jobs set lease_until = clock_timestamp() - interval '110 seconds' where sealed_result is not null");
+  ds.resolveAccount = async () => { throw new Error("The gateway must use the saved account."); };
+  const createHandoff = ds.createHandoff;
+  ds.createHandoff = async () => { throw new Error("Temporary gateway failure"); };
+  const late = at + 125_000;
+  assert.equal((await handleTemplate7PreparationAccount(accountRequest(finishedToken), earlyEnv, ds, late, store)).status, 503);
+  ds.createHandoff = async (...args) => {
+    // A gateway that claimed a valid result can finish an in-flight response
+    // when the preparation expires during the handoff.
+    await db.exec("update public.template9_early_account_jobs set expires_at = clock_timestamp() - interval '1 second' where sealed_result is not null");
+    return createHandoff(...args);
+  };
+  const ready = await handleTemplate7PreparationAccount(accountRequest(finishedToken), earlyEnv, ds, at + 299_000, store);
+  ds.createHandoff = createHandoff;
+  const lateAccount = await ready.json();
+  assert.equal(lateAccount.username, "newplayer");
+  assert.equal(lateAccount.account_created, true);
+  assert.equal(lateAccount.password, "secret");
+  assert.equal(lateAccount.handoff_url, "https://gateway.example.com/start?t=handoff");
+  assert.deepEqual(trace, { links: 4, handoffs: 3 });
 
   // A signed attempt cannot cause a different published template to register early.
   const wrongTemplate = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000002"), earlyEnv, at, queue);
   const wrongToken = new URL((await wrongTemplate.json()).handoff_url).searchParams.get("t")!;
   assert.equal((await handleTemplate7PreparationAccount(accountRequest(wrongToken, queued!.proof), earlyEnv, deps(trace), at, store)).status, 202);
-  assert.deepEqual(trace, { links: 3, handoffs: 3 });
+  assert.deepEqual(trace, { links: 4, handoffs: 3 });
 
   // An early rejection keeps the original status and Retry-After for the gateway.
   const rejected = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000003"), earlyEnv, at, queue);
@@ -242,6 +277,37 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const limited = await handleTemplate7PreparationAccount(accountRequest(rejectedToken), earlyEnv, ds, at, store);
   assert.equal(limited.status, 429);
   assert.equal(limited.headers.get("Retry-After"), "10");
+
+  // An issuer that stopped without finishing leaves only a brief lease. The
+  // gateway claims the same job and an expired worker cannot overwrite it.
+  const stopped = await handleTemplate7Prepare(request(true, "b0000000-0000-4000-8000-000000000004"), earlyEnv, at, queue);
+  const stoppedToken = new URL((await stopped.json()).handoff_url).searchParams.get("t")!;
+  ds.allowStart = async () => true;
+  let takeoverCount = 0;
+  ds.resolveAccount = async () => {
+    takeoverCount++;
+    return { username: "resumed", password: "secret", platform: "rey_de_ases", created: true };
+  };
+  const abandonedWorker = "a0000000-0000-4000-8000-000000000001";
+  const takeoverStore: EarlyAccountStore = {
+    ...store,
+    async claim(job) {
+      const abandoned = { ...job, worker: abandonedWorker, early: true };
+      assert.deepEqual(await store.claim(abandoned), { state: "claimed" });
+      assert.deepEqual((await db.query(
+        "select lease_until <= clock_timestamp() + interval '12 seconds' as brief from public.template9_early_account_jobs where worker_id = $1", [abandonedWorker]
+      )).rows, [{ brief: true }]);
+      await db.query("update public.template9_early_account_jobs set lease_until = clock_timestamp() - interval '1 second' where job_key = $1", [job.key]);
+      assert.equal(await store.renew(abandoned), false);
+      const resumed = await store.claim(job);
+      assert.equal(await store.finish(abandoned, "late result", false), false);
+      return resumed;
+    },
+  };
+  const takenOver = await handleTemplate7PreparationAccount(accountRequest(stoppedToken), earlyEnv, ds, at, takeoverStore);
+  assert.equal(takenOver.status, 200);
+  assert.equal((await takenOver.json()).username, "resumed");
+  assert.equal(takeoverCount, 1);
 });
 
 test("failed account preparation preserves only validated diagnostics and Retry-After", async () => {

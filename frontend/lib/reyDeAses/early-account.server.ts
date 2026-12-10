@@ -8,8 +8,12 @@ type Job = { key: string; worker: string; expires: string; early: boolean };
 
 export type EarlyAccountStore = {
   claim(job: Job): Promise<Claim>;
-  finish(job: Job, sealed: string | null, delivered: boolean): Promise<void>;
+  renew(job: Job): Promise<boolean>;
+  finish(job: Job, sealed: string | null, delivered: boolean): Promise<boolean>;
 };
+
+// Renew well before the 12-second database lease, leaving room for the RPC.
+const RENEW_INTERVAL_MS = 4000;
 
 function databaseStore(env: PreparationEnvironment): EarlyAccountStore | null {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
@@ -28,11 +32,19 @@ function databaseStore(env: PreparationEnvironment): EarlyAccountStore | null {
         return { state: data.state };
       throw new Error("Invalid early account claim");
     },
+    async renew(job) {
+      const { data, error } = await db.rpc("renew_template9_early_account", {
+        p_key: job.key, p_worker: job.worker,
+      }).abortSignal(AbortSignal.timeout(3500));
+      if (error) throw error;
+      return data === true;
+    },
     async finish(job, sealed, delivered) {
-      const { error } = await db.rpc("finish_template9_early_account", {
+      const { data, error } = await db.rpc("finish_template9_early_account", {
         p_key: job.key, p_worker: job.worker, p_sealed: sealed, p_delivered: delivered,
       }).abortSignal(AbortSignal.timeout(3500));
       if (error) throw error;
+      return data === true;
     },
   };
 }
@@ -73,7 +85,8 @@ function unseal(data: string, job: Job, key: Buffer) {
  * and a short-lived encrypted response is delivered only once to the gateway. */
 export async function runEarlyAccount(
   claims: PreparationClaims, env: PreparationEnvironment, early: boolean,
-  prepare: () => Promise<Response>, signal: AbortSignal, store = databaseStore(env),
+  prepare: () => Promise<Response>, deliver: (saved: Response) => Promise<Response>,
+  signal: AbortSignal, store = databaseStore(env),
 ): Promise<Response> {
   const accepted = () => json({}, 202);
   if (!store) return early ? accepted() : prepare();
@@ -85,19 +98,32 @@ export async function runEarlyAccount(
     const claim = await store.claim(job);
     if (claim.state === "delivered" || claim.state === "unavailable" || claim.state === "expired")
       return early ? accepted() : prepare();
-    if (claim.state === "ready") return unseal(claim.sealed, job, key);
-    if (claim.state === "claimed") {
+    if (claim.state === "claimed" || claim.state === "ready") {
+      let renewal: Promise<boolean> | undefined;
+      const heartbeat = setInterval(() => {
+        renewal ??= store.renew(job).catch(() => false).finally(() => { renewal = undefined; });
+      }, RENEW_INTERVAL_MS);
       let sealed: string | null = null;
       let delivered = false;
       try {
+        if (claim.state === "ready") {
+          const saved = unseal(claim.sealed, job, key);
+          const response = saved.ok ? await deliver(saved) : saved;
+          if (!(await store.finish(job, null, true))) throw new Error("Early account lease lost");
+          delivered = true;
+          return response;
+        }
         const response = await prepare();
         if (early && response.status !== 400) sealed = await seal(response, job, key);
         if (!early && response.ok) delivered = true;
         return early ? accepted() : response;
       } finally {
-        // A lost worker lease is fenced by worker_id. If completion could not
-        // be saved, normal account resolution still recovers the same identity.
-        await store.finish(job, sealed, delivered).catch(() => undefined);
+        clearInterval(heartbeat);
+        // A failed gateway handoff releases the claim and keeps the saved
+        // account, so a retry can still show the original credentials.
+        if (claim.state === "claimed" || !delivered) {
+          await store.finish(job, sealed, delivered).catch(() => undefined);
+        }
       }
     }
     if (early) return accepted();
