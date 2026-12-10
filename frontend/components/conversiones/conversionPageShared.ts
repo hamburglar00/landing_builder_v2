@@ -2,8 +2,8 @@ import type { DateRange } from "@/components/conversiones/DateRangeFilter";
 import type { ConversionRow } from "@/lib/conversionsDb";
 import { isRepeatPurchase } from "@/lib/conversionJourneyStats";
 import { internalConversionStage, internalEventName, internalEventNameForStage, projectInternalConversion } from "@/lib/internalConversionEvents";
-import { capiColumnOrder, selectedConversionEvent } from "./conversionCapiColumns";
-import { conversionMilestones, isMilestoneColumn, milestoneColumns, milestonePayloadColumns } from "./conversionMilestones";
+import { capiColumnsFor, selectedConversionEvent } from "./conversionCapiColumns";
+import { conversionMilestones, isMilestoneColumn, milestonePayloadColumns } from "./conversionMilestones";
 
 const ADDITIONAL_TRACE_COLUMNS = [
   "view_content_event_id", "view_content_event_time", "view_content_status_capi", "view_content_payload_raw",
@@ -48,7 +48,16 @@ const DETAIL_ONLY_COLUMNS = new Set<ConversionColumnKey>([
   ...ATTRIBUTION_DETAIL_COLUMNS,
 ]);
 
-const GROUPED_TABLE_COLUMNS = [...milestoneColumns, ...capiColumnOrder];
+const GROUPED_TABLE_COLUMNS: readonly ConversionColumnKey[] = [
+  ...capiColumnsFor("view_content"),
+  "cta_clicked_event_time", "sendContactPixel", ...capiColumnsFor("contact"),
+  "confirmed_registration_event_time", ...capiColumnsFor("registration"),
+  "gateway_entry_event_time",
+  "conversation_started_event_time", ...capiColumnsFor("lead"),
+  "mkt_username_requested_at", "mkt_username_sent_at",
+  ...capiColumnsFor("initiate_checkout"),
+  "purchase_confirmed_event_time", ...capiColumnsFor("purchase"),
+];
 const groupedTableColumns = new Set<ConversionColumnKey>(GROUPED_TABLE_COLUMNS);
 
 function orderTableColumns(columns: readonly ConversionColumnKey[]): ConversionColumnKey[] {
@@ -196,7 +205,7 @@ const FRIENDLY_COLUMN_LABELS: Record<ConversionColumnKey, string> = {
   mkt_username_sent_at: "Entrega de usuario por WhatsApp",
   contact_event_id: "ID de captura",
   contact_event_time: "Hora de captura",
-  sendContactPixel: "Contact enviado por Pixel",
+  sendContactPixel: "Envío de Contact por Pixel informado",
   contact_payload_raw: "Datos técnicos de Contact",
   lead_event_id: "ID del evento Lead",
   lead_event_time: "Hora del evento Lead",
@@ -347,7 +356,7 @@ export const COLUMN_NOTES: Partial<Record<ConversionColumnKey | "id", string>> =
   atrio_players_id: "Identificador del jugador/cliente dentro de Atrio, si Atrio lo informa.",
   contact_event_id: "ID original de captura para atribucion y deduplicacion. En el CTA de Atrio, el evento publicitario se guarda tambien en Lead o CompleteRegistration; no implica otro envio Contact.",
   contact_event_time: "Fecha original de la captura (unix). El CTA de Atrio conserva esta fecha al registrar su evento elegido.",
-  sendContactPixel: "Bandera enviada por la fuente para indicar si Contact tambien salio por Pixel browser.",
+  sendContactPixel: "Indicador de Contact por Pixel informado por la fuente. La confirmación de Meta solo se registra para CAPI.",
   contact_payload_raw: "Captura original del CTA para trazabilidad, incluido el evento de Meta congelado cuando el destino es Atrio.",
   lead_event_id: "Event ID del Lead enviado por CAPI.",
   lead_event_time: "Event time (unix) del Lead.",

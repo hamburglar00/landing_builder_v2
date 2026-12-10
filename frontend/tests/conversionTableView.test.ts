@@ -100,14 +100,27 @@ test("both table views place the channel after ID and keep each enabled mileston
     const columns = columnsForInteractiveTable(enabled, view);
     const html = renderToStaticMarkup(createElement(ConversionTableHeader, { columns, view }));
     const headings = [...html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map(match => match[1]);
-    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
+    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID y detalle", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
     assert.deepEqual(headings.slice(-2), view === "technical" ? ["mkt_username_requested_at", "username_requested_meta_event"] : ["El jugador solicitó usuario", "Evento Meta · Pedido de usuario"]);
     assert.equal(headings.length, interactiveTableColumnCount(columns));
     assert.ok(!columns.includes("lead_bot_phone"));
     assert.equal(columns.includes("lead_attribution_status"), view === "technical");
   }
   const status = columnsForInteractiveTable(ALL_COLUMNS, "technical").filter(column => column.endsWith("_status_capi"));
-  assert.deepEqual(status, ["view_content_status_capi", "contact_status_capi", "lead_status_capi", "registration_status_capi", "initiate_checkout_status_capi", "purchase_status_capi"]);
+  assert.deepEqual(status, ["view_content_status_capi", "contact_status_capi", "registration_status_capi", "lead_status_capi", "initiate_checkout_status_capi", "purchase_status_capi"]);
+  const middleJourney: ConversionColumnKey[] = [
+    "confirmed_registration_event_time", "registration_status_capi", "gateway_entry_event_time",
+    "conversation_started_event_time", "lead_status_capi", "mkt_username_requested_at",
+    "mkt_username_sent_at", "initiate_checkout_status_capi",
+  ];
+  assert.deepEqual(columnsForInteractiveTable([...middleJourney].reverse(), "technical"), middleJourney);
+  assert.deepEqual(columnsForInteractiveTable([
+    "purchase_status_capi", "contact_status_capi", "cta_clicked_event_time", "view_content_status_capi",
+    "view_content_event_id", "sendContactPixel", "view_content_event_time", "contact_event_id",
+  ], "technical"), [
+    "view_content_event_id", "view_content_event_time", "view_content_status_capi", "cta_clicked_event_time",
+    "sendContactPixel", "contact_event_id", "contact_status_capi", "purchase_status_capi",
+  ]);
   const atrio = renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "atrio" }));
   const whatsapp = renderToStaticMarkup(createElement(ConversionChannelCell, { channel: "whatsapp" }));
   assert.match(atrio, /^<td class="[^"]*">Atrio<\/td>$/);

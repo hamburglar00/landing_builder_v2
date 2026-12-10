@@ -14,7 +14,24 @@ const productPath = loadProductPaths();
 const output = fileURLToPath(new URL("../.local/gateway-agency-resume-20261112", import.meta.url));
 await mkdir(output, { recursive: true });
 const providers = { rey_de_ases: "landing-autologuin", ases_del_norte: "ases-gateway", ganamos_net: "ganamos-gateway", multi_skin: "multi-skin-gateway" };
+const agencyFrame = { card: ".auth-card", logo: ".brand img" };
+function geometry(page, selectors) {
+  return page.evaluate(selectors => Object.fromEntries(Object.entries(selectors).map(([name, selector]) => {
+    const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+    return [name, { x, y, width, height }];
+  })), selectors);
+}
+function assertGeometry(actual, reference, state) {
+  for (const [element, box] of Object.entries(actual)) {
+    for (const [dimension, value] of Object.entries(box)) {
+      assert.ok(Math.abs(value - reference[element][dimension]) <= 1,
+        `${state} ${element}.${dimension}: ${value} vs ${reference[element][dimension]}\n${JSON.stringify({ actual, reference })}`);
+    }
+  }
+}
 const pages = new Map();
+const referralPages = new Map();
+const referral = { code: "fixture-referral", offer: "un bono del 10%" };
 for (const [provider,repo] of Object.entries(providers)) {
   const {gatewayAgencyPage} = await loadSource(productPath(repo),"export {gatewayAgencyPage} from './src/lib/gateway-agency-page';");
   const origin = "https://gateway.example";
@@ -40,12 +57,13 @@ for (const [provider,repo] of Object.entries(providers)) {
     assert.equal(image.readUInt32BE(20), 630);
   }
   pages.set(provider,html);
+  referralPages.set(provider, await gatewayAgencyPage(provider,17,undefined,undefined,undefined,false,referral,origin).text());
 }
 let checks = 0;
 for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit", playwright.webkit]]) {
   const browser = await engine.launch({ headless: true });
   try {
-    for (const [provider, repo] of Object.entries(providers)) for (const viewport of [{ width: 390, height: 844 }, { width: 1365, height: 768 }]) {
+    for (const [provider, repo] of Object.entries(providers)) for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 667, height: 375 }, { width: 1365, height: 768 }]) {
       const context = await browser.newContext({ viewport });
       let page = await context.newPage();const calls = [], errors = [];
       let reject = true, recovery = "missing", confirmed = true, repair = "none";
@@ -83,7 +101,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       await context.route("**/*", async route => {
         const url = new URL(route.request().url());
         assert.equal(url.origin, "https://gateway.example");
-        if (url.pathname === "/17") return route.fulfill({ contentType: "text/html", body: html });
+        if (url.pathname === "/17") return route.fulfill({ contentType: "text/html", body: url.searchParams.has("ref") ? referralPages.get(provider) : html });
         if (/\.(webp|png|svg)$/.test(url.pathname)) {
           const asset = path.join(productPath(repo), "public", url.pathname);
           return route.fulfill({ contentType: url.pathname.endsWith("webp") ? "image/webp" : "image/png", body: await readFile(asset) });
@@ -118,6 +136,10 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       });
       await page.goto("https://gateway.example/17");
       await page.locator('#username').waitFor({state:'visible'});
+      assert.equal(await page.locator("#agency-creating").isVisible(), false);
+      const layoutCase = `${engineName} ${provider} ${viewport.width}x${viewport.height}`;
+      const loginBoxes = { ...agencyFrame, title: "#title", action: "#agency-form .agency-action-slot", first: "#username", second: "#password" };
+      const login = await geometry(page, loginBoxes);
       assert.equal(calls.length,1);assert.equal(calls[0].action,'resume');
       assert.equal(await page.locator('#name').isVisible(),false);
       assert.equal(await page.locator("#submit").evaluate(el=>getComputedStyle(el).color), "rgb(255, 255, 255)");
@@ -132,6 +154,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       await page.locator("#show-password").click(); assert.equal(await page.locator("#password").getAttribute("type"), "text");
       const manualLogin = holdNext("login");
       await page.locator("#submit").click(); await manualLogin.started;
+      assertGeometry(await geometry(page, loginBoxes), login, layoutCase + " verifying login");
       await assertEntering("#submit", "Verificando tu cuenta…"); manualLogin.release();
       await page.locator("#error").filter({ hasText: "Revisá tus datos." }).waitFor();
       assert.equal(await page.locator("#submit").textContent(), "Ingresar");
@@ -153,20 +176,36 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       returningConfirmation.release(); await page.waitForURL("**/home?gateway_chat=open");
       assert.equal(calls.at(-1).action,"resume");checks++;recovery="missing";
       await page.goto("https://gateway.example/17"); await page.locator('#username').waitFor({state:'visible'});await page.locator("#toggle").click();await page.locator("#name").waitFor({state:"visible"});
+      const signupBoxes = { ...agencyFrame, title: "#title", action: "#agency-form .agency-action-slot", first: "#name" };
+      assertGeometry(await geometry(page, signupBoxes), login, layoutCase + " signup");
       const creating = holdNext("register");
       await page.locator("#name").fill("Nombre Cliente"); await page.locator("#submit").click(); await creating.started;
       assert.equal(await page.getByRole("progressbar", { name: "Creando tu cuenta" }).count(), 1);
       assert.equal(await page.locator("#agency-creating").innerText(), "Creando tu cuenta…");
+      assert.equal(await page.locator("#title").isVisible(), false);
       assert.equal(await page.locator(".entry-progress-stops").isVisible(), false);
       assert.equal(await page.locator("#submit").isVisible(), false);
       assert.equal(await page.locator("#name").isEditable(), false);
+      assertGeometry(await geometry(page, { ...signupBoxes, title: "#agency-creating" }), login, layoutCase + " creating");
       assert.deepEqual(calls.at(-1), { agency_id: 17, action: "register", name: "Nombre Cliente", present_account:true });
       const preparingCreated = holdNext("prepare_created");
+      await page.evaluate(() => { performance.now = () => 0; });
       creating.release(); await preparingCreated.started;
       await page.locator("#agency-created-title").waitFor(); assert.equal(await page.locator("#agency-account-password").innerText(), "fixture-password");
+      assert.equal(await page.locator("#agency-creating").isVisible(), false);
+      const credentialsBoxes = { ...agencyFrame, title: "#agency-account-title", action: "#agency-account .agency-action-slot",
+        first: ".agency-value:has(#agency-account-username)", second: ".agency-value:has(#agency-account-password)" };
+      assertGeometry(await geometry(page, credentialsBoxes), login, layoutCase + " credentials");
+      assert.equal(await page.locator(".agency-success-check").isVisible(), true);
+      assert.match(await page.locator("#agency-continue").evaluate(node => getComputedStyle(node).backgroundImage), /rgb\(24, 131, 71\)/);
       const title = page.locator("#agency-account-title");
       assert.equal(await title.evaluate(el => document.activeElement === el && getComputedStyle(el).outlineStyle === "none"), true);
       const copyUser = page.getByRole("button", {name:"Copiar usuario"});
+      const continueButton = page.locator("#agency-continue");
+      assert.ok((await copyUser.boundingBox()).height >= 44);
+      await continueButton.evaluate(button => button.click());
+      assert.equal(await continueButton.isEnabled(), true);
+      await page.evaluate(() => { performance.now = () => 400; });
       await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {configurable:true,
         value:{writeText: async value => {window.fixtureCopied = value;}}}));
       await page.keyboard.press("Tab");
@@ -178,11 +217,15 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       assert.equal(await page.locator("#agency-copy-feedback").textContent(), "Clave copiada.");
       assert.equal(await page.locator("#agency-continue").textContent(), "Continuar a mi cuenta");
       await page.locator("#agency-continue").click(); await assertEntering("#agency-continue");
+      assertGeometry(await geometry(page, credentialsBoxes), login, layoutCase + " continuing");
       confirmed=false; preparingCreated.release();
       await page.locator("#agency-feedback").filter({hasText:"No pudimos confirmar"}).waitFor();
       assert.equal(await page.locator("#agency-continue").textContent(), "Continuar a mi cuenta");
       assert.equal(await page.locator("#agency-continue").getAttribute("aria-busy"), "false");
-      confirmed=true; await page.locator("#agency-continue").click();
+      confirmed=true;
+      // Move off the button after its error message shifts the centered card.
+      await page.mouse.move(0, 0);
+      await page.locator("#agency-continue").click();
       await page.waitForURL("**/entry?gateway_chat=open&gateway_action=wallet");
       assert.equal(calls.at(-1).action, "prepare_created"); checks++;
       for(const state of ['active','different','network']) {
@@ -209,7 +252,33 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
         }
         checks++;
       }
-      repair="none";recovery="active";
+      repair="none";
+      if (viewport.width === 390) {
+        // Model engines that discard any selector list containing :has().
+        recovery = "missing"; reject = true;
+        await page.goto("https://gateway.example/17");
+        await page.locator("#username").waitFor();
+        await page.evaluate(() => {
+          for (const sheet of document.styleSheets) {
+            for (let index = sheet.cssRules.length - 1; index >= 0; index--) {
+              if (sheet.cssRules[index].selectorText?.includes(":has(")) sheet.deleteRule(index);
+            }
+          }
+        });
+        assert.equal(await page.locator("#agency-creating").isVisible(), false);
+        await page.locator("#toggle").click();
+        const failedSignup = holdNext("register");
+        await page.locator("#name").fill("Nombre Cliente");
+        await page.locator("#submit").click(); await failedSignup.started;
+        assert.equal(await page.locator("#agency-creating").isVisible(), true);
+        assert.equal(await page.locator("#title").isVisible(), false);
+        failedSignup.release();
+        await page.locator("#error").filter({ hasText: "Revisá tus datos." }).waitFor();
+        assert.equal(await page.locator("#title").isVisible(), true);
+        assert.equal(await page.locator("#agency-creating").isVisible(), false);
+        checks++;
+      }
+      recovery="active";
       const start = new Date("2026-11-19T12:00:00Z");
       await page.clock.install({ time: start });
       await page.clock.pauseAt(new Date(start.getTime() + 1000));
@@ -232,6 +301,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       const slowReturn = holdNext("resume");
       await page.goto("https://gateway.example/17"); await slowReturn.started;
       const logo = page.locator(".brand img"), initialLogo = await logo.boundingBox();
+      assertGeometry(await geometry(page, agencyFrame), login, layoutCase + " checking remembered account");
       await page.clock.runFor(299);
       assert.equal(await page.locator("#agency-recovering").innerText(), "");
       await page.clock.runFor(1);
@@ -239,10 +309,47 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       assert.deepEqual(await logo.boundingBox(), initialLogo);
       assert.equal(await page.getByRole("progressbar").count(), 0);
       slowReturn.release(); await page.locator("#agency-returning-title").waitFor(); await page.clock.resume();
+      assertGeometry(await geometry(page, { ...agencyFrame, action: "#agency-account .agency-action-slot" }), login, layoutCase + " returning");
       checks+=2;
+      if (viewport.width === 320) {
+        await page.goto("https://gateway.example/17?ref=" + referral.code);
+        assert.equal(await page.locator("#referral-code").inputValue(), referral.code);
+        const formFrame = { ...agencyFrame, action: "#agency-form .agency-action-slot" };
+        const original = await geometry(page, formFrame);
+        reject = false;
+        const referralSignup = holdNext("register");
+        await page.locator("#name").fill("Nombre Cliente");
+        await page.locator("#referral-phone").fill("5491101234567");
+        await page.locator("#submit").click(); await referralSignup.started;
+        assert.deepEqual(calls.at(-1), { agency_id: 17, action: "register", name: "Nombre Cliente",
+          present_account: true, ref_code: referral.code, phone: "5491101234567" });
+        await page.locator("#agency-creating").waitFor();
+        assertGeometry(await geometry(page, formFrame), original, layoutCase + " referral waiting");
+        referralSignup.release();
+        await page.locator("#agency-created-title").waitFor();
+        const credentials = await geometry(page, { ...agencyFrame, action: "#agency-account .agency-action-slot" });
+        assertGeometry(credentials, original, layoutCase + " referral credentials");
+        assert.ok(credentials.action.y >= 0 && credentials.action.y + credentials.action.height <= viewport.height);
+        assert.ok((await page.getByRole("button", { name: "Copiar clave" }).boundingBox()).height >= 44);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        checks++;
+      }
       assert.deepEqual(errors, []); checks++;
       await context.close();
     }
+    const withoutJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+    try {
+      await withoutJs.route("**/*", route => route.request().isNavigationRequest()
+        ? route.fulfill({ contentType: "text/html", body: pages.get("rey_de_ases") })
+        : route.abort());
+      const page = await withoutJs.newPage();
+      await page.goto("https://gateway.example/17");
+      assert.equal(await page.locator(".agency-stage").evaluate(stage => stage.getBoundingClientRect().height), 0);
+      const notice = page.locator("noscript p");
+      assert.equal(await notice.isVisible(), true);
+      assert.equal(await notice.textContent(), "Activá JavaScript para ingresar.");
+      checks++;
+    } finally { await withoutJs.close(); }
   } finally { await browser.close(); }
 }
 console.log(`${checks} browser scenarios passed: 4 providers, Chromium/WebKit, mobile/desktop; isolated HTTP only.`);

@@ -1972,6 +1972,10 @@ La guía de Safari se muestra cerca del margen superior seguro, con una flecha a
 
 El alta de los cuatro gateways comparte con Template 9 el aprovisionamiento bajo el asesor autorizado y el preparador privado de chat. Al enfocar el nombre se adelantan los recursos públicos del chat. Una vez vinculada la cuenta exacta, se prepara el chat mientras se muestran las credenciales. La sesión y el pase al navegador se preparan antes de «Continuar» y la apertura conserva el alcance de gerencia, proveedor y cuenta. Los datos de carga siguen saliendo del flujo visible y vigente de Atrio o NexoBet.
 
+En los enlaces de gerencia, la primera pantalla de cada marca define la posición y el tamaño de la tarjeta, el logo y el botón principal. La espera de alta muestra el progreso en el lugar del botón. Al crear la cuenta, el título conserva su escala, el check ocupa el subtítulo y las credenciales usan la zona de campos con sus botones Copiar. Continuar usa el mismo espacio, con verde y un halo suave. El saludo de regreso conserva el mismo marco y el enlace con referido mantiene sus campos propios.
+
+Las credenciales de una cuenta nueva se pueden copiar enseguida. «Continuar» acepta el primer toque a partir de los 400 ms para evitar que un segundo toque sobre el botón de alta salte la pantalla. Los botones Copiar mantienen un área táctil de 44 px de alto en pantallas bajas. La reserva de espacio se activa al iniciar JavaScript.
+
 Las mediciones del alta por gerencia son independientes del embudo de las landings y de Meta. Se registran en Atrio o NexoBet al quedar utilizable el chat y al habilitarse «Copiar CBU». El cliente de cada gateway deriva el origen de sus mensajes del mismo identificador de aplicación que el chat espera en la sesión. Las marcas de tiempos y de llegada al navegador externo usan ese origen. La prueba de cada marca exige que el chat acepte ese identificador y reciba ambas marcas del mismo recorrido. [Consulta de mediciones y pruebas](validation/LOTE_T9_20261130.md#mediciones-de-altas-por-gerencia).
 
 ### Presentación del pase a Safari y del perfil (01/12/2026)
@@ -2111,3 +2115,11 @@ Si vence la espera y el jugador elige «Continuar al chat», el recuadro deja de
 Al ingresar con credenciales válidas o recuperar una cuenta existente desde su gerencia, los cuatro gateways abren el mismo panel con «Abriendo tu chat…» desde el documento de llegada. El lobby se solicita en paralelo y el panel puede minimizarse mientras Atrio responde. El regreso a la cuenta usa el historial del chat. Los datos de transferencia se solicitan al tocar Cargar. Los recorridos que ya abrían Cargar automáticamente conservan su acción explícita.
 
 El pase al navegador externo conserva ese recorrido en entradas de gerencia. Se reutilizan la sesión validada, la identidad de chat y las reglas de navegación de cada casino, incluido el retorno desde slots de Ganamos NET. En Ganamos+, OpenNext empaqueta el handler de Next para `/entry` en el Worker de Cloudflare. Si la sesión es válida y el chat no está configurado o no se puede leer su vinculación, se abre el lobby del casino. Los rechazos de inicio pertenecen a la verificación previa y se investigan por separado.
+
+## Ayuda de comprobantes y resumen de redirección
+
+La tarjeta bancaria de Atrio y NexoBet alinea la ayuda de comprobantes con la hora. La cabecera muestra «Mi perfil» junto al icono. El perfil y el cierre usan iconos más gruesos con foco visible y conservan su área táctil.
+
+En el editor de Builder, edición y vista previa desplazan por separado en escritorio bajo la cabecera del panel. En móvil comparten un solo desplazamiento. El resumen muestra los números elegibles y permite desplegar los adicionales. Los destinos de Atrio seleccionados aparecen en una línea por bot con gerencia, asesor, plataforma y tipo. Las columnas existentes de conversiones se ordenan por recorrido.
+
+La importación reutiliza el inventario guardado en el primer pedido. Si la operación guarda WhatsApp para una sola gerencia, sincroniza sus teléfonos por ID local. La importación de varias gerencias usa la sincronización general una vez. La sincronización manual mantiene su alcance y actualización de inventario.

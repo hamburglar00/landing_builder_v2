@@ -4,10 +4,10 @@ import { ModalShell } from "@/components/ui/PanelPrimitives";
 import { useActionMessage, ActionNotice } from "@/components/ui/ActionNotice";
 import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { AtrioClient, LandingAtrioAssignment } from "@/lib/atrio/atrioDb";
-import { CASINO_NAMES, managerTypeLabel, requestManagerDestinations, type AdvisorDirectory, type DestinationConfiguration, type DestinationEditorConfiguration } from "@/lib/atrio/managerDestinations";
+import { CASINO_NAMES, managerTypeLabel, requestManagerDestinations, type AdvisorDirectory, type DestinationConfiguration, type DestinationEditorConfiguration, type ManagerDestination } from "@/lib/atrio/managerDestinations";
 import type { TargetProvider } from "@/lib/landing/types";
 
-export type ManagerDestinationDraft = { provider: TargetProvider; loaded: boolean; mode: DestinationConfiguration["mode"]; criterion: DestinationConfiguration["criterion"]; destinations: DestinationConfiguration["destinations"] };
+export type ManagerDestinationDraft = { provider: TargetProvider; loaded: boolean; mode: DestinationConfiguration["mode"]; criterion: DestinationConfiguration["criterion"]; destinations: DestinationConfiguration["destinations"]; selectedBots: ManagerDestination[] };
 
 const DISTRIBUTION_MODES = {
   weighted_random: { label: "Aleatoria", description: "Reparte los usuarios nuevos al azar entre los bots seleccionados. Con pesos iguales tienen la misma posibilidad; un peso mayor aumenta la posibilidad de recibir usuarios." },
@@ -75,9 +75,12 @@ export function AtrioManagerDistribution({ landingId, provider, providers, clien
 
   useEffect(() => {
     for (const value of activeProviders) {
-      const ids = new Set(connections.filter(connection => connection.target_provider === value).map(connection => connection.connection_id));
+      const providerConnections = connections.filter(connection => connection.target_provider === value);
+      const ids = new Set(providerConnections.map(connection => connection.connection_id));
       const selected = destinations.filter(destination => ids.has(destination.connection_id));
-      const draft = { provider: value, loaded: loaded && loadedScope === loadKey, mode: selected.length === 1 ? "fixed" as const : mode, criterion, destinations: selected };
+      const selectedIds = new Set(selected.map(destination => destination.connection_id));
+      const selectedBots = providerConnections.filter(connection => selectedIds.has(connection.connection_id));
+      const draft = { provider: value, loaded: loaded && loadedScope === loadKey, mode: selected.length === 1 ? "fixed" as const : mode, criterion, destinations: selected, selectedBots };
       if (draft.loaded) draftCache.current.set(`${landingId}:${value}`, draft);
       onDraftChange(draft);
     }

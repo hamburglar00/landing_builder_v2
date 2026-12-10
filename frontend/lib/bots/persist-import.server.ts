@@ -35,6 +35,7 @@ export async function persistImport(
         .map((g) => [g.gerencia_id, g.id]),
     ),
     advisors = new Set(existingAdvisors.data.map((a) => a.atrio_id));
+  const whatsappAgencyIds: number[] = [];
   const result = await importDirectory(data, {
     async agency(group) {
       const snapshot = {
@@ -71,6 +72,7 @@ export async function persistImport(
           bots: snapshot.pbadmin_bots,
         });
         if (error) failedWrite(error);
+        if (snapshot.pbadmin_bots.length) whatsappAgencyIds.push(existingId);
         return "existing";
       }
       if (action === "refresh") return "existing";
@@ -85,6 +87,7 @@ export async function persistImport(
       });
       if (result.error) failedWrite(result.error);
       groups.set(group.agency_id, group.agency_id);
+      if (snapshot.pbadmin_bots.length) whatsappAgencyIds.push(group.agency_id);
       return "created";
     },
     async advisor(advisor) {
@@ -135,5 +138,5 @@ export async function persistImport(
     throw Error(
       "Hay cambios pendientes de sincronizar. Se volverán a intentar.",
     );
-  return result;
+  return action === "import" ? { ...result, whatsappAgencyIds } : result;
 }

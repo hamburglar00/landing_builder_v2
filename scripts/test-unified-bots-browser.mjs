@@ -7,6 +7,7 @@ const require = createRequire(
 const { chromium, webkit } = require("playwright");
 const engineName = process.env.BOTS_TEST_BROWSER || "chromium";
 const base = process.env.BUILDER_TEST_URL ?? "http://127.0.0.1:3137";
+const authStorageKey = `sb-${process.env.BOTS_TEST_SUPABASE_REF || "fdkjkzpjqfbaavylapun"}-auth-token`;
 const browser = await (engineName === "webkit" ? webkit : chromium).launch();
 const id = "92000000-0000-4000-8000-000000000001",
   advisor = "92000000-0000-4000-8000-000000000003";
@@ -209,14 +210,15 @@ async function fixture(width, role = "client", enabled = true, fillers = 0, mana
     writes = [],
     errors = [];
   await context.addInitScript(
-    ({ session, id }) => {
+    ({ session, id, authStorageKey }) => {
       localStorage.setItem(
-        "sb-fdkjkzpjqfbaavylapun-auth-token",
+        authStorageKey,
         JSON.stringify(session),
       );
       localStorage.setItem("constructor_setup_guide_hidden:" + id, "1");
     },
     {
+      authStorageKey,
       session: {
         access_token: token,
         refresh_token: "synthetic",
@@ -276,7 +278,10 @@ async function fixture(width, role = "client", enabled = true, fillers = 0, mana
                 name: "Gerencia importada",
                 platform: 2,
                 bots: [
-                  { ...bot, manager_id: 125, agency_id: 40, owner_id: body.id },
+                  { ...bot, manager_id: 125, agency_id: 40, owner_id: body.id, active: true, phone: "5491112345678", whatsapp_usage: "acquisition" },
+                  { ...bot, manager_id: 126, agency_id: 40, owner_id: body.id, active: true, phone: "5491112345679", whatsapp_usage: "follow_up" },
+                  { ...bot, manager_id: 127, agency_id: 40, owner_id: body.id, active: true, phone: "5491112345680", role: "carga" },
+                  { ...bot, manager_id: 128, agency_id: 40, owner_id: body.id, active: true, phone: "5491112345681" },
                 ],
               },
             ],
@@ -297,6 +302,7 @@ async function fixture(width, role = "client", enabled = true, fillers = 0, mana
             gerencias: 1,
             asesores: 0,
             existentes: 0,
+            whatsappAgencyIds: [40],
             warnings: [],
           });
         }
@@ -383,6 +389,7 @@ async function fixture(width, role = "client", enabled = true, fillers = 0, mana
     if (["/functions/v1/reset-phone-counters","/functions/v1/reset-phone-messages"].includes(url.pathname)){localCalls.push({path:url.pathname,body:request.postDataJSON()});return json({ok:true})}
     if (url.pathname === "/functions/v1/sync-phones") {
       localCalls.push("sync-phones");
+      localCalls.push({ syncPhoneAgency: request.postDataJSON().gerencia_id ?? null });
       return json({ plan_cap: null });
     }
     throw Error("Unapproved external request: " + method + " " + url.pathname);
@@ -632,9 +639,16 @@ try {
       await page.getByLabel("Owner ID", { exact: true }).fill("200");
       await page.getByRole("button", { name: "Buscar bots", exact: true }).click();
       await page.getByText("Gerencia importada · ID 40").waitFor();
+      const importPreview = page.getByRole("dialog", { name: "Vincular Bots" });
+      await importPreview.getByRole("listitem").filter({ hasText: "+54 9 11 1234-5678" }).getByText("WhatsApp publicitario · MKT", { exact: true }).waitFor();
+      await importPreview.getByRole("listitem").filter({ hasText: "+54 9 11 1234-5679" }).getByText("WhatsApp de ventas · MKT", { exact: true }).waitFor();
+      await importPreview.getByRole("listitem").filter({ hasText: "+54 9 11 1234-5680" }).getByText("WhatsApp · Carga", { exact: true }).waitFor();
+      await importPreview.getByRole("listitem").filter({ hasText: "+54 9 11 1234-5681" }).getByText("WhatsApp · MKT", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Importar bots", exact: true }).click();
       await row(page, "Gerencia importada").waitFor();
       assert.ok(f.localCalls.some(call => call.action === "import" && call.kind === "owner" && call.id === 200));
+      assert.ok(f.localCalls.some(call => call.syncPhoneAgency === 40), "one agency imports its phones directly");
+      assert.ok(!f.localCalls.some(call => call.action === "refresh"), "import reuses the written inventory");
       checks++;
 
       await page.getByRole("button", { name: "Grupos de trabajo", exact: true }).click();

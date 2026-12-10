@@ -238,9 +238,9 @@ export function ConversionTableHeader({
         <th
           className={headingClass}
           scope="col"
-          title={columnTooltip("id", view)}
+          title={friendly ? columnTooltip("id", view) : "Identificador y acceso al detalle técnico cuando hay datos adicionales."}
         >
-          {friendly ? "Registro" : "ID"}
+          {friendly ? "Registro" : "ID y detalle"}
         </th>
         <th className={headingClass} scope="col" title="Canal de atención identificado a partir del destino registrado o de los datos del recorrido.">
           {friendly ? "Canal" : "attention_channel"}

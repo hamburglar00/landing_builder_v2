@@ -25,7 +25,9 @@ const eventPrefixes = Object.keys(events) as Prefix[];
 const eventParts = ["event_id", "event_time", "status_capi", "payload_raw"] as const;
 type ColumnPart = (typeof eventParts)[number];
 export type CapiColumn = { prefix: Prefix; part: ColumnPart; name: typeof events[Prefix] };
-export const capiColumnOrder = eventParts.flatMap(part => eventPrefixes.map(prefix => `${prefix}_${part}` as const));
+export function capiColumnsFor(prefix: Prefix) {
+  return eventParts.map(part => `${prefix}_${part}` as const);
+}
 const columns = new Map<string, CapiColumn>();
 for (const prefix of eventPrefixes) {
   for (const part of eventParts) {

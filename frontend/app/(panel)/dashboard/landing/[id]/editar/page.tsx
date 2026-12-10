@@ -31,6 +31,7 @@ import {
 import { GerenciaRedirectSection } from "@/components/landing/GerenciaRedirectSection";
 import { GerenciasAssignmentSummary } from "@/components/landing/GerenciasAssignmentSummary";
 import { LandingEditorPreview } from "@/components/landing/LandingEditorPreview";
+import { LandingEditorPane } from "@/components/landing/LandingEditorPane";
 import { Template6AnalyticsSection } from "@/components/landing/Template6AnalyticsSection";
 import {
   CollapsibleSection,
@@ -552,10 +553,10 @@ export default function DashboardLandingEditarPage() {
       )}`
     : landing.postUrl;
 
+  const previewVisible = showPreview && landing.landingType !== "external";
   return (
-    <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start xl:gap-6">
-      {/* Columna izquierda: scroll normal */}
-      <div className="min-w-0 flex-1 space-y-8 pb-8 xl:pr-4">
+    <div className={previewVisible ? "xl:grid xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[minmax(0,1fr)] xl:gap-6" : ""}>
+      <LandingEditorPane label="Edición de la landing" independent={previewVisible} className="min-w-0 flex-1 space-y-8 pb-8 xl:pr-4">
         <ActionNotice noticeKey={saveErrorNoticeKey} message={saveError} tone="error" />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Link
@@ -865,14 +866,15 @@ export default function DashboardLandingEditarPage() {
           />
         )}
         <LandingEditorActions onDelete={() => void handleDelete()} onSave={() => void handleSave()} deleting={deleting} saving={saving} />
-      </div>
+      </LandingEditorPane>
 
-      {showPreview && landing.landingType !== "external" && (
+      {previewVisible && (
         <LandingEditorPreview config={landing.config}>
           <GerenciasAssignmentSummary
-            assignments={assignments}
+            assignments={usesAtrio ? [] : assignments}
             gerencias={gerencias}
             selectionMode={landing.gerenciaSelectionMode}
+            atrio={usesAtrio ? { config: landing.config, managerDraft, pageDrafts } : undefined}
           />
         </LandingEditorPreview>
       )}

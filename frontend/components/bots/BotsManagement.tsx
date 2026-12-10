@@ -19,7 +19,8 @@ import {
   BotImportError,
   DIRECTORY_UNAVAILABLE,
 } from "@/lib/bots/import-errors";
-import type { ImportDirectory } from "@/lib/bots/directory";
+import type { DirectoryBot, ImportDirectory } from "@/lib/bots/directory";
+import { formatWhatsAppDisplayPhone } from "@/lib/phoneFormatting";
 import { ModalShell } from "@/components/ui/PanelPrimitives";
 import { ActionNotice, useActionMessage, useActionFeedback } from "@/components/ui/ActionNotice";
 import CustomSelect from "@/components/ui/CustomSelect";
@@ -28,6 +29,39 @@ import { GerenciaWorkGroupsPanel } from "@/components/gerencias/GerenciaWorkGrou
 import { requestBotsWorkspace } from "@/lib/bots/workspaceRequest";
 const field =
   "h-10 w-full rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-bg-0)] px-3 text-sm text-[var(--color-text-strong)] outline-none placeholder:text-zinc-500 focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary-soft-bg)] disabled:opacity-50";
+
+const botTypes = new Map([
+  ["mkt", "MKT"],
+  ["ads", "Ads"],
+  ["carga", "Carga"],
+  ["load", "Carga"],
+  ["assistant", "Asistente"],
+]);
+
+function ImportBotList({ bots }: { bots: DirectoryBot[] }) {
+  return (
+    <ul className="mt-2 divide-y divide-zinc-800">
+      {bots.map((bot) => {
+        const whatsapp = bot.channel === "whatsapp";
+        const label = whatsapp
+          ? formatWhatsAppDisplayPhone(bot.phone) || "Sin número vinculado"
+          : bot.advisor_slug || bot.name || "Atrio";
+        let channel = whatsapp ? "WhatsApp" : "Atrio";
+        if (whatsapp && bot.whatsapp_usage === "follow_up") channel = "WhatsApp de ventas";
+        if (whatsapp && bot.whatsapp_usage === "acquisition") channel = "WhatsApp publicitario";
+        return (
+          <li key={`${bot.channel}:${bot.manager_id}`} className="py-2 last:pb-0">
+            <span className="block break-words font-medium text-zinc-200">{label}</span>
+            <span className="text-zinc-400">
+              {channel} · {botTypes.get(bot.role) ?? bot.role}{!bot.active && " · Inactivo"}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function BotsManagement({
   userId,
   workspace,
@@ -105,6 +139,7 @@ export function BotsManagement({
     setNotice("");
     try {
       let legacyAgencyId: number | undefined;
+      let importedWhatsAppIds: number[] = [];
       let successMessage = "";
       if (mode === "agency" && legacyAgency) {
         const agencyId = Number(id);
@@ -160,16 +195,15 @@ export function BotsManagement({
         successMessage = "Cliente de Atrio vinculado.";
       } else {
         const result = await request("import");
+        importedWhatsAppIds = result.whatsappAgencyIds ?? [];
         successMessage = `${result.gerencias} gerencia(s) y ${result.asesores} asesor(es) agregados. ${result.existentes} vínculo(s) ya existían.${result.warnings.length ? " " + result.warnings.join(" ") : ""}`;
       }
-      await onChanged();
       if (legacyAgencyId !== undefined) await onImported(legacyAgencyId, false);
-      else if (
-        preview?.agencies.some((group) =>
-          group.bots.some((bot) => bot.channel === "whatsapp"),
-        )
-      )
-        await onImported();
+      else if (importedWhatsAppIds.length) {
+        // The import already wrote the authoritative inventory.
+        await onImported(importedWhatsAppIds.length === 1 ? importedWhatsAppIds[0] : undefined, false);
+      }
+      await onChanged();
       setNotice(successMessage);
       setOpen(false);
       setPreview(null);
@@ -411,17 +445,15 @@ export function BotsManagement({
                     <strong className="text-zinc-200">
                       {group.name} · ID {group.agency_id}
                     </strong>
-                    <p className="mt-1 text-zinc-400">
-                      {
-                        group.bots.filter((b) => b.channel === "whatsapp")
-                          .length
-                      }{" "}
-                      WhatsApp ·{" "}
-                      {group.bots.filter((b) => b.channel === "atrio").length}{" "}
-                      Atrio
-                    </p>
+                    <ImportBotList bots={group.bots} />
                   </div>
                 ))}
+                {preview.unassigned.length > 0 && (
+                  <div className="rounded-lg border border-zinc-800 p-3 text-xs">
+                    <strong className="text-zinc-200">Bots sin gerencia</strong>
+                    <ImportBotList bots={preview.unassigned} />
+                  </div>
+                )}
               </div>
               {preview.unassigned.length > 0 && (
                 <p className="text-xs text-amber-300">

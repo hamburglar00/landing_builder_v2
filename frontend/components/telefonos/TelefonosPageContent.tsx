@@ -414,7 +414,7 @@ export function TelefonosPageContent({
     }
   };
 
-  const handleSync = async (gerenciaId: number | null, refreshInventory = true) => {
+  const handleSync = async (gerenciaId: number | null, refreshInventory = true, reloadPage = true) => {
     if (!userId || !base) return;
     if (gerenciaId !== null) setSyncingGerenciaId(gerenciaId);
     else setGlobalSyncing(true);
@@ -456,7 +456,7 @@ export function TelefonosPageContent({
           try { await refreshBotInventory(gerenciaId); }
           catch (e) { inventoryFailed = true; setError(e instanceof Error ? e.message : 'No se pudo actualizar el inventario de bots.'); }
         }
-        await loadData(userId);
+        if (reloadPage) await loadData(userId);
         if (!inventoryFailed) setNotice("Datos sincronizados.");
       }
     } catch (e) {
@@ -877,7 +877,7 @@ export function TelefonosPageContent({
         filterKey={bots.filterKey}
         countdown={nextSyncCountdown} metricsTime={phoneMetricsLabel}
         management={userId && <BotsManagement userId={userId} workspace={workspaceCurrency} gerencias={gerencias} isAdmin={isAdmin} canAtrio={canAtrio}
-          onChanged={async () => { await loadData(userId); bots.reload(); }} onImported={async (gerenciaId, refreshInventory) => { await handleSync(gerenciaId ?? null, refreshInventory); bots.reload(); }} />}
+          onChanged={async () => { await loadData(userId); bots.reload(); }} onImported={(gerenciaId, refreshInventory) => handleSync(gerenciaId ?? null, refreshInventory, false)} />}
         feedback={<>
           {!bots.busy && bots.projectionPending>0 && <p role="status" className="text-xs text-zinc-400">El directorio de Atrio se está actualizando en segundo plano.</p>}
           <ActionNotice message={bots.error} tone="error"><button type="button" className="ml-2 underline" onClick={bots.reload}>Reintentar</button></ActionNotice>
@@ -913,7 +913,7 @@ export function TelefonosPageContent({
       />
 
       {unifiedBots&&userId&&<BotsManagement userId={userId} workspace={workspaceCurrency} gerencias={gerencias} isAdmin={isAdmin} canAtrio={canAtrio}
-        onChanged={async()=>{await loadData(userId);bots.reload();}} onImported={async(gerenciaId,refreshInventory)=>{await handleSync(gerenciaId ?? null,refreshInventory);bots.reload();}}/>}
+        onChanged={async()=>{await loadData(userId);bots.reload();}} onImported={(gerenciaId,refreshInventory)=>handleSync(gerenciaId ?? null,refreshInventory,false)}/>}
       {unifiedBots&&bots.busy&&<p role="status" className="text-xs text-zinc-400">Actualizando bots de Atrio…</p>}
       {unifiedBots&&bots.error&&<p role="alert" className="text-xs text-amber-300">{bots.error} <button type="button" className="underline" onClick={bots.reload}>Reintentar</button></p>}
       {unifiedBots&&canAtrio&&!!bots.clients.length&&<AtrioWorkspaceActions clients={bots.clients} onChanged={bots.reload}/>}

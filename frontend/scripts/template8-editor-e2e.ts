@@ -17,6 +17,39 @@ async function expand(page: Page, title: string) {
   if(await button.getAttribute("aria-expanded")==="false")await button.click();
 }
 
+async function checkEditorScroll(page: Page, width: number) {
+  const editor = page.getByRole("region", { name: "Edición de la landing" });
+  const preview = page.getByRole("complementary", { name: "Vista previa y gerencias asignadas" });
+  if (width < 1280) {
+    for (const pane of [editor, preview]) {
+      assert.equal(await pane.evaluate(element => getComputedStyle(element).overflowY), "visible");
+      assert.equal(await pane.getAttribute("tabindex"), null);
+    }
+    return;
+  }
+
+  // Make both panes overflow even with the preview content stubbed out.
+  for (const pane of [editor, preview]) {
+    assert.equal(await pane.getAttribute("tabindex"), "0");
+    await pane.evaluate(element => {
+      const content = document.createElement("div");
+      content.style.height = "150vh";
+      element.append(content);
+      element.scrollTop = 0;
+    });
+  }
+  await editor.hover({ position: { x: 20, y: 320 } });
+  await page.mouse.wheel(0, 240);
+  await page.waitForFunction(() => document.querySelector('[aria-label="Edición de la landing"]')!.scrollTop > 0);
+  assert.equal(await preview.evaluate(element => element.scrollTop), 0);
+  const editorOffset = await editor.evaluate(element => element.scrollTop);
+  await preview.hover({ position: { x: 20, y: 320 } });
+  await page.mouse.wheel(0, 240);
+  await page.waitForFunction(() => document.querySelector('[aria-label="Vista previa y gerencias asignadas"]')!.scrollTop > 0);
+  assert.equal(await editor.evaluate(element => element.scrollTop), editorOffset);
+  assert.equal(await page.evaluate(() => document.scrollingElement!.scrollHeight), 900, "the panel fits below the header without page scrolling");
+}
+
 // Render the actual client/admin editor pages. Only authentication, storage and
 // external services are synthetic; destination requests use the real HTTP handler.
 async function main() {
@@ -33,11 +66,11 @@ async function main() {
   ].map(([manager, provider, advisor], i) => ({ connection_id:id(i+100), advisor_id:clients[Number(advisor)].atrio_id, advisor_slug:clients[Number(advisor)].slug, advisor_name:null,
     manager_id:manager, agency_id:manager, agency_name:`Gerencia ${manager}`, target_provider:provider, manager_type:"mkt", active:true, verified_at:null, usage_count:0, chats_started:0, messages_received:0 }));
   const advisors = clients.map(client => ({id:client.atrio_id,slug:client.slug,name:client.slug,connections:connections.filter(connection=>connection.advisor_id===client.atrio_id)}));
-  let landing: any, pools: Record<string, any> = {}, operations: any[] = [], actorMode = "dashboard", allowAtrio=true, allowTemplate10=false, template10Unavailable=false;
+  let landing: any, pools: Record<string, any> = {}, operations: any[] = [], actorMode = "dashboard", allowAtrio=true, allowTemplate10=false, template10Unavailable=false, verifyPreview=false;
   const reset = () => {
     landing = {id:id(1),userId:id(2),workspaceCurrency:"ARS",landingType:"internal",publishTarget:"constructor",externalDomain:"",name:"Nueva-landing-fixture",pixelId:"123456",landingTag:"EDITOR8",comment:"Isolated editor E2E",
       gerenciaSelectionMode:"weighted_random",gerenciaFairCriterion:"usage_count",atrioSelectionMode:"weighted_random",atrioFairCriterion:"usage_count",phoneMode:"random",phoneKind:"mkt",phoneIntervalStartHour:null,phoneIntervalEndHour:null,postUrl:"",config:{...DEFAULT_CONFIG}};
-    pools={};operations=[];
+    pools={};operations=[];verifyPreview=false;
   };
   const backend: DestinationBackend = {
     authenticate:async token=>token==="fixture-token",
@@ -68,7 +101,7 @@ async function main() {
       else if(url.pathname==="/editor.js")response=new Response(javascript,{headers:{"Content-Type":"text/javascript"}});
       else if(url.pathname==="/editor.css")response=new Response(css,{headers:{"Content-Type":"text/css"}});
       else if(["/brand/atrio/icon.svg","/whatsapp-icon.png"].includes(url.pathname))response=new Response(await readFile(path.join(root,"public",url.pathname)),{headers:{"Content-Type":url.pathname.endsWith("svg")?"image/svg+xml":"image/png"}});
-      else if(url.pathname.startsWith("/dashboard/")||url.pathname.startsWith("/admin/"))response=new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/editor.css"></head><body><div id="root"></div><script>window.fixture=${JSON.stringify({id:id(1),owner:id(2),actor:actorMode==="admin"?id(3):id(2),clients,mode:actorMode,allowAtrio,allowTemplate10,template10Unavailable})}</script><script src="/editor.js"></script></body></html>`,{headers:{"Content-Type":"text/html"}});
+      else if(url.pathname.startsWith("/dashboard/")||url.pathname.startsWith("/admin/"))response=new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/editor.css"></head><body><div class="flex flex-col xl:h-dvh xl:min-h-0"><header class="panel-topbar flex min-h-16" style="height:86px;flex-shrink:0"></header><main id="root" class="panel-main-content min-h-0 flex-1 px-3 py-5 sm:px-6 sm:py-8 lg:px-10 xl:flex xl:flex-col xl:overflow-y-auto"></main></div><script>window.fixture=${JSON.stringify({id:id(1),owner:id(2),actor:actorMode==="admin"?id(3):id(2),clients,mode:actorMode,allowAtrio,allowTemplate10,template10Unavailable,showPreview:verifyPreview||landing.config.template==="template10"})}</script><script src="/editor.js"></script></body></html>`,{headers:{"Content-Type":"text/html"}});
       else throw Error(`Unexpected local request: ${url.pathname}`);
       res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
     }catch(error){res.writeHead(500);res.end(String(error));}
@@ -81,6 +114,7 @@ async function main() {
       navigation:`const router={push(value){window.fixtureDestination=value},replace(value){window.fixtureDestination=value}};export const useRouter=()=>router;export const useParams=()=>({id:window.fixture.id});export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);`,
       link:`import React from 'react';export default function Link({href,prefetch,...props}){return <a href={href} {...props}/>}`,
       supabase:`const query=table=>{let single=false;const q=new Proxy({},{get(_,key){if(key==='then')return resolve=>{const values={profiles:{id:window.fixture.owner,nombre:'editor-test',role:window.fixture.mode==='admin'?'admin':'client'},landings:{user_id:window.fixture.owner},settings:{id:1,url_base:location.origin,show_client_landing_preview:false},client_template_permissions:{template7_enabled:true,template8_enabled:true}};resolve({data:single?(values[table]??null):[],error:null})};return()=>{if(key==='single'||key==='maybeSingle')single=true;return q}}});return q};export const supabase={from:query,auth:{getUser:async()=>({data:{user:{id:window.fixture.actor}},error:null}),getSession:async()=>({data:{session:{access_token:'fixture-token'}},error:null})}};`,
+      settings:`export const getSettings=async()=>({id:1,url_base:location.origin,show_client_landing_preview:window.fixture.showPreview});`,
       landings:`export const UNIQUE_VIOLATION_CODE='23505';export const fetchLandingById=async()=>fetch('/fixture/landing').then(r=>r.json());export const fetchAtrioTemplatePermission=async()=>window.fixture.allowAtrio!==false;export const fetchTemplate10Permission=async(owner)=>{if(window.fixture.template10Unavailable)throw Error('Fixture permission read failed');return owner===window.fixture.owner&&window.fixture.allowTemplate10};export async function updateLanding(id,payload){const response=await fetch('/fixture/landing',{method:'POST',body:JSON.stringify({id,payload})});if(!response.ok)throw Error('Fixture save failed')}export const deleteLanding=async()=>{window.fixtureDeleted=true};`,
       gerencias:`
         export const fetchGerencias=async()=>[${JSON.stringify(whatsappAgency)}];
@@ -94,9 +128,31 @@ async function main() {
       publish:`export async function publishLandingChanges(){const response=await fetch('/fixture/publish',{method:'POST'});if(!response.ok)throw Error('Fixture publish failed');return {revalidated:true}}`,
       dialogs:`export const useAppConfirm=()=>async(options)=>{window.fixtureConfirmOptions=options;return window.fixtureConfirm!==false};export const useAppPrompt=()=>async()=>null;`,
     };
+    mocks.supabase += `
+      const fixturePhones = [
+        { gerencia_id: 42, kind: 'mkt', phone: '5491112345678', status: 'active', assignment_role: 'acquisition' },
+        { gerencia_id: 42, kind: 'mkt', phone: '5491112345679', status: 'active', assignment_role: 'follow_up' },
+        { gerencia_id: 42, kind: 'mkt', phone: '5491112345680', status: 'active', assignment_role: 'acquisition' },
+        { gerencia_id: 42, kind: 'mkt', phone: '5491112345681', status: 'active', assignment_role: 'acquisition' },
+      ];
+      supabase.from = (table) => {
+        if (table !== 'gerencia_phones') return query(table);
+        let data = fixturePhones;
+        const phones = {
+          select: () => phones, order: () => phones, or: () => phones, abortSignal: () => phones,
+          in: (field, values) => { data = data.filter(row => values.includes(row[field])); return phones; },
+          eq: (field, value) => { data = data.filter(row => row[field] === value); return phones; },
+          neq: (field, value) => { data = data.filter(row => row[field] !== value); return phones; },
+          range: (first, last) => { data = data.slice(first, last + 1); return phones; },
+          then: (resolve) => resolve({ data, error: null }),
+        };
+        return phones;
+      };
+    `;
     const bundle=await build({absWorkingDir:root,tsconfig:path.join(root,"tsconfig.json"),stdin:{resolveDir:root,loader:"tsx",contents:`import React from 'react';import{createRoot}from'react-dom/client';import Client from './app/(panel)/dashboard/landing/[id]/editar/page';import Admin from './app/(panel)/admin/landings/[id]/editar/page';import{CurrencyScopeProvider}from './components/currency/CurrencyScope';import{ActionFeedbackProvider}from './components/ui/ActionNotice';const Page=window.fixture.mode==='admin'?Admin:Client;createRoot(document.getElementById('root')).render(<ActionFeedbackProvider><CurrencyScopeProvider><Page/></CurrencyScopeProvider></ActionFeedbackProvider>);`},bundle:true,write:false,outfile:path.join(root,"test-results/template8/editor.js"),platform:"browser",format:"iife",jsx:"automatic",define:{"process.env":"{}","process.env.NODE_ENV":'"production"',"process.env.NEXT_PUBLIC_SUPABASE_URL":JSON.stringify(origin),"process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY":'"synthetic-public"'},plugins:[{name:"isolated-editor",setup(b){
+      b.onResolve({filter:/^@\/lib\/settingsDb$/},()=>({path:"settings",namespace:"fixture"}));
       b.onResolve({filter:/^(next\/navigation|next\/link|@\/lib\/supabaseClient|@\/lib\/landing\/landingsDb|@\/lib\/gerencias\/gerenciasDb|@\/lib\/atrio\/atrioDb|@\/lib\/landing\/publishLanding|@\/components\/ui\/AppConfirmDialog)$/},args=>({path:({"next/navigation":"navigation","next/link":"link","@/lib/supabaseClient":"supabase","@/lib/landing/landingsDb":"landings","@/lib/gerencias/gerenciasDb":"gerencias","@/lib/atrio/atrioDb":"atrio","@/lib/landing/publishLanding":"publish","@/components/ui/AppConfirmDialog":"dialogs"} as Record<string,string>)[args.path],namespace:"fixture"}));
-      b.onResolve({filter:/^@\/components\/landing\/(LandingPreview|Template6AnalyticsSection|GerenciasAssignmentSummary)$/},args=>({path:args.path.split("/").at(-1)!,namespace:"empty-component"}));
+      b.onResolve({filter:/^@\/components\/landing\/(LandingPreview|Template6AnalyticsSection)$/},args=>({path:args.path.split("/").at(-1)!,namespace:"empty-component"}));
       b.onLoad({filter:/.*/,namespace:"fixture"},args=>({contents:mocks[args.path],loader:"tsx",resolveDir:root}));
       b.onLoad({filter:/.*/,namespace:"empty-component"},args=>({contents:`export const ${args.path}=()=>null;`,loader:"tsx",resolveDir:root}));
     }}]});
@@ -105,7 +161,7 @@ async function main() {
     browser=await (process.env.EDITOR_TEST_BROWSER==="webkit"?webkit:chromium).launch({headless:true});
     const results=[];
     for(const mode of ["dashboard","admin"]) {
-      reset();actorMode=mode;
+      reset();actorMode=mode;verifyPreview=true;
       const context=await browser.newContext({viewport:{width:1280,height:900}});const page=await context.newPage();const errors:string[]=[];
       page.on("pageerror",error=>errors.push(error.message));
       await context.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
@@ -144,6 +200,12 @@ async function main() {
       assert.equal(operations.filter(value=>value.action==="directory").length,3,"one directory read per Atrio mount, including channel switches");
       assert.equal(operations.filter(value=>value.action==="configure"||value.action==="assign"||value.action==="save").length,0);
       for(const manager of [1035,1040,1041,1044])await page.getByRole("checkbox",{name:`Seleccionar bot ${manager}`,exact:true}).check();
+      const summary = page.getByRole("region", { name: "Resumen de redirección" });
+      const atrioRow = summary.getByRole("listitem").filter({ hasText: "Gerencia 1044" });
+      await atrioRow.waitFor();
+      assert.match(await atrioRow.textContent() ?? "", /Atrio.*diana.*Ganamos NET.*MKT.*Bot #1044/);
+      assert.equal(await atrioRow.evaluate(element => getComputedStyle(element).whiteSpace), "nowrap");
+      assert.equal(await summary.getByText("Gerencia 1042", { exact: true }).count(), 0);
       if(mode==="dashboard") {
         await page.getByRole("button",{name:"Equitativa",exact:true}).click();
         await page.getByRole("button",{name:"Chats iniciados",exact:true}).click();
@@ -324,12 +386,22 @@ async function main() {
           const agency=page.getByRole("row").filter({hasText:whatsappAgency.nombre});
           const assignment=agency.getByRole("checkbox").first();
           await assignment.check();
+          const preview=page.getByRole("complementary",{name:"Vista previa y gerencias asignadas"});
+          await preview.getByText("+54 9 11 1234-5678",{exact:true}).waitFor({timeout:8000}).catch(async error => {
+            const summary = await preview.allTextContents();
+            throw Error(JSON.stringify({ mode, width, summary, errors }), { cause: error });
+          });
+          assert.equal(await preview.getByText("+54 9 11 1234-5679",{exact:true}).count(),0);
+          await preview.getByText("+1 más",{exact:true}).click();
+          await preview.getByText("+54 9 11 1234-5681",{exact:true}).waitFor();
+          await preview.getByText("+1 más",{exact:true}).click();
           await actions.getByRole("button",{name:"Guardar",exact:true}).click();
           const saved=await page.waitForFunction(()=>(window as any).fixture.whatsappSave);
           const expected: LandingGerenciaAssignment = {
             gerencia_id: whatsappAgency.id, weight: 1, phoneMode: "random", phoneKind: "mkt", intervalStartHour: null, intervalEndHour: null,
           };
           assert.deepEqual(await saved.jsonValue(),{id:id(1),assignments:[expected]});
+          await checkEditorScroll(page, width);
         }
         if(template===5&&number){
           await expand(page,"Live");assert.equal(await page.getByRole("button",{name:"Live",exact:true}).getAttribute("aria-expanded"),"true");

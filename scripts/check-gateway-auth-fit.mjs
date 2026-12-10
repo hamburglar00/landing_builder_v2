@@ -27,6 +27,9 @@ for(const [engine,launcher] of [['chromium',playwright.chromium],['webkit',playw
    if(url.pathname==='/api/agency-entry/17'&&route.request().postDataJSON().action==='resume')return route.fulfill({json:{active:false}});
    if(['/api/session/login','/api/agency-entry/17'].includes(url.pathname))return route.fulfill({status:401,json:{error:'No pudimos ingresar. Revisá tu usuario y contraseña e intentá nuevamente.'}});
    if(url.pathname==='/manifest.webmanifest')return route.fulfill({json:{icons:[]}});
+   if (/^\/(?:gateway-assets\/[a-f0-9]{16}\/|gateway-compat\/)?gateway-client\.(js|css)$/.test(url.pathname)) {
+    return route.fulfill({contentType:url.pathname.endsWith('.js')?'application/javascript':'text/css',body:''});
+   }
    assert.match(url.pathname,/\.(webp|png)$/);
    return route.fulfill({contentType:'image/webp',body:await readFile(path.join(productPath(repo),'public',url.pathname))});
   });

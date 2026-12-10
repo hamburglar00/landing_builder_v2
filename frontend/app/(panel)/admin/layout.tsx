@@ -379,6 +379,7 @@ export default function AdminLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const landingEditor = /^\/admin\/landings\/[^/]+\/editar\/?$/.test(pathname ?? "");
   const [user, setUser] = useState<User | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
@@ -737,7 +738,7 @@ export default function AdminLayout({
       </aside>
 
       {/* Main content: margen izquierdo en desktop para no quedar bajo el sidebar fijo */}
-      <div className="flex min-w-0 flex-1 flex-col md:ml-56">
+      <div className={`flex min-w-0 flex-1 flex-col md:ml-56 ${landingEditor ? "xl:h-dvh xl:min-h-0" : ""}`}>
         <header className="panel-topbar flex min-h-16 items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -756,7 +757,7 @@ export default function AdminLayout({
           <CurrencyScopeSelector />
         </header>
         <main
-          className="panel-main-content min-h-0 flex-1 px-3 py-5 sm:px-6 sm:py-8 lg:px-10"
+          className={`panel-main-content min-h-0 flex-1 px-3 py-5 sm:px-6 sm:py-8 lg:px-10 ${landingEditor ? "xl:flex xl:flex-col xl:overflow-y-auto" : ""}`}
           aria-busy={isNavigating}
         >
           {children}
