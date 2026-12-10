@@ -25,6 +25,7 @@ const registrationStatsSource = '// GENERATED from landing-builder/frontend/lib/
 // Both landing engines send into the same Builder ledger.
 for (const [source, target] of [
   ['frontend/lib/tracking/atrioMetaJourney.server.ts', 'lib/tracking/atrioMetaJourney.server.ts'],
+  ['supabase/functions/_shared/landing-template.ts', 'lib/landing/template-classification.ts'],
   ['supabase/functions/_shared/meta-journey-receipt.ts', 'lib/tracking/metaJourneyReceipt.ts'],
 ]) {
   const canonical = (await readFile(path.join(root, source), 'utf8')).replaceAll('\r\n', '\n');

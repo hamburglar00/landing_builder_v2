@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { getSupabaseServerClient } from "../supabase/server";
 import { resolveEffectiveLandingConfig } from "../landing/effectiveLandingConfig";
+import { templateNumberForOption, usesAtrioTemplate } from "../landing/template-classification";
 import { normalizePublicClientIp } from "./clientIpProof";
 import { metaJourneyReceipt } from "./metaJourneyReceipt";
 
@@ -59,7 +60,7 @@ export async function reserveAtrioMetaJourney(input: {
   const raw = resolveEffectiveLandingConfig(landing.config, landing.landing_config);
   const isAtrio = raw.ctaDestination === "atrio";
   const isWhatsApp = raw.ctaDestination === "whatsapp" ||
-    (!raw.ctaDestination && !["template7", "template8", "template9"].includes(String(raw.template)));
+    (!raw.ctaDestination && !usesAtrioTemplate(templateNumberForOption(String(raw.template))));
   if (name === "ViewContent") {
     if ((!isAtrio && !isWhatsApp) || !sessionIdPattern.test(input.key)) return null;
   } else if (!isAtrio) {
