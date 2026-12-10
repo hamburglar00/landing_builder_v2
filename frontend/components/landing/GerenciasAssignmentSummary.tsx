@@ -100,12 +100,12 @@ export function GerenciasAssignmentSummary({
       return aName.localeCompare(bName, "es", { numeric: true, sensitivity: "base" });
     });
   const atrioCover = atrio?.config.template === "template8" ? normalizeTemplate8Cover(atrio.config.template8Cover) : null;
-  const atrioBots = atrioCover
+  const atrioDrafts = !atrio ? [] : atrioCover
     ? [...new Set(atrioCover.cards.slice(0, atrioCover.cardCount).map(card => card.targetProvider))]
-      .flatMap(provider => atrio?.pageDrafts[provider]?.loaded ? atrio.pageDrafts[provider].selectedBots : [])
-    : atrio?.managerDraft?.loaded && atrio.managerDraft.provider === (atrio.config.targetProvider || "rey_de_ases")
-      ? atrio.managerDraft.selectedBots
-      : [];
+      .map(provider => atrio.pageDrafts[provider])
+    : [atrio.managerDraft?.provider === (atrio.config.targetProvider || "rey_de_ases") ? atrio.managerDraft : undefined];
+  const atrioPending = atrioDrafts.some(draft => !draft?.loaded);
+  const atrioBots = atrioDrafts.flatMap(draft => draft?.loaded ? draft.selectedBots : []);
   const count = assignedRows.length + atrioBots.length;
 
   return (
@@ -114,16 +114,19 @@ export function GerenciasAssignmentSummary({
         <h3 className="text-[11px] font-semibold uppercase text-zinc-300">
           Resumen de redirección
         </h3>
-        <span className="shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
-          {count}
-        </span>
+        {!atrioPending && (
+          <span className="shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
+            {count}
+          </span>
+        )}
       </div>
 
-      {count === 0 ? (
-        <p className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 px-3 py-3 text-xs text-zinc-500">
-          {atrio ? "Sin destinos de Atrio asignados." : "Sin gerencias asignadas."}
+      {(atrioPending || count === 0) && (
+        <p role={atrioPending ? "status" : undefined} className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 px-3 py-3 text-xs text-zinc-500">
+          {atrioPending ? "Destinos de Atrio por confirmar." : atrio ? "Sin destinos de Atrio asignados." : "Sin gerencias asignadas."}
         </p>
-      ) : (
+      )}
+      {count > 0 && (
         <ul className="divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/65">
           {atrioBots.map(bot => {
             const agency = bot.agency_name || `Gerencia #${bot.agency_id}`;

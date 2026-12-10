@@ -160,6 +160,60 @@ async function main() {
     const cssPath=path.join(root,"app/globals.css");css=(await require("postcss")([require("@tailwindcss/postcss")()]).process(await readFile(cssPath,"utf8"),{from:cssPath})).css+"\n"+(bundle.outputFiles.find(file=>file.path.endsWith(".css"))?.text??"");
     browser=await (process.env.EDITOR_TEST_BROWSER==="webkit"?webkit:chromium).launch({headless:true});
     const results=[];
+    for (const outcome of ["selected", "empty", "failed"] as const) {
+      reset(); actorMode="dashboard"; verifyPreview=true;
+      landing.config={...DEFAULT_CONFIG,template:outcome==="selected"?"template9":"template8",ctaDestination:"atrio"};
+      if (outcome === "selected") {
+        pools.rey_de_ases={
+          landing_id:landing.id,target_provider:"rey_de_ases",mode:"fixed",criterion:"usage_count",
+          destinations:[{connection_id:connections[0].connection_id,weight:1}],
+        };
+      }
+      const context=await browser.newContext({viewport:{width:1280,height:900}});
+      const page=await context.newPage();
+      const requestPath="**/api/atrio/manager-destinations";
+      let releaseRequest!: () => void;
+      const pendingResponse=new Promise<void>(resolve=>{releaseRequest=resolve;});
+      await context.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+      await page.route(requestPath,async route=>{
+        await pendingResponse;
+        if (outcome === "failed") return route.fulfill({status:503,json:{error:"Falló la consulta de destinos de prueba."}});
+        await route.fallback();
+      });
+      try {
+        await Promise.all([
+          page.waitForRequest(request=>request.url().endsWith("/api/atrio/manager-destinations") &&
+            request.postDataJSON()?.action==="configurations"),
+          page.goto(`${origin}/dashboard/landing/${id(1)}/editar`),
+        ]);
+        const summary=page.getByRole("region",{name:"Resumen de redirección"});
+        const unconfirmed=summary.getByText("Destinos de Atrio por confirmar.",{exact:true});
+        const empty=summary.getByText("Sin destinos de Atrio asignados.",{exact:true});
+        const zero=summary.getByText("0",{exact:true});
+        await unconfirmed.waitFor({timeout:6000});
+        assert.equal(await empty.count(),0);
+        assert.equal(await zero.count(),0);
+        releaseRequest();
+        if (outcome === "selected") {
+          await summary.getByText("Gerencia 1035",{exact:true}).waitFor();
+          assert.equal(await unconfirmed.count(),0);
+        } else if (outcome === "empty") {
+          await empty.waitFor();
+          assert.equal(await zero.count(),1);
+          assert.equal(await unconfirmed.count(),0);
+        } else {
+          await expand(page,"Redirección");
+          await page.getByText("Falló la consulta de destinos de prueba.",{exact:true}).waitFor();
+          assert.equal(await unconfirmed.isVisible(),true);
+          assert.equal(await empty.count(),0);
+          assert.equal(await zero.count(),0);
+        }
+        results.push({mode:`atrio-summary-${outcome}`,confirmedOnlyAfterSuccess:true});
+      } finally {
+        releaseRequest();
+        await context.close();
+      }
+    }
     for(const mode of ["dashboard","admin"]) {
       reset();actorMode=mode;verifyPreview=true;
       const context=await browser.newContext({viewport:{width:1280,height:900}});const page=await context.newPage();const errors:string[]=[];

@@ -441,3 +441,9 @@ En los cuatro gateways se reprodujo una excepción al intentar leer el documento
 En los cuatro gateways el documento del chat quedaba inerte tras el error de conexión. La prueba reprodujo el bloqueo con un chat cargado que todavía no había enviado su señal de disponibilidad. Al continuar o cerrar y reabrir, el gateway ahora libera el recuadro. Si el documento seguía cargando, lo presenta al terminar. La prueba verifica esas tres variantes y conserva la confirmación de disponibilidad escrita por el widget.
 
 Corrección en Rey de Ases `a339ddb`, Ases del Norte `2158737`, Ganamos NET `bad5275` y Ganamos+ `dfc996d`. La verificación local de recuperación usa `node scripts/check-gateway-chat-visibility.mjs --recovery-only`. Repetir con `--compat` comprueba los recursos compatibles.
+
+## 2026-12-10 · Resumen de redirección de Atrio durante la consulta
+
+En Builder `5b845f24`, la vista previa mostraba cero destinos al abrir el editor, incluso con una asignación guardada. La prueba retuvo la respuesta de Atrio y reprodujo ese estado. Durante una consulta pendiente o fallida el resumen ahora muestra «Destinos de Atrio por confirmar» hasta cargar las plataformas requeridas. Las filas disponibles se pueden ver mientras se confirma el total.
+
+El commit `Report unresolved Atrio destinations accurately` incluye la prueba de navegador con un destino guardado, una respuesta válida vacía y un error del servicio.
