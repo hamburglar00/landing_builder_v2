@@ -93,7 +93,7 @@ test("T7/T9 preparations carry only the authorized flow’s visual hint", () => 
           const window = { location: { assign: (url: string) => { next = url; } } };
           new Script(source.slice(begin, end) + hasSavedName + "\n(" + submit[1] + ")(destination);")
             .runInNewContext({ window, cfg, URL, destination, atrioData, entryAttempt: 1, template7EntryGeneration: 1 });
-          assert.equal(next, destination + fragment);
+          assert.equal(next, destination + (template === 9 ? "&t9=1" : "") + fragment);
         }
       }
       for (const [path, submitted] of [["/prepare?t=p1.token", true], ["/prepare?t=p1.token", false],
@@ -105,7 +105,8 @@ test("T7/T9 preparations carry only the authorized flow’s visual hint", () => 
         const hasPresentation = template !== 8 && mode === "credentials" && path === "/prepare?t=p1.token";
         const verifyingDirect = template !== 8 && mode === "direct" && !submitted && path === "/prepare?t=p1.token";
         const expectedFragment = hasPresentation ? (submitted ? "#creando-cuenta" : "#verificando-cuenta") : verifyingDirect ? "#verificando-cuenta" : "";
-        assert.equal(actual, destination + expectedFragment);
+        const layoutHint = template === 9 && path.startsWith("/prepare?") ? "&t9=1" : "";
+        assert.equal(actual, destination + layoutHint + expectedFragment);
         assert.throws(() => new Script(code).runInNewContext({ cfg, window, URL, destination: destination + "#foreign", submitted }), /invalid handoff/);
       }
     }

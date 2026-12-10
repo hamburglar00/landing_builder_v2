@@ -64,7 +64,7 @@ for (const provider of ["rey_de_ases", "ases_del_norte", "ganamos_net", "multi_s
     assert.equal(runtime.targetProvider, provider);
     assert.equal(runtime.postUrl, "https://events.invalid/conversions");
     for (const html of [renderPublicLandingHtml({ slug: "fixture", config: payload }), renderClassicTemplate7InlineHtml({ slug: "fixture", config: payload }, "function getOrCreateDeviceId(){return 'fixture'}")]) {
-      assert.match(html, /class="public-landing template9"/);
+      assert.match(html, /class="public-landing template9 template9--continuity"/);
       assert.match(html, /Creá tu <b>cuenta gratis<\/b>/);
       assert.match(html, /data-template7-form/);
       assert.match(html, /data-template7-name/);

@@ -28,7 +28,7 @@ const account = {
 };
 const session = { active: true, entry_confirmed: true, entry_id: account.entry_id };
 const entryWait = { enabled: false, seconds: 4, continueButtonEnabled: true };
-const template9Path = "/prepare?t=p1.fixture&t9";
+const template9Path = "/prepare?t=p1.fixture&t9=1";
 
 async function checkTemplate9Success(page) {
   const title = page.getByRole("heading", { name: "¡Cuenta creada!", exact: true });
@@ -39,11 +39,8 @@ async function checkTemplate9Success(page) {
   assert.equal(await page.locator("#status").innerText(), "");
   assert.equal(await page.locator("#username").innerText(), account.username);
   assert.equal(await page.locator("#password").innerText(), account.password);
-  const sizes = await title.evaluate(node => [
-    parseFloat(getComputedStyle(node).fontSize),
-    2 * Math.max(17, Math.min(24, innerWidth * 0.048)),
-  ]);
-  assert.ok(Math.abs(sizes[0] - sizes[1]) < 0.1, "Template 9 success title doubles the usual size");
+  assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), "24px");
+  assert.equal(await page.locator("#continue").evaluate(node => getComputedStyle(node).textTransform), "uppercase");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
 
@@ -233,10 +230,11 @@ for (const engine of [chromium, webkit]) {
     assert.ok(selected.length, "Unknown gateway provider");
     for (const [repo, code, background, accent, skin, preparationBackground] of selected) {
       const root = product(repo);
-      const { gatewayAgencyPage, gatewayPreparationTheme, renderPreparationPage, skinPreparationTheme, skinPresentation, browserTransferPage } = await loadSource(root, [
+      const { gatewayAgencyPage, gatewayPreparationTheme, renderPreparationPage, skinPreparationTheme, skinPresentation, browserTransferPage, template9EntryThemes } = await loadSource(root, [
         'export { gatewayAgencyPage } from "./src/lib/gateway-agency-page";',
         'export { gatewayPreparationTheme } from "./src/lib/gateway-entry-transition";',
         'export { renderPreparationPage } from "./src/lib/preparation-page";',
+        'export { template9EntryThemes } from "./src/lib/template9-entry-themes";',
         'export { browserTransferPage } from "./src/lib/browser-transfer-page";',
         ...(skin ? ['export { skinPreparationTheme, skinPresentation } from "./src/lib/skin-presentation";'] : []),
       ].join("\n"));
@@ -244,6 +242,8 @@ for (const engine of [chromium, webkit]) {
       const theme = skin ? skinPreparationTheme(skin) : gatewayPreparationTheme(code);
       const preparer = renderPreparationPage("p1.fixture", theme, "", { browserTransfer: true });
       const externalPreparer = renderPreparationPage("p1.fixture", theme);
+      const template9Preparer = renderPreparationPage("p1.fixture", theme, "", { browserTransfer: true, template9: template9EntryThemes[skin ?? code] });
+      const template9External = renderPreparationPage("p1.fixture", theme, "", { template9: template9EntryThemes[skin ?? code] });
       for (const android of [false, true]) {
         const context = await browser.newContext({
           viewport: { width: android ? 320 : 375, height: 720 },
@@ -256,7 +256,10 @@ for (const engine of [chromium, webkit]) {
             if (pathname === "/318") return route.fulfill({ contentType: "text/html", body: authPage });
             if (pathname === "/prepare") {
               scenario = searchParams;
-              return route.fulfill({ contentType: "text/html", body: scenario.has("external") ? externalPreparer : preparer });
+              const external = scenario.has("external");
+              const standard = external ? externalPreparer : preparer;
+              const branded = external ? template9External : template9Preparer;
+              return route.fulfill({ contentType: "text/html", body: scenario.has("t9") ? branded : standard });
             }
             if (pathname === "/api/agency-entry/318") {
               assert.equal(route.request().postDataJSON().action, "resume");

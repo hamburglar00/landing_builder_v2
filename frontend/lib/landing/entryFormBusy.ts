@@ -14,6 +14,11 @@ function setEntryFormBusy(action,busy,creationScreen) {
     action.after(status);
   }
   if(!status)return false;
+  var slot=action.closest('.template9__action-slot');
+  if(slot){
+    if(busy&&!action.hidden)slot.style.setProperty('--t9-action-size',Math.ceil(action.getBoundingClientRect().height)+'px');
+    if(!busy)slot.style.removeProperty('--t9-action-size');
+  }
   status.hidden=!busy;
   action.hidden=busy;
   // Some custom CTA styles set display explicitly, overriding the native hidden rule.

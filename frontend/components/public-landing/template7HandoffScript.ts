@@ -30,10 +30,12 @@ export function buildTemplate7HandoffRuntimeScript(accountPresentation = false):
       // Attribution is captured on the landing before this navigation. Future
       // advertising parameters must neither reject nor authorize an entry.
       var token=url.searchParams.get("t"),funnel=url.searchParams.get("ef"),entryWait=url.searchParams.get("ew"),skin=url.pathname==="/prepare"?url.searchParams.get("skin"):null;
+      ${accountPresentation ? 'var t9=url.pathname==="/prepare"?url.searchParams.get("t9"):null;' : ""}
       url.search="";url.searchParams.set("t",token);
       if(funnel)url.searchParams.set("ef",funnel);
       if(entryWait)url.searchParams.set("ew",entryWait);
       if(skin)url.searchParams.set("skin",skin);
+      ${accountPresentation ? 'if(t9&&/^1(?:(?:-[0-9]{1,4}){6})?$/.test(t9))url.searchParams.set("t9",t9);' : ""}
       return url;
     }
 
@@ -47,6 +49,9 @@ export function buildTemplate7HandoffRuntimeScript(accountPresentation = false):
     function navigateTemplate7Handoff(raw${accountPresentation ? ", newNameSubmit" : ""}) {
       var url = template7CheckedHandoff(raw);${accountPresentation ? `
       var presentation = "";
+      if (cfg.entryTemplate === 9 && url.pathname === "/prepare") {
+        url.searchParams.set("t9", typeof window.__T9_PREPARE_LAYOUT__==="function" ? window.__T9_PREPARE_LAYOUT__() : "1");
+      }
       if (url.pathname === "/prepare" && url.searchParams.get("t").startsWith("p1.")) {
         if (cfg.creationScreen) {
           presentation = newNameSubmit ? "#creando-cuenta" : "#verificando-cuenta";
