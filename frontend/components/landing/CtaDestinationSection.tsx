@@ -70,8 +70,8 @@ export function CtaDestinationSection({ config, setConfig, allowAtrio = true }: 
           />
 
     {config.targetProvider === "multi_skin" && <div className="mt-3">
-      <label className="text-sm text-zinc-300">Página de Multi Skin</label>
-      <CustomSelect value={config.multiSkinCode} onChange={value => setConfig(prev => ({ ...prev, multiSkinCode: value as MultiSkinCode }))}
+      <label htmlFor="landing-multi-skin" className="text-sm text-zinc-300">Página de Multi Skin</label>
+      <CustomSelect portal id="landing-multi-skin" value={config.multiSkinCode} onChange={value => setConfig(prev => ({ ...prev, multiSkinCode: value as MultiSkinCode }))}
         options={MULTI_SKIN_CODES.map(code => ({ value: code, label: MULTI_SKIN_CATALOG[code].name }))}
         className="mt-2" buttonClassName="h-10 bg-zinc-950 px-3 text-sm" />
     </div>}

@@ -307,6 +307,17 @@ async function main() {
         assert.equal(await actions.locator("button svg").count(),2);
         assert.equal(await actions.evaluate(el=>el===el.parentElement?.lastElementChild),true,"actions follow the editor");
         if(number)assert.equal(await actions.evaluate(el=>el.previousElementSibling?.tagName),"FORM");
+        if([7,9,10].includes(template)){
+          const channel=page.getByRole("region",{name:"Canal de la landing"});
+          await channel.locator("#template7-target-provider").click();
+          await page.getByRole("option",{name:"Multi Skin",exact:true}).click();
+          const skin=channel.getByRole("button").filter({hasText:"Ganamos+"});
+          await skin.click();
+          const menu=page.getByRole("listbox").filter({has:page.getByRole("option",{name:"Bet30",exact:true})});
+          assert.equal(await menu.evaluate(el=>el.parentElement===document.body),true,"the channel card cannot clip the skin menu");
+          await menu.getByRole("option",{name:"Bet30",exact:true}).click({timeout:3000});
+          assert.equal(await channel.getByRole("button").filter({hasText:"Bet30"}).count(),1);
+        }
         if(template===10){
           await expand(page,"Redirección");
           await page.getByText("Todas las gerencias",{exact:true}).click();
