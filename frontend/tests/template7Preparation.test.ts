@@ -196,6 +196,7 @@ test("only a new T7/T9 account with published credentials mode can show its pass
     [9, "credentials", "credentials", false, false],
     [9, "credentials_manual", "credentials_manual", true, true],
     [9, "credentials_manual", "credentials_manual", false, false],
+    [9, "direct", "direct", true, false],
   ] as const) {
     const ds = deps();
     const originalLanding = ds.db.landing;
@@ -209,7 +210,10 @@ test("only a new T7/T9 account with published credentials mode can show its pass
     const handoff = ds.createHandoff;
     ds.createHandoff = async (...args) => {
       assert.equal(args[9] === true, expected);
-      if (created && draftMode === "credentials_manual") assert.deepEqual(args[8], { enabled: false, seconds: 4, continueButtonEnabled: true });
+      assert.equal(args[8]?.template9Created, template === 9 && expected ? true : undefined);
+      if (created && draftMode === "credentials_manual") assert.deepEqual(args[8], {
+        enabled: false, seconds: 4, continueButtonEnabled: true, template9Created: true,
+      });
       assert.equal(args[10], !created && template === 9 ? true : undefined);
       if (!created) assert.deepEqual(args[8], { enabled: false, continueButtonEnabled: false, seconds: 4 });
       return handoff(...args);

@@ -28,6 +28,24 @@ const account = {
 };
 const session = { active: true, entry_confirmed: true, entry_id: account.entry_id };
 const entryWait = { enabled: false, seconds: 4, continueButtonEnabled: true };
+const template9Path = "/prepare?t=p1.fixture&t9";
+
+async function checkTemplate9Success(page) {
+  const title = page.getByRole("heading", { name: "¡Cuenta creada!", exact: true });
+  await title.waitFor();
+  assert.equal(await page.locator(".account-success-check").isVisible(), true);
+  assert.equal(await page.locator(".chat-purpose").isVisible(), false);
+  assert.equal(await page.locator("#browser-hint").isVisible(), false);
+  assert.equal(await page.locator("#status").innerText(), "");
+  assert.equal(await page.locator("#username").innerText(), account.username);
+  assert.equal(await page.locator("#password").innerText(), account.password);
+  const sizes = await title.evaluate(node => [
+    parseFloat(getComputedStyle(node).fontSize),
+    2 * Math.max(17, Math.min(24, innerWidth * 0.048)),
+  ]);
+  assert.ok(Math.abs(sizes[0] - sizes[1]) < 0.1, "Template 9 success title doubles the usual size");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
 
 async function visitWithBrowserPass(page, path) {
   // Use the pass that the page prepares with its own wallet and timing options.
@@ -43,6 +61,7 @@ async function checkContinue(page, path, android, control = false) {
   await visitWithBrowserPass(page, path);
   const button = page.locator(path === "/318" ? "#agency-continue" : "#continue");
   await button.waitFor();
+  if (path === template9Path) await checkTemplate9Success(page);
   await button.tap();
   const dialog = page.locator("dialog.gateway-browser-guide");
   if (control) {
@@ -105,6 +124,7 @@ async function checkAndroidReturn(page, path, persisted = false) {
     await dialog.waitFor({ state: "hidden" });
     assert.equal(await button.isEnabled(), true);
     assert.equal(await button.innerText(), label);
+    if (path === template9Path) await checkTemplate9Success(page);
     assert.equal(new URL(page.url()).pathname, new URL(path, origin).pathname);
     assert.equal(await page.evaluate(() => window.gatewayBrowserTransfer.prepare()), true);
     await button.tap();
@@ -221,7 +241,9 @@ for (const engine of [chromium, webkit]) {
         ...(skin ? ['export { skinPreparationTheme, skinPresentation } from "./src/lib/skin-presentation";'] : []),
       ].join("\n"));
       const authPage = await gatewayAgencyPage(code, 318, undefined, skin, skin ? skinPresentation(skin) : undefined, true).text();
-      const preparer = renderPreparationPage("p1.fixture", skin ? skinPreparationTheme(skin) : gatewayPreparationTheme(code), "", { browserTransfer: true });
+      const theme = skin ? skinPreparationTheme(skin) : gatewayPreparationTheme(code);
+      const preparer = renderPreparationPage("p1.fixture", theme, "", { browserTransfer: true });
+      const externalPreparer = renderPreparationPage("p1.fixture", theme);
       for (const android of [false, true]) {
         const context = await browser.newContext({
           viewport: { width: android ? 320 : 375, height: 720 },
@@ -234,7 +256,7 @@ for (const engine of [chromium, webkit]) {
             if (pathname === "/318") return route.fulfill({ contentType: "text/html", body: authPage });
             if (pathname === "/prepare") {
               scenario = searchParams;
-              return route.fulfill({ contentType: "text/html", body: preparer });
+              return route.fulfill({ contentType: "text/html", body: scenario.has("external") ? externalPreparer : preparer });
             }
             if (pathname === "/api/agency-entry/318") {
               assert.equal(route.request().postDataJSON().action, "resume");
@@ -245,11 +267,14 @@ for (const engine of [chromium, webkit]) {
               const control = scenario.has("control");
               return route.fulfill({ json: {
                 ...account, entry_token: "fixture", continuation_token: "fixture", handoff_url: origin + "/start?t=h1.fixture",
-                entry_wait: entryWait, returning_account: returning, account_created: !returning,
+                entry_wait: scenario.has("t9") ? { ...entryWait, template9Created: true } : entryWait,
+                returning_account: returning, account_created: !returning,
                 entry_experiment: { safari_tap: !control },
               } });
             }
-            if (pathname === "/start") return route.fulfill({ json: { ...account, entry_wait: entryWait } });
+            if (pathname === "/start") return route.fulfill({ json: {
+              ...account, entry_wait: scenario.has("t9") ? { ...entryWait, template9Created: true } : entryWait,
+            } });
             if (pathname === "/api/session/recover") {
               assert.equal(route.request().postDataJSON().entry_confirmation, proof);
               return route.fulfill({ json: session });
@@ -278,14 +303,19 @@ for (const engine of [chromium, webkit]) {
           if (nativeEngine && (!skin || skin === "ganamos_plus")) {
             await checkContinue(page, "/318", android);
             await checkContinue(page, "/prepare?t=p1.fixture", android);
+            await checkContinue(page, template9Path, android);
             await checkContinue(page, "/prepare?t=p1.fixture&returning", android);
             if (android) {
-              await checkAndroidReturn(page, "/prepare?t=p1.fixture", true);
+              await checkAndroidReturn(page, template9Path, true);
               await checkAndroidReturn(page, "/318");
               await checkReceiptReturn(page, repo);
             }
             if (!android) await checkContinue(page, "/prepare?t=p1.fixture&control", false, true);
             if (code === "ganamos_net") await checkExternalContinuation(browser, page, browserTransferPage, android);
+            await page.goto(origin + template9Path + "&external");
+            await checkTemplate9Success(page);
+            await page.locator("#continue").tap();
+            await page.waitForURL(url => url.pathname === "/entry");
             console.log(engine.name(), skin || code, "mobile Continue from agency, signup and reentry PASS");
           }
           if (android) {

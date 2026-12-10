@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /** Full page in the editor; a full-width, inert thumbnail in the gallery. */
-export function Template9Preview({ html, compact, gallery }: { html: string; compact: boolean; gallery: boolean }) {
+export function Template9Preview({ html, compact, gallery, template }: { html: string; compact: boolean; gallery: boolean; template: 9 | 10 }) {
   const ref = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(1);
@@ -40,11 +40,11 @@ export function Template9Preview({ html, compact, gallery }: { html: string; com
   const fitScale = Math.min(1, scale, availableHeight / height);
   return <div ref={ref} data-template9-preview className={`relative overflow-hidden ${gallery ? "h-full w-full" : "mx-auto w-full max-w-[390px] rounded-xl"}`} style={gallery ? undefined : { height: height * fitScale }}>
     {gallery ? (
-      <iframe title="Vista previa de Plantilla 9" sandbox="" srcDoc={html} tabIndex={-1} className="pointer-events-none absolute left-1/2 top-1/2 border-0" style={{ width: 390, height: 520, maxWidth: "none", transform: `translate(-50%, -50%) scale(${scale})` }} />
+      <iframe title={`Vista previa de Plantilla ${template}`} sandbox="" srcDoc={html} tabIndex={-1} className="pointer-events-none absolute left-1/2 top-1/2 border-0" style={{ width: 390, height: 520, maxWidth: "none", transform: `translate(-50%, -50%) scale(${scale})` }} />
     ) : (
       // Static document only. Same-origin lets us measure its natural height;
       // scripts, forms, popups and navigation remain disabled by the sandbox.
-      <iframe ref={iframe} title="Vista previa de Plantilla 9" sandbox="allow-same-origin" srcDoc={editorHtml} tabIndex={-1} className="pointer-events-none absolute left-1/2 top-0 border-0" style={{ width: 390, height, maxWidth: "none", transformOrigin: "top center", transform: `translateX(-50%) scale(${fitScale})` }} />
+      <iframe ref={iframe} title={`Vista previa de Plantilla ${template}`} sandbox="allow-same-origin" srcDoc={editorHtml} tabIndex={-1} className="pointer-events-none absolute left-1/2 top-0 border-0" style={{ width: 390, height, maxWidth: "none", transformOrigin: "top center", transform: `translateX(-50%) scale(${fitScale})` }} />
     )}
   </div>;
 }

@@ -9,6 +9,7 @@ import { buildLandingFbcFactoryScript } from "@/lib/tracking/landingFbc";
 import { META_EBP_COLLECTOR_URL } from "@/lib/meta/ebpAssetManifest";
 import { buildLandingPhoneRequestFactoryScript } from "@/lib/landing/landingPhoneRequest.client";
 import { fitTemplate4Messages } from "./template4Motion";
+import { usesAtrioTemplate } from "../../lib/landing/template-classification";
 
 type Props = {
   slug: string;
@@ -87,7 +88,7 @@ export function buildRuntimeConfig({ slug, config, engine = 'constructor', apiBa
     postUrl: config.tracking?.postUrl || "",
     landingTag: config.tracking?.landingTag || "LP",
     sendContactPixel: config.tracking?.sendContactPixel !== false,
-    ctaMetaEvent: [7, 8, 9].includes(Number(config.layout?.template))
+    ctaMetaEvent: usesAtrioTemplate(Number(config.layout?.template))
       ? config.tracking?.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" : "Lead" : null,
     ctaDestination: config.layout?.template === 7 ? "atrio" : "whatsapp",
     targetProvider: config.tracking?.target_provider === "multi_skin"
@@ -117,7 +118,7 @@ export function buildRuntimeConfig({ slug, config, engine = 'constructor', apiBa
         ? config.interactions.whatsappPrefillText
         : "",
     leadCapture: {
-      enabled: config.leadCapture?.enabled === true,
+      enabled: config.layout?.template !== 10 && config.leadCapture?.enabled === true,
       title:
         config.leadCapture?.title ||
         "Desbloqueá atención personalizada",

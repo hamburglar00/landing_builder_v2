@@ -294,7 +294,7 @@ export function GerenciaRedirectSection({
 
   return (
     <CollapsibleSection title="Redirección">
-      <div className="mb-3 rounded-lg border border-zinc-700 bg-zinc-900/70 p-3 [&_button]:font-bold">
+      <div className="mb-3 rounded-lg border border-zinc-700 bg-[var(--color-bg-3)] p-3 [&_button]:font-bold">
         <p className="mb-2 text-xs font-medium text-zinc-300">Selección de gerencias</p>
         <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex rounded-lg border border-zinc-700 bg-zinc-900 text-[11px]">
@@ -380,8 +380,8 @@ export function GerenciaRedirectSection({
           {filteredGroups.map((group) => {
             const assignedCount = group.gerencias.filter((g) => assignments.some((a) => a.gerencia_id === g.id)).length;
             return (
-              <details key={group.id} open={searchTerm ? true : undefined} className="overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950/30">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-zinc-900/80 px-3 py-2 text-sm font-medium text-zinc-200 marker:hidden">
+              <details key={group.id} open={searchTerm ? true : undefined} className="overflow-hidden rounded-lg border border-zinc-700 bg-[var(--color-bg-3)]">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-medium text-zinc-200 marker:hidden">
                   <span>{group.name}</span>
                   <span className="text-[11px] font-normal text-zinc-500">
                     {assignedCount}/{group.gerencias.length} asignadas

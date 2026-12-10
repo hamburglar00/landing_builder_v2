@@ -330,7 +330,7 @@ Deno.serve(async (req) => {
         },
         leadCapture: {
           ...rawLeadCapture,
-          enabled: usesAtrio ? false : typeof rawConfigLeadCapture.enabled === "boolean"
+          enabled: usesAtrio || publishedTemplate === 10 ? false : typeof rawConfigLeadCapture.enabled === "boolean"
             ? rawConfigLeadCapture.enabled
             : ((rawLeadCapture.enabled as boolean | undefined) ?? false),
           title: typeof rawConfigLeadCapture.title === "string"
@@ -490,7 +490,7 @@ Deno.serve(async (req) => {
           : ((themeWithHex.whatsappPrefillText as string) ?? ""),
       },
       leadCapture: {
-        enabled: fixedVisualTemplate
+        enabled: fixedVisualTemplate || templateNumber === 10
           ? false
           : (((themeWithHex.leadCapture as Record<string, unknown> | undefined)
             ?.enabled as boolean | undefined) ?? false),

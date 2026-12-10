@@ -15,6 +15,7 @@ import { buildLandingConfig } from "@/lib/landing/buildLandingConfig";
 import { normalizeTemplate8Cover, TEMPLATE8_PROVIDER_NAMES } from "@/lib/landing/template8";
 import { MULTI_SKIN_CODES, MULTI_SKIN_CATALOG, type MultiSkinCode } from "@/lib/multi-skin-catalog";
 import { normalizeTemplate6Cover, TEMPLATE6_CARD_COUNT, template6Lines } from "@/lib/landing/template6";
+import { template10TitleParts } from "@/lib/landing/template9";
 import {
   switchLandingTemplate,
   withCurrentTemplateSnapshot,
@@ -127,7 +128,7 @@ const TEMPLATE_OPTIONS: { label: string; value: TemplateOption }[] = [
   { label: "Plantilla 7", value: "template7" },
   { label: "Plantilla 8 (Atrio por página)", value: "template8" },
   { label: "Plantilla 9 (registro)", value: "template9" },
-  { label: "Plantilla 10 (WhatsApp)", value: "template10" },
+  { label: "Plantilla 10", value: "template10" },
 ];
 
 const LEAD_CAPTURE_DEFAULT_TITLE =
@@ -267,6 +268,7 @@ export function LandingEditorForm({
   const isTemplate5 = config.template === "template5";
   const isTemplate9 = config.template === "template9";
   const isTemplate10 = config.template === "template10";
+  const template10Title = template10TitleParts(config.titleLine1, config.titleLine2);
   const isTemplate8 = config.template === "template8";
   const isTemplate6 = config.template === "template6" || isTemplate8;
   const isTemplate7 = config.template === "template7" || isTemplate8 || isTemplate9;
@@ -567,7 +569,7 @@ export function LandingEditorForm({
           )}
           </>}
           {getPhoneForPreview && (
-            <div className="mt-3 space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-3">
+            <div className="mt-3 space-y-2 rounded-lg border border-zinc-800 bg-[var(--color-bg-3)] px-3 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex-1">
                   <p className="text-[11px] text-zinc-400">
@@ -719,7 +721,7 @@ export function LandingEditorForm({
             />
 
             {(["headerText", "footerText"] as const).map((field) => (
-              <div key={field} className="rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
+              <div key={field} className="rounded-lg border border-zinc-800 bg-[var(--color-bg-3)] p-3">
                 <p className="mb-2 text-xs font-semibold text-zinc-200">
                   {field === "headerText" ? "Título superior" : "Texto inferior"}
                 </p>
@@ -744,7 +746,7 @@ export function LandingEditorForm({
               <h4 className="mb-2 text-xs font-semibold text-zinc-200">Tarjetas</h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 {template6Cover.cards.slice(0, isTemplate8 ? template6Cover.cardCount : TEMPLATE6_CARD_COUNT[template6Cover.grid]).map((card, index) => (
-                  <div key={index} className="space-y-3 rounded-xl border border-zinc-700 bg-zinc-950/40 p-3">
+                  <div key={index} className="space-y-3 rounded-xl border border-zinc-700 bg-[var(--color-bg-3)] p-3">
                     <h5 className="text-xs font-semibold text-zinc-200">Tarjeta {index + 1}</h5>
                     {isTemplate8 && <label className="block text-xs text-zinc-400">Página<CustomSelect portal ariaLabel={`Página de tarjeta ${index + 1}`} value={normalizeTemplate8Cover(config.template8Cover).cards[index].targetProvider} onChange={value => updateTemplate6Card(index, { targetProvider: value as LandingThemeConfig["targetProvider"] })} options={Object.entries(TEMPLATE8_PROVIDER_NAMES).map(([value, label]) => ({ value, label }))} /></label>}
                     {isTemplate8 && normalizeTemplate8Cover(config.template8Cover).cards[index].targetProvider === "multi_skin" && (
@@ -1072,59 +1074,28 @@ export function LandingEditorForm({
             <span className="block text-xs font-medium text-zinc-400 mb-1">
               Título
             </span>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2 space-y-3">
-                <div>
-                  <label
-                    htmlFor={fieldId("title-line-1")}
-                    className="block text-xs font-medium text-zinc-400 mb-1"
-                  >
-                    Línea 1
-                  </label>
-                  <input
-                    id={fieldId("title-line-1")}
-                    type="text"
-                    value={config.titleLine1}
-                    onChange={(e) =>
-                      updateConfig(setConfig, { titleLine1: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor={fieldId("title-line-2")}
-                    className="block text-xs font-medium text-zinc-400 mb-1"
-                  >
-                    Línea 2
-                  </label>
-                  <input
-                    id={fieldId("title-line-2")}
-                    type="text"
-                    value={config.titleLine2}
-                    onChange={(e) =>
-                      updateConfig(setConfig, { titleLine2: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor={fieldId("title-line-3")}
-                    className="block text-xs font-medium text-zinc-400 mb-1"
-                  >
-                    Línea 3
-                  </label>
-                  <input
-                    id={fieldId("title-line-3")}
-                    type="text"
-                    value={config.titleLine3}
-                    onChange={(e) =>
-                      updateConfig(setConfig, { titleLine3: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
-                  />
-                </div>
+            <div className={isTemplate10 ? "" : "grid gap-3 sm:grid-cols-3"}>
+              <div className={isTemplate10 ? "grid grid-cols-2 gap-3" : "sm:col-span-2 space-y-3"}>
+                {(isTemplate10 ? ["titleLine1", "titleLine2"] as const : ["titleLine1", "titleLine2", "titleLine3"] as const).map((key, index) => (
+                  <div key={key} className="min-w-0">
+                    <label
+                      htmlFor={fieldId(`title-line-${index + 1}`)}
+                      className="block text-xs font-medium text-zinc-400 mb-1"
+                    >
+                      {isTemplate10 ? (index === 0 ? "Primera frase" : "Frase destacada") : `Línea ${index + 1}`}
+                    </label>
+                    <input
+                      id={fieldId(`title-line-${index + 1}`)}
+                      type="text"
+                      value={isTemplate10 ? template10Title[index] : config[key]}
+                      onChange={(event) => updateConfig(setConfig, {
+                        ...(isTemplate10 ? { titleLine1: template10Title[0], titleLine2: template10Title[1] } : {}),
+                        [key]: event.target.value,
+                      })}
+                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-zinc-100"
+                    />
+                  </div>
+                ))}
               </div>
               {!isTemplate10 && <div className="space-y-3">
                 <div>
@@ -1180,19 +1151,17 @@ export function LandingEditorForm({
           </div>
 
           <div className="space-y-3 border-t border-zinc-800 pt-4">
-            <span className="block text-xs font-medium text-zinc-400 mb-1">
-              Información
-            </span>
+            {!isTemplate10 && <span className="block text-xs font-medium text-zinc-400 mb-1">Información</span>}
             <div className="space-y-3">
               {(
-                ["subtitleLine1", "subtitleLine2", "subtitleLine3"] as const
+                isTemplate10 ? ["subtitleLine1"] as const : ["subtitleLine1", "subtitleLine2", "subtitleLine3"] as const
               ).map((key, i) => (
                 <div key={key}>
                   <label
                     htmlFor={fieldId(key)}
                     className="block text-xs font-medium text-zinc-400 mb-1"
                   >
-                    Línea {i + 1}
+                    {isTemplate10 ? "Información" : `Línea ${i + 1}`}
                   </label>
                   <input
                     id={fieldId(key)}
@@ -1437,7 +1406,7 @@ export function LandingEditorForm({
             <div>
               <h3 className="text-sm font-semibold text-zinc-100">Captura de email</h3>
               <p className="mt-1 text-xs text-zinc-500">
-                Muestra un email encima del botón. Es opcional y no impide ir a WhatsApp.
+                Agrega un campo opcional de email encima del botón.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -1454,7 +1423,7 @@ export function LandingEditorForm({
         </section>
       )}
 
-      {(!hidesVisualControls || isTemplate10) && !isTemplate7 && (
+      {!hidesVisualControls && !isTemplate7 && (
         <section className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -1490,7 +1459,7 @@ export function LandingEditorForm({
                   return (
                     <div
                       key={field}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-[var(--color-bg-3)] px-3 py-2"
                     >
                       <span className="text-xs font-medium text-zinc-300">
                         Pedir {label.toLowerCase()}

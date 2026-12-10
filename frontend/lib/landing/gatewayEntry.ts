@@ -1,6 +1,6 @@
 /** Optional per-landing presentation. Absence preserves the legacy global policy. */
 export type GatewayEntry = { mode: "direct" | "credentials" | "credentials_manual"; seconds: number };
-export type GatewayEntryWait = { enabled: boolean; seconds: number; continueButtonEnabled: boolean };
+export type GatewayEntryWait = { enabled: boolean; seconds: number; continueButtonEnabled: boolean; template9Created?: true };
 
 export function normalizeGatewayEntry(value: unknown): GatewayEntry | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -24,9 +24,10 @@ export function usesAccountCreationScreen(published: unknown, template: unknown,
 }
 
 /** Call only with the policy read from the authorized, saved landing configuration. */
-export function gatewayEntryWait(value: unknown): GatewayEntryWait | undefined {
+export function gatewayEntryWait(value: unknown, template9Created = false): GatewayEntryWait | undefined {
   const policy = normalizeGatewayEntry(value);
   if (!policy) return undefined;
   return { enabled: policy.mode === "credentials", seconds: policy.seconds,
-    continueButtonEnabled: policy.mode !== "direct" };
+    continueButtonEnabled: policy.mode !== "direct",
+    ...(template9Created && policy.mode !== "direct" ? { template9Created: true } : {}) };
 }

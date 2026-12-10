@@ -1,20 +1,28 @@
-import { getTemplate9Brand, TEMPLATE10_CTA_TEXT, TEMPLATE9_DEFAULTS, template9Style } from "../../lib/landing/template9";
+import { getTemplate9Brand, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE, TEMPLATE9_DEFAULTS, template10TitleParts, template9Style } from "../../lib/landing/template9";
 import type { PublicLandingConfig } from "./types";
 import { template9LegalLinks } from "./template9Legal";
 
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** Shared by public Builder, classic and the editor preview. No tracking or account logic. */
-export function renderTemplate9View(config: PublicLandingConfig, preview: boolean | "gallery" = false, basePath = "/l/" + encodeURIComponent(config.name || "preview"), assetBase = "", beforeWhatsappButton = ""): string {
+export function renderTemplate9View(config: PublicLandingConfig, preview: boolean | "gallery" = false, basePath = "/l/" + encodeURIComponent(config.name || "preview"), assetBase = ""): string {
   const brand = getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase);
-  const title = (config.content?.title || []).map(s => s.trim()).filter(Boolean).join("\n") || TEMPLATE9_DEFAULTS.titleLine1;
-  const titleHtml = title === TEMPLATE9_DEFAULTS.titleLine1 ? "Creá tu <b>cuenta gratis</b>" : escape(title).replaceAll("\n", "<br>");
-  const subtitle = (config.content?.subtitle || []).map(s => s.trim()).filter(Boolean).join("\n") || TEMPLATE9_DEFAULTS.subtitleLine1;
   const isWhatsapp = config.layout?.template === 10;
+  const title = (config.content?.title || []).map(s => s.trim()).filter(Boolean).join("\n") || TEMPLATE9_DEFAULTS.titleLine1;
+  const whatsappTitle = template10TitleParts(config.content?.title?.[0]?.trim(), config.content?.title?.[1]?.trim());
+  const [first, accent] = whatsappTitle.some(Boolean) ? whatsappTitle : TEMPLATE10_DEFAULT_TITLE;
+  const titleHtml = isWhatsapp
+    ? [first && escape(first), accent && `<b>${escape(accent)}</b>`].filter(Boolean).join(" ")
+    : title === TEMPLATE9_DEFAULTS.titleLine1 ? "Creá tu <b>cuenta gratis</b>" : escape(title).replaceAll("\n", "<br>");
+  const subtitleLines = config.content?.subtitle || [];
+  const subtitle = (isWhatsapp ? subtitleLines[0]?.trim() : subtitleLines.map(s => s.trim()).filter(Boolean).join("\n")) || TEMPLATE9_DEFAULTS.subtitleLine1;
+  const email = isWhatsapp && config.emailCapture?.enabled
+    ? '<label class="template9__phone-label" for="template10-email">Email (opcional)</label><input id="template10-email" data-inline-email-input type="email" name="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="Ej.: nombre@correo.com" aria-describedby="inline-email-error"><small id="inline-email-error" class="template9__email-error" data-inline-email-error role="status"></small>'
+    : "";
   const cta = config.content?.ctaText?.trim() || (isWhatsapp ? TEMPLATE10_CTA_TEXT : TEMPLATE9_DEFAULTS.ctaText);
   const country = (config.workspaceCurrency || config.tracking?.currency) === "PYG" ? "Paraguay" : "Argentina";
   const action = isWhatsapp
-    ? `${beforeWhatsappButton}<button type="button" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo WhatsApp…" data-public-landing-disabled-label="Sin número disponible"${preview ? " disabled" : ""}><span data-public-landing-cta-label>${escape(cta)}</span></button>`
+    ? `${email}<button type="button" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo WhatsApp…" data-public-landing-disabled-label="Sin número disponible"${preview ? " disabled" : ""}><span data-public-landing-cta-label>${escape(cta)}</span></button>`
     : `<form data-template7-form autocomplete="off"><label class="template9__sr-only" for="template9-name">Tu nombre</label><input id="template9-name" data-template7-name type="text" name="nombre" autocomplete="off" autocapitalize="words" enterkeyhint="go" maxlength="80" required placeholder="Ej: Martín">${config.template7Capture?.whatsapp ? '<label class="template9__phone-label" for="template9-whatsapp">WhatsApp (opcional)</label><input id="template9-whatsapp" data-template7-whatsapp type="tel" name="phone" autocomplete="tel-national" inputmode="tel" enterkeyhint="go" maxlength="32" placeholder="Ej.: 11 0000-0000"><p data-template7-phone-warning role="status" hidden></p>' : ""}<button type="${preview ? "button" : "submit"}" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo..." data-public-landing-disabled-label="No disponible" disabled><span data-public-landing-cta-label>${escape(cta)}</span></button><p class="template9__error" data-template7-error role="alert" hidden></p></form>`;
   return `<main class="public-landing template9${preview ? " template9--preview" : ""}${preview === "gallery" ? " template9--gallery" : ""}" style="${template9Style(brand)}"><div class="template9__background" aria-hidden="true"></div><div class="template9__overlay" aria-hidden="true"></div><div class="template9__wrap"><section class="template9__card"><img src="${brand.logo}" alt="${escape(brand.name)}" class="template9__logo" width="220" height="110" decoding="async" fetchpriority="high"><h1>${titleHtml}</h1><p class="template9__subtitle">${escape(subtitle).replaceAll("\n", "<br>")}</p>${action}<p class="template9__trust">🔒 registro seguro · sin tarjeta · gratis</p></section><footer class="template9__footer"><nav aria-label="Información del sitio">${template9LegalLinks(basePath, Boolean(preview))}</nav><p>Servicio disponible únicamente para mayores de 18 años en ${country}.</p><p>Ningún resultado está garantizado. Los bonos y promociones están sujetos a <a href="${escape(basePath)}/terminos" target="_blank" rel="noopener">términos y condiciones</a>.</p><p>Este sitio no forma parte de Facebook, Instagram ni Meta Platforms, Inc. y no está respaldado por ellos. Facebook e Instagram son marcas de Meta Platforms, Inc.</p></footer></div><aside class="template9__cookies" data-template9-cookie-notice aria-label="Información sobre cookies"><span>Usamos cookies propias y de Meta para el funcionamiento del sitio y para medir nuestra publicidad. <a href="${escape(basePath)}/cookies" target="_blank" rel="noopener">Más información.</a></span><button type="button" data-template9-cookie-dismiss>Entendido</button></aside></main>`;
 }

@@ -5,7 +5,7 @@ export const CLIENT_MODULES = [
   { key: "show_atrio", label: "Atrio y sus plantillas", path: "/dashboard/atrio" },
   { key: "show_kommo", label: "Integraciones: Kommo", path: null },
   { key: "show_chatrace", label: "Integraciones: Chatrace", path: null },
-  { key: "show_template10", label: "Plantilla 10 (WhatsApp)", path: null },
+  { key: "show_template10", label: "Plantilla 10", path: null },
 ] as const;
 
 export type ClientModuleKey = (typeof CLIENT_MODULES)[number]["key"];

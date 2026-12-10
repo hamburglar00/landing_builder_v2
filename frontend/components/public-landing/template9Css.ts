@@ -18,6 +18,7 @@ export const TEMPLATE9_CSS = `
 .template9 input::placeholder{color:var(--t9-placeholder,#7a6e94)}
 .template9 input:focus{border-color:var(--t9-secondary);box-shadow:0 0 0 4px color-mix(in srgb,var(--t9-secondary) 18%,transparent)}
 .template9__phone-label{display:block;font-size:12px;text-align:left;margin:12px 0 6px}
+.template9__email-error:not(:empty){display:block;margin:6px 0 0;color:var(--t9-error-text,#ffc2c2);font-size:12px;text-align:left}
 .template9 .template9__cta{width:100%;margin-top:16px;min-height:60px;font-size:18px;font-weight:800;letter-spacing:.3px;line-height:normal;color:var(--t9-cta-foreground,#fff);border:0;border-radius:14px;padding:17px;background:linear-gradient(135deg,var(--t9-primary),var(--t9-cta-end,var(--t9-secondary)));box-shadow:0 10px 30px color-mix(in srgb,var(--t9-primary) 50%,transparent),0 0 20px color-mix(in srgb,var(--t9-secondary) 35%,transparent);transition:transform .12s,box-shadow .2s;animation:t9-glow 2.4s ease-in-out infinite}
 @media(hover:hover){.template9__cta:hover:not(:disabled),.template9__cookies button[data-template9-cookie-dismiss]:hover{--t9-cta-end:var(--t9-cta-hover,var(--t9-secondary))}}
 .template9__cta:active{transform:scale(.97)}

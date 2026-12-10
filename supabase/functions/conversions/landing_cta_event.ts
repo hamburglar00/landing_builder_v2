@@ -1,3 +1,5 @@
+import { usesAtrioTemplate } from "../_shared/landing-template.ts";
+
 type RecordValue = Record<string, unknown>;
 const object = (value: unknown): RecordValue => value && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
 export type LandingCtaEvent = "Lead" | "CompleteRegistration";
@@ -22,7 +24,7 @@ export function freezeLandingCtaEvent(payload: RecordValue, publishedValue: unkn
   delete clean.landing_cta_event_version;
   delete clean.landing_cta_browser_config_mismatch;
   const published = object(publishedValue), layout = object(published.layout), tracking = object(published.tracking);
-  if (![7, 8, 9].includes(Number(layout.template)) || String(payload.source_platform).toLowerCase() !== "landing" ||
+  if (!usesAtrioTemplate(Number(layout.template)) || String(payload.source_platform).toLowerCase() !== "landing" ||
     payload.cta_destination !== "atrio" || payload.lead_capture_form !== true || !String(payload.form_fn ?? "").trim()) return clean;
   // An old tab still sends Contact. Do not pair it with another server event.
   if (payload.cta_meta_event !== "Lead" && payload.cta_meta_event !== "CompleteRegistration") return clean;

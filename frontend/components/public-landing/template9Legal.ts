@@ -49,7 +49,7 @@ export function renderTemplate9LegalHtml(config: PublicLandingConfig, page: stri
   if (config.layout?.template === 10) {
     content.privacidad =
       section("Sobre esta página", `Esta landing de ${name} permite iniciar una conversación por WhatsApp.`) +
-      section("Datos y finalidad", "La página puede utilizar datos técnicos de navegación y los que ingreses en el formulario opcional para atender tu consulta y medir el funcionamiento de la landing. Al continuar se abre WhatsApp, donde podés elegir qué información compartir con el asesor.") +
+      section("Datos y finalidad", "La página puede utilizar datos técnicos de navegación y, si lo ingresás, tu email para atender tu consulta y medir el funcionamiento de la landing. Al continuar se abre WhatsApp, donde podés elegir qué información compartir con el asesor.") +
       section("Medición publicitaria", "Cuando la landing tiene medición habilitada, Meta Pixel y Conversions API pueden recibir identificadores y eventos para atribuir conversiones.") +
       section("Tus datos y preferencias", `Podés consultar al asesor sobre tus datos y revisar la <a href="${escape(basePath)}/cookies">información sobre cookies</a>.`);
     content.terminos =

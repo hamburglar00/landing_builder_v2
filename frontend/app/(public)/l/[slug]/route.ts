@@ -2,6 +2,7 @@ import { getCachedLandingPhone } from "@/components/public-landing/getCachedLand
 import { getPublicLandingConfig } from "@/components/public-landing/getLandingConfig";
 import { renderPublicLandingHtml } from "@/components/public-landing/renderPublicLandingHtml";
 import { getConstructorLandingBaseUrl } from "@/lib/landing/publicUrls";
+import { usesAtrioTemplate } from "@/lib/landing/template-classification";
 
 type RouteContext = {
   params: Promise<{
@@ -28,7 +29,7 @@ export async function GET(_request: Request, context: RouteContext) {
 
   // Template 7 always resolves an Atrio advisor and never redirects to WhatsApp.
   // Avoid holding its first byte behind an RPC whose result cannot be consumed.
-  const cachedPhone = (config.layout?.template === 7 || config.layout?.template === 8 || config.layout?.template === 9)
+  const cachedPhone = usesAtrioTemplate(config.layout?.template ?? 0)
     ? null
     : await getCachedLandingPhone(slug);
   const canonicalUrl = new URL(

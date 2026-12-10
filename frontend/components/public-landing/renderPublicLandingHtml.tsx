@@ -27,6 +27,7 @@ import { WHATSAPP_GREEN_PATH, WHATSAPP_WHITE_PATH } from "./whatsAppBrandIcon";
 import { renderInlineEmailCapture } from "./whatsappLandingExtras";
 import { buildLandingEntryFunnelScript } from '../../lib/landing/entryFunnel.bootstrap';
 import type { EntryFunnelTemplate } from '../../lib/landing/entryFunnel';
+import { usesAtrioTemplate } from "../../lib/landing/template-classification";
 
 type RenderParams = {
   slug: string;
@@ -686,8 +687,7 @@ function resourceWarmup(config: PublicLandingConfig) {
 
 function renderTemplate(params: RenderParams) {
   if (params.config.layout?.template === 10) {
-    const email = params.config.emailCapture?.enabled ? renderInlineEmailCapture() : "";
-    return renderTemplate9View(params.config, false, params.legalBasePath || `/l/${encodeURIComponent(params.slug)}`, params.publicAssetBase ?? params.assetBase, email) + TEMPLATE9_UI_SCRIPT;
+    return renderTemplate9View(params.config, false, params.legalBasePath || `/l/${encodeURIComponent(params.slug)}`, params.publicAssetBase ?? params.assetBase) + TEMPLATE9_UI_SCRIPT;
   }
   if (params.config.layout?.template === 9) {
     const code = params.config.tracking?.skin_code;
@@ -708,7 +708,7 @@ export function renderPublicLandingHtml(params: RenderParams, inline = false) {
   params = { ...params, config: optimizeTemplate7Images(params.config) };
   const { slug, config, cachedPhone, canonicalUrl, engine = 'constructor' } = params;
   const isTemplate8 = config.layout?.template === 8;
-  const isTemplate7 = config.layout?.template === 7 || isTemplate8 || config.layout?.template === 9;
+  const isTemplate7 = usesAtrioTemplate(config.layout?.template ?? 0);
   const pixelId = String(config.tracking?.pixelId || "").trim().replace(/\D+/g, "");
   const metadata = publicMetadata(config, slug);
   const t9Brand = usesTemplate9Design(config.layout?.template) ? getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code) : null;
@@ -798,7 +798,7 @@ export function renderClassicTemplate7Html(params: RenderParams, deviceIdScript:
 
 /** All templates share delivery/assets; classic retains its identity and API adapter. */
 export function renderClassicPublicLandingHtml(params: RenderParams, deviceIdScript: string) {
-  if ([7, 8, 9].includes(Number(params.config.layout?.template))) return renderClassicTemplate7Html(params, deviceIdScript);
+  if (usesAtrioTemplate(Number(params.config.layout?.template))) return renderClassicTemplate7Html(params, deviceIdScript);
   return renderPublicLandingHtml({ ...params, engine: 'classic', legalBasePath: `/${encodeURIComponent(params.slug)}` });
 }
 

@@ -1,4 +1,4 @@
-import { TEMPLATE9_DEFAULTS, TEMPLATE10_CTA_TEXT } from "./template9";
+import { TEMPLATE9_DEFAULTS, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE } from "./template9";
 import { defaultGatewayEntry } from "./gatewayEntry";
 import { DEFAULT_CONFIG } from "./mocks";
 import type {
@@ -155,6 +155,8 @@ export function switchLandingTemplate(
     ...(nextTemplate === "template9" && !savedNextVariant ? { ...TEMPLATE9_DEFAULTS, template7WhatsappEnabled: false } : {}),
     ...(nextTemplate === "template10" && !savedNextVariant ? {
       ...TEMPLATE9_DEFAULTS,
+      titleLine1: TEMPLATE10_DEFAULT_TITLE[0],
+      titleLine2: TEMPLATE10_DEFAULT_TITLE[1],
       ctaText: TEMPLATE10_CTA_TEXT,
       socialProofEnabled: false,
     } : {}),

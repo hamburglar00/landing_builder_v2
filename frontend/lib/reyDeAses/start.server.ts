@@ -286,7 +286,7 @@ async function handleTemplate7StartInner(
           meta: { request, landing, fbc: payload.attribution?.fbc, fbp: payload.attribution?.fbp } });
       } catch { /* Internal statistics must not change the result of an account operation. */ }
     }
-    const configuredWait = gatewayEntryWait(effectiveConfig.gatewayEntry);
+    const configuredWait = gatewayEntryWait(effectiveConfig.gatewayEntry, account.created && effectiveConfig.template === "template9");
     const creationScreen = usesAccountCreationScreen(landing.landing_config, effectiveConfig.template, configuredWait);
     const entryWait = configuredWait && creationScreen && !account.created
       ? { ...configuredWait, enabled: false, continueButtonEnabled: false }

@@ -383,7 +383,7 @@ export function buildLandingConfig({
         : themeWithHex.whatsappPrefillText.trim(),
     },
     leadCapture: {
-      enabled: !fixedVisualTemplate && !usesAtrio && themeWithHex.leadCapture?.enabled === true,
+      enabled: !fixedVisualTemplate && !usesAtrio && templateNumber !== 10 && themeWithHex.leadCapture?.enabled === true,
       title: themeWithHex.leadCapture?.title?.trim() || "",
       description: themeWithHex.leadCapture?.description?.trim() || "",
       fields: {

@@ -230,13 +230,29 @@ async function main() {
         await privateTemplateContext.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
         await page.goto(`${origin}/${mode==="admin"?"admin/landings":"dashboard/landing"}/${id(1)}/editar`);
         await expand(page,"Plantilla");
-        const selected=page.getByRole("radio",{name:"Plantilla 10 (WhatsApp)"});
+        const selected=page.getByRole("radio",{name:"Plantilla 10",exact:true});
         const denied="Plantilla 10 no está habilitada para este cliente. Elegí otra plantilla para guardar.";
         const save=page.getByRole("button",{name:"Guardar",exact:true});
         assert.equal(await selected.isChecked(),true);
         assert.equal(await selected.isDisabled(),true);
         await page.getByText("No se pudo verificar el permiso de Plantilla 10. Volvé a tocar Guardar para reintentar.",{exact:true}).waitFor();
         assert.equal(await page.getByText(denied,{exact:true}).count(),0);
+        await expand(page,"Textos");
+        await page.getByLabel("Primera frase",{exact:true}).fill("Jugá en");
+        await page.getByLabel("Frase destacada",{exact:true}).fill("Bet30");
+        await page.getByLabel("Información",{exact:true}).fill("Online todo el día");
+        assert.equal(await page.getByLabel("Línea 3",{exact:true}).count(),0);
+        const emailToggle=page.getByRole("switch",{name:"Activar captura de email"});
+        assert.equal(await page.getByText("Captura opcional antes de WhatsApp",{exact:true}).count(),0);
+        await emailToggle.click();
+        assert.equal(await emailToggle.getAttribute("aria-checked"),"true");
+        await expand(page,"Redirección");
+        const modeCard=page.getByText("Selección de gerencias",{exact:true});
+        assert.equal(await modeCard.evaluate(el=>{
+          const card=el.parentElement!;
+          const section=card.closest("section")!;
+          return getComputedStyle(card).backgroundColor!==getComputedStyle(section).backgroundColor;
+        }),true);
         await save.click();
         await page.getByText("No se pudo verificar el permiso de Plantilla 10. Intentá de nuevo.",{exact:true}).waitFor();
         assert.equal(operations.some(operation=>operation.action==="save"),false);
@@ -245,6 +261,11 @@ async function main() {
           page.waitForResponse(response=>response.url().endsWith("/fixture/landing") && response.request().method()==="POST" && response.ok()),
           save.click(),
         ]);
+        const saved=operations.find(operation=>operation.action==="save").config;
+        assert.equal(saved.titleLine1,"Jugá en");
+        assert.equal(saved.titleLine2,"Bet30");
+        assert.equal(saved.subtitleLine1,"Online todo el día");
+        assert.equal(saved.emailCaptureEnabled,true);
         assert.equal(await selected.isEnabled(),true);
         await page.evaluate(()=>{(window as any).fixture.allowTemplate10=false;});
         await save.click();

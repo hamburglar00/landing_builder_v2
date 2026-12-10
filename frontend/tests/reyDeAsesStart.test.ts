@@ -91,15 +91,20 @@ test("Template 8 resolves the saved card skin for account preparation and signed
   const read = deps.db.landing;
   deps.db.landing = async id => {
     const row = (await read(id))!;
-    return { ...row, config:{ template:"template8",ctaDestination:"atrio",multiSkinCode:"ganamos_plus",template8Cover:{cardCount:2,cards:[{targetProvider:"multi_skin",multiSkinCode:"ganamos_plus"},{targetProvider:"multi_skin",multiSkinCode:"bet30"}]} } };
+    return { ...row, config:{ template:"template8",ctaDestination:"atrio",gatewayEntry:{mode:"credentials",seconds:4},multiSkinCode:"ganamos_plus",template8Cover:{cardCount:2,cards:[{targetProvider:"multi_skin",multiSkinCode:"ganamos_plus"},{targetProvider:"multi_skin",multiSkinCode:"bet30"}]} } };
   };
   const skins: unknown[] = [];
   deps.resolveAccount = async input => {
     skins.push(input.skin_code);
-    return { username:"secret-user",password:"secret-pass",platform:"multi_skin",created:false };
+    return { username:"secret-user",password:"secret-pass",platform:"multi_skin",created:true };
   };
   const handoff = deps.createHandoff;
-  deps.createHandoff = async (...args) => { skins.push(args[5]); assert.equal(args[3].target_provider,"multi_skin"); return handoff(...args); };
+  deps.createHandoff = async (...args) => {
+    skins.push(args[5]);
+    assert.equal(args[3].target_provider, "multi_skin");
+    assert.deepEqual(args[8], { enabled: true, seconds: 4, continueButtonEnabled: true });
+    return handoff(...args);
+  };
   const response = await handleReyStart(request({...validPayload,card_index:2,attribution:{skin_code:"jugamos"}}), deps);
   assert.equal(response.status, 200);
   assert.deepEqual(skins, ["bet30","bet30"]);

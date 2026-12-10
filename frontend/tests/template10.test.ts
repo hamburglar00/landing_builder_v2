@@ -44,6 +44,7 @@ test("Template 10 is a private editor choice in the WhatsApp channel", () => {
   }));
   assert.doesNotMatch(options(false), /value="template10"/);
   assert.match(options(true), /value="template10"/);
+  assert.doesNotMatch(options(true), /Plantilla 10 \(WhatsApp\)/);
   const locked = renderToStaticMarkup(createElement(LandingTemplateSection, { ...props, config: theme }));
   const selected = locked.match(/<input[^>]*value="template10"[^>]*>/)?.[0] ?? "";
   assert.match(selected, /\bdisabled\b/);
@@ -63,7 +64,8 @@ test("both renderers use the selected brand, standard WhatsApp button and brande
     assert.match(html, /class="public-landing template9"/);
     assert.match(html, /\/public-assets\/template9\/bet30_logo\.webp/);
     assert.match(html, /type="button" class="template9__cta" data-public-landing-cta/);
-    assert.match(html, /data-inline-email-input/);
+    assert.match(html, /<h1>Creá tu <b>cuenta gratis<\/b><\/h1>/);
+    assert.match(html, /class="template9__phone-label" for="template10-email">Email \(opcional\)<\/label><input id="template10-email" data-inline-email-input/);
     assert.ok(html.includes(`href="${base}/privacidad"`));
     assert.doesNotMatch(html, /<form data-template7-form|data-template7-runtime|\[data-gateway-entry/);
     assert.match(html, /entry-funnel:v1:/);
@@ -72,6 +74,21 @@ test("both renderers use the selected brand, standard WhatsApp button and brande
     assert.match(privacy, /WhatsApp/);
     assert.doesNotMatch(privacy, /Atrio/);
   }
+});
+
+test("Template 10 keeps the two title phrases together and only displays the first information line", () => {
+  const custom = structuredClone(landingConfig);
+  assert.ok(custom.content);
+  custom.content.title = ["Jugá en", "Bet30 & más", "Línea vieja"];
+  custom.content.subtitle = ["Online todo el día", "Información vieja", ""];
+  custom.emailCapture = { enabled: false };
+  const render = (config: typeof custom) => renderPublicLandingHtml({ slug: "fixture", config });
+  const html = render(custom);
+  assert.match(html, /<h1>Jugá en <b>Bet30 &amp; más<\/b><\/h1>/);
+  assert.match(html, /<p class="template9__subtitle">Online todo el día<\/p>/);
+  assert.doesNotMatch(html, /<h1>[^<]*Línea vieja|<p class="template9__subtitle">[^<]*Información vieja|data-inline-email-input/);
+  custom.content.title = ["Creá tu cuenta gratis", "", ""];
+  assert.match(render(custom), /<h1>Creá tu <b>cuenta gratis<\/b><\/h1>/);
 });
 
 test("Template 10 defaults to the pilot and follows changes to the client permission", async () => {
@@ -157,7 +174,12 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
       try {
         for (const classic of [false, true]) for (const pixelEnabled of [true, false]) {
           const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
-          const config = { ...landingConfig, tracking: { ...landingConfig.tracking, sendContactPixel: pixelEnabled } };
+          const config = {
+            ...landingConfig,
+            // Previously published configs may still have the pre-WhatsApp modal enabled.
+            leadCapture: { ...landingConfig.leadCapture!, enabled: true },
+            tracking: { ...landingConfig.tracking, sendContactPixel: pixelEnabled },
+          };
           const html = classic
             ? `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${renderClassicTemplate10InlineHtml({ slug: "fixture", config })}`
             : renderPublicLandingHtml({ slug: "fixture", config });
@@ -208,6 +230,9 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
           assert.ok(await page.getByRole("img", { name: "Bet30" }).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0));
           await page.getByRole("button", { name: "Entendido" }).click();
           assert.equal(await page.locator("[data-template9-cookie-notice]").isVisible(), false);
+          const email = page.getByRole("textbox", { name: "Email (opcional)" });
+          assert.equal(await email.isVisible(), true);
+          assert.equal(await email.getAttribute("required"), null);
           const [destination, contact, diagnostic] = await Promise.all([
             page.waitForRequest(request => new URL(request.url()).hostname === "wa.me", { timeout: 8000 }),
             page.waitForRequest(request => request.url().endsWith("/api/track") && request.postDataJSON()?.payload?.event_name === "Contact", { timeout: 8000 }),

@@ -127,7 +127,7 @@ test("Template 10 publishes the selected visual brand with the WhatsApp options"
     assert.equal(payload.tracking.target_provider, "multi_skin");
     assert.equal(payload.tracking.skin_code, "bet30");
     assert.deepEqual(payload.interactions, { enabled: true, whatsappPrefillText: "Hola" });
-    assert.equal(payload.leadCapture?.enabled, true);
+    assert.equal(payload.leadCapture?.enabled, false);
     assert.equal(payload.emailCapture?.enabled, true);
   }
   const singleBrand = await requestConfig({ ...raw, targetProvider: "ganamos_net" }, stale);
