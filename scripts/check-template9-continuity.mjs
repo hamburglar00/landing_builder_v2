@@ -99,8 +99,9 @@ for (const engine of [chromium, webkit]) {
         const theme = skin ? skinPreparationTheme(skin) : gatewayPreparationTheme(code);
         const entry = template9EntryThemes[skin ?? code];
         for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-          for (const whatsapp of [true, false]) for (const custom of !whatsapp && code === "ganamos_net" && viewport.width === 390 ? [false, true] : [false]) {
-            const description = [engine.name(), skin ?? code, viewport.width, whatsapp, custom].join(" ");
+          for (const whatsapp of [true, false]) for (const custom of !whatsapp && code === "ganamos_net" && viewport.width === 390 ? [false, true] : [false])
+          for (const playerPassword of viewport.width === 390 && !custom ? [false, true] : [false]) {
+            const description = [engine.name(), skin ?? code, viewport.width, whatsapp, custom, playerPassword].join(" ");
             const context = await browser.newContext({ viewport, reducedMotion: "reduce",
               ...(custom ? { isMobile: true, deviceScaleFactor: 2.625 } : {}) });
             const page = await context.newPage();
@@ -110,7 +111,7 @@ for (const engine of [chromium, webkit]) {
               const content = custom ? { title: ["Creá tu cuenta", "en unos segundos"], subtitle: ["Info en la primera línea", "y en la segunda"],
                 ctaText: "CREAR MI CUENTA PARA JUGAR EN MI PLATAFORMA · +18" } : undefined;
               const html = renderTemplate9View({ layout: { template: 9 }, tracking: { target_provider: code, skin_code: skin }, content,
-                template7Capture: { whatsapp } });
+                template7Capture: { whatsapp, playerPassword } });
               await context.route("**/*", async route => {
                 const { origin, pathname, searchParams } = new URL(route.request().url());
                 if (origin === landing && pathname === "/") return route.fulfill({ contentType: "text/html", body:
@@ -131,11 +132,12 @@ for (const engine of [chromium, webkit]) {
               await page.goto(landing);
               const reference = await geometry(page, { ...common, cta: "[data-public-landing-cta]", name: "#template9-name" });
               assert.equal(await page.locator("#template9-whatsapp").count(), whatsapp ? 1 : 0);
-              if (whatsapp) Object.assign(reference, await geometry(page, { phone: "#template9-whatsapp" }));
+              assert.equal(await page.locator("#template9-password").count(), playerPassword ? 1 : 0);
+              if (whatsapp || playerPassword) Object.assign(reference, await geometry(page, { secondRow: playerPassword ? "#template9-password" : "#template9-whatsapp" }));
               await page.evaluate(() => setEntryFormBusy(document.querySelector("[data-public-landing-cta]"), true, true));
               sameLayout(await geometry(page, { ...common, cta: "[data-template7-creating]" }), reference, description + " submit");
               let layout = await page.evaluate(() => window.__T9_PREPARE_LAYOUT__());
-              assert.match(layout, /^1(?:-[0-9]+){6}$/);
+              assert.equal(layout.split("-").length, whatsapp && playerPassword ? 8 : 7);
               if (custom) {
                 const [version, width, height, ...dimensions] = layout.split("-");
                 // Simulate a one-pixel difference between the reported viewport and the media query.
@@ -147,7 +149,7 @@ for (const engine of [chromium, webkit]) {
               release();
               await page.locator("#continue").waitFor();
               sameLayout(await geometry(page, { ...common, cta: "#continue", name: ".credential-row",
-                ...(whatsapp ? { phone: ".credential-password .credential-row" } : {}) }), reference, description + " success");
+                ...(whatsapp || playerPassword ? { secondRow: ".credential-password .credential-row" } : {}) }), reference, description + " success");
               assert.equal(await page.locator("#username").innerText(), account.username);
               assert.equal(await page.locator("#password").innerText(), account.password);
               assert.equal(await page.locator("#continue").evaluate(node => getComputedStyle(node).textTransform), "uppercase");

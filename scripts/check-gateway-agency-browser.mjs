@@ -29,6 +29,21 @@ function assertGeometry(actual, reference, state) {
     }
   }
 }
+async function assertCompactCopyButton(button, state) {
+  const { hitHeight, outlineHeight, outlineStyle } = await button.evaluate(node => {
+    const outline = getComputedStyle(node, "::before");
+    const hitHeight = node.getBoundingClientRect().height;
+    return {
+      hitHeight,
+      outlineHeight: hitHeight - parseFloat(outline.top) - parseFloat(outline.bottom),
+      outlineStyle: outline.borderTopStyle,
+    };
+  });
+  assert.ok(hitHeight >= 44, `${state}: Copiar retains a 44 px touch area`);
+  assert.equal(outlineStyle, "solid", `${state}: Copiar has a visible outline`);
+  assert.ok(outlineHeight >= 27 && outlineHeight <= 29, `${state}: Copiar keeps a compact outline (${outlineHeight}px)`);
+}
+
 const pages = new Map();
 const referralPages = new Map();
 const referral = { code: "fixture-referral", offer: "un bono del 10%" };
@@ -201,8 +216,10 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       const title = page.locator("#agency-account-title");
       assert.equal(await title.evaluate(el => document.activeElement === el && getComputedStyle(el).outlineStyle === "none"), true);
       const copyUser = page.getByRole("button", {name:"Copiar usuario"});
+      const copyPassword = page.getByRole("button", {name:"Copiar clave"});
       const continueButton = page.locator("#agency-continue");
-      assert.ok((await copyUser.boundingBox()).height >= 44);
+      await assertCompactCopyButton(copyUser, layoutCase + " username copy");
+      await assertCompactCopyButton(copyPassword, layoutCase + " password copy");
       await continueButton.evaluate(button => button.click());
       assert.equal(await continueButton.isEnabled(), true);
       await page.evaluate(() => { performance.now = () => 400; });
@@ -212,8 +229,9 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       assert.equal(await copyUser.evaluate(el => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none"), true);
       await copyUser.click();
       assert.equal(await copyUser.innerText(), "Copiado");
+      await assertCompactCopyButton(copyUser, layoutCase + " username copied");
       assert.equal(await page.evaluate(() => window.fixtureCopied), await page.locator("#agency-account-username").innerText());
-      await page.getByRole("button", {name:"Copiar clave"}).click();
+      await copyPassword.click();
       assert.equal(await page.locator("#agency-copy-feedback").textContent(), "Clave copiada.");
       assert.equal(await page.locator("#agency-continue").textContent(), "Continuar a mi cuenta");
       await page.locator("#agency-continue").click(); await assertEntering("#agency-continue");
@@ -330,7 +348,7 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
         const credentials = await geometry(page, { ...agencyFrame, action: "#agency-account .agency-action-slot" });
         assertGeometry(credentials, original, layoutCase + " referral credentials");
         assert.ok(credentials.action.y >= 0 && credentials.action.y + credentials.action.height <= viewport.height);
-        assert.ok((await page.getByRole("button", { name: "Copiar clave" }).boundingBox()).height >= 44);
+        await assertCompactCopyButton(page.getByRole("button", { name: "Copiar clave" }), layoutCase + " referral password copy");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         checks++;
       }
