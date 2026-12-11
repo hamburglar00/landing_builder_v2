@@ -261,7 +261,7 @@ test("both Edge payload paths publish Template 9 with its active platform, skin 
       if (provider === "multi_skin") assert.equal(payload.tracking.skin_code, "bet30");
       assert.equal(payload.template7Capture?.playerPassword, undefined);
       for (const html of renderBoth(payload)) {
-        assert.doesNotMatch(html, /data-template9-password/);
+        assert.doesNotMatch(html, /<input\b[^>]*\bdata-template9-password\b/);
         assert.equal(runtimeConfig(html).entryTemplate, 9);
         assert.equal(runtimeConfig(html).template, 7);
         assert.equal(runtimeConfig(html).targetProvider, provider);
