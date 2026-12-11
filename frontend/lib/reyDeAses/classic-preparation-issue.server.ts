@@ -30,5 +30,5 @@ export async function handleClassicTemplate7Prepare(
   headers.set("cookie", `${CLIENT_ID_COOKIE_NAME}=${deviceId}`);
   return handleTemplate7Prepare(new Request(request.url, {
     method: "POST", headers, body: JSON.stringify(body),
-  }), env, now, queueEarlyAccount);
+  }), env, now, queueEarlyAccount, true);
 }

@@ -20,6 +20,7 @@ export function buildTemplate7ReentryScript(gatewayOrigin: string, landingPath?:
       try {
         var gateway = ${encoded};
         var url = new URL(window.location.href);
+        if (url.searchParams.has("__t9_choose_password")) return;
         var landingPath = ${encodedPath} || url.pathname;
         if (${allowed}.indexOf(url.origin) === -1) return;
         if (!/^\\/(?:l\\/)?[a-z0-9][a-z0-9_-]{0,159}\\/?$/i.test(url.pathname) && url.pathname !== "/") return;

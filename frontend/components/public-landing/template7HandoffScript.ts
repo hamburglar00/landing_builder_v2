@@ -35,7 +35,7 @@ export function buildTemplate7HandoffRuntimeScript(accountPresentation = false):
       if(funnel)url.searchParams.set("ef",funnel);
       if(entryWait)url.searchParams.set("ew",entryWait);
       if(skin)url.searchParams.set("skin",skin);
-      ${accountPresentation ? 'if(t9&&/^1(?:(?:-[0-9]{1,4}){6})?$/.test(t9))url.searchParams.set("t9",t9);' : ""}
+      ${accountPresentation ? 'if(t9&&/^1(?:(?:-[0-9]{1,4}){6,7})?$/.test(t9))url.searchParams.set("t9",t9);' : ""}
       return url;
     }
 

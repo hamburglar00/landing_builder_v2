@@ -234,6 +234,20 @@ test("non Multi Skin providers keep their existing route without requiring a ski
   }
 });
 
+test("both Edge payload paths expose the password field only for the saved T9 opt-in", async () => {
+  for (const saved of [null, published(9)]) {
+    for (const template of ["template7", "template9", "template10"]) {
+      const response = await requestConfig({ template, template9PlayerPasswordEnabled: true }, saved);
+      assert.equal(response.status, 200);
+      const payload = await response.json() as PublicLandingConfig;
+      assert.equal(Boolean(payload.template7Capture?.playerPassword), template === "template9");
+      for (const html of renderBoth(payload)) {
+        assert.equal(/data-template9-password type="password"/.test(html), template === "template9");
+      }
+    }
+  }
+});
+
 test("both Edge payload paths publish Template 9 with its active platform, skin and Atrio entry", async () => {
   for (const provider of ["rey_de_ases", "ases_del_norte", "ganamos_net", "multi_skin"]) {
     for (const saved of [null, published(7)]) {
@@ -245,11 +259,13 @@ test("both Edge payload paths publish Template 9 with its active platform, skin 
       assert.equal(payload.tracking.ctaDestination, "atrio");
       assert.equal(payload.tracking.target_provider, provider);
       if (provider === "multi_skin") assert.equal(payload.tracking.skin_code, "bet30");
+      assert.equal(payload.template7Capture?.playerPassword, undefined);
       for (const html of renderBoth(payload)) {
+        assert.doesNotMatch(html, /data-template9-password/);
         assert.equal(runtimeConfig(html).entryTemplate, 9);
         assert.equal(runtimeConfig(html).template, 7);
         assert.equal(runtimeConfig(html).targetProvider, provider);
-        assert.match(html, /class="public-landing template9"/);
+        assert.match(html, /class="public-landing template9\b/);
       }
     }
   }

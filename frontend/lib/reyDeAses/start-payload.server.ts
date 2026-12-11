@@ -25,6 +25,8 @@ export function parseTemplate7StartPayload(value: unknown): StartRequest | null 
   if (!promo || promo.length > 128 || /[\x00-\x1f\x7f]/.test(promo)) return null;
   if (data.phone !== undefined && (typeof data.phone !== "string" || data.phone.length > 32)) return null;
   const phone = typeof data.phone === "string" ? normalizeArgentinaWhatsapp(data.phone) : "";
+  const playerPassword = data.player_password;
+  if (playerPassword !== undefined && (typeof playerPassword !== "string" || !/^[A-Za-z0-9]{6,12}$/.test(playerPassword))) return null;
   const rawAttribution = data.attribution;
   if (rawAttribution !== undefined && (!rawAttribution || typeof rawAttribution !== "object" || Array.isArray(rawAttribution))) return null;
   const attribution: Record<string, string> = {};
@@ -41,6 +43,6 @@ export function parseTemplate7StartPayload(value: unknown): StartRequest | null 
     landing_id: String(data.landing_id), landing_slug: String(data.landing_slug), name,
     atrio_client_id: String(data.atrio_client_id),
     advisor_id: String(data.advisor_id), advisor_slug: String(data.advisor_slug),
-    promo_code: promo, ...(phone ? { phone } : {}), attribution,
+    promo_code: promo, ...(phone ? { phone } : {}), ...(playerPassword !== undefined ? { player_password: playerPassword } : {}), attribution,
   };
 }

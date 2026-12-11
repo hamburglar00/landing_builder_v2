@@ -17,7 +17,7 @@ export const TEMPLATE9_CSS = `
 .template9 input{width:100%;height:54px;font-size:17px;padding:16px 18px;border-radius:14px;border:1.5px solid color-mix(in srgb,var(--t9-secondary) 30%,transparent);background:var(--t9-input,#0a051499);color:#fff;outline:none;transition:border-color .2s,box-shadow .2s;-webkit-appearance:none}
 .template9 input::placeholder{color:var(--t9-placeholder,#7a6e94)}
 .template9 input:focus{border-color:var(--t9-secondary);box-shadow:0 0 0 4px color-mix(in srgb,var(--t9-secondary) 18%,transparent)}
-.template9__phone-label{display:block;font-size:12px;text-align:left;margin:12px 0 6px}
+.template9__phone-label,.template9__password-label{display:block;font-size:12px;text-align:left;margin:12px 0 6px}
 .template9__email-error:not(:empty){display:block;margin:6px 0 0;color:var(--t9-error-text,#ffc2c2);font-size:12px;text-align:left}
 .template9 .template9__cta{width:100%;margin-top:16px;min-height:60px;font-size:18px;font-weight:800;letter-spacing:.3px;line-height:normal;color:var(--t9-cta-foreground,#fff);border:0;border-radius:14px;padding:17px;background:linear-gradient(135deg,var(--t9-primary),var(--t9-cta-end,var(--t9-secondary)));box-shadow:0 10px 30px color-mix(in srgb,var(--t9-primary) 50%,transparent),0 0 20px color-mix(in srgb,var(--t9-secondary) 35%,transparent);transition:transform .12s,box-shadow .2s;animation:t9-glow 2.4s ease-in-out infinite}
 @media(hover:hover){.template9__cta:hover:not(:disabled),.template9__cookies button[data-template9-cookie-dismiss]:hover{--t9-cta-end:var(--t9-cta-hover,var(--t9-secondary))}}
@@ -98,7 +98,7 @@ export const TEMPLATE9_CSS = `
 .template9--continuity .template9__card{animation:none}
 .template9--continuity .template9__subtitle{min-block-size:1.4em}
 .template9--continuity .template9__phone-slot{display:flex;flex-direction:column;justify-content:flex-end;min-height:calc(var(--t9-field-size) + var(--t9-row-gap))}
-.template9--continuity .template9__phone-label{margin:0 0 6px}
+.template9--continuity :is(.template9__phone-label,.template9__password-label){margin:0 0 6px}
 .template9--continuity .template9__action-slot{display:flow-root}
 .template9--continuity .template9__cta{min-height:var(--t9-action-size)}
 .template9--continuity .template9__action-slot [data-template7-creating]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:var(--t9-action-size);margin-top:16px;padding:4px 0!important;font-size:16px}
@@ -127,11 +127,11 @@ export const TEMPLATE9_PREPARATION_CSS = `
 .template9--preparation #state .account-success-check{display:none}
 .template9--preparation #state[data-created="true"] .account-success-check{display:grid;place-items:center;width:18px;height:18px;margin:0;border-radius:50%;background:#23794f38;color:#a9edc5;border:1px solid #79dea659;font:700 12px/1 system-ui}
 .template9--preparation #state .credential{margin:0;padding:0;border:0;background:transparent}
-.template9--preparation #state .credential-password{border:0;margin:0;padding:var(--t9-row-gap) 0 0}
+.template9--preparation #state .credential-password{border:0;margin:0;padding:var(--t9-row-gap) 0 var(--t9-landed-extra-row,0px)}
 .template9--preparation #state .credential-row{min-height:var(--t9-field-size);padding:0 6px 0 10px;gap:7px;border:1.5px solid color-mix(in srgb,var(--t9-secondary) 30%,transparent);background:var(--t9-input,#0a051499);border-radius:14px;text-align:left}
 .template9--preparation #state .credential-label{flex:none;margin:0;font-size:10px;letter-spacing:.05em}
 .template9--preparation #state .username{white-space:normal;overflow-wrap:anywhere;font-size:clamp(13px,4vw,18px)}
-.template9--preparation #state .template9__loading-fields{min-height:calc(2 * var(--t9-field-size) + var(--t9-row-gap))}
+.template9--preparation #state .template9__loading-fields{min-height:calc(2 * var(--t9-field-size) + var(--t9-row-gap) + var(--t9-landed-extra-row,0px))}
 .template9--preparation #state .template9__loading-progress{display:grid;place-items:center;min-height:var(--t9-landed-action,var(--t9-action-size));margin-top:var(--t9-action-gap,16px)}
 .template9--preparation #state .template9__loading-progress .entry-progress{margin:0 auto;visibility:hidden}
 .template9--preparation #state[data-feedback="creating"] .template9__loading-progress .entry-progress,

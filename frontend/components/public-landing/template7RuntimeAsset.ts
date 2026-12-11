@@ -125,6 +125,8 @@ function t7Early(event){
   if((event.type==='click'||event.type==='submit')&&action){
     event.preventDefault();event.stopImmediatePropagation();
     if(action.type==='submit'&&input&&!input.value.trim()){input.focus();return;}
+    var password=form&&form.querySelector('[data-template9-password]');
+    if(password&&!password.validity.valid){password.reportValidity();return;}
     if(!action.disabled && (t7AssetFailed || window.__T7_EARLY_ACTION__!==action)){
       if(action.matches('[data-public-landing-cta]')){
         t7EarlyStage('cta_clicked');window.__T7_EARLY_CTA_RECORDED__=true;

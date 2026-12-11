@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useActionMessage, ActionNotice } from "@/components/ui/ActionNotice";
 import { useId, useState } from "react";
@@ -30,6 +30,7 @@ interface LandingEditorFormProps {
   onSave: () => void;
   onReset: () => void;
   showTemplateSection?: boolean;
+  allowTemplate9PlayerPassword?: boolean;
   /** Optional utilities remain available in code while hidden in the editor. */
   showUtilityActions?: boolean;
   /** Sube la imagen a Supabase y devuelve la URL pública. Si se pasa, las imágenes se guardan en Storage. */
@@ -221,6 +222,7 @@ export function LandingEditorForm({
   onSave,
   onReset,
   showTemplateSection = true,
+  allowTemplate9PlayerPassword = false,
   showUtilityActions = false,
   uploadImage,
   landingId,
@@ -1392,6 +1394,22 @@ export function LandingEditorForm({
               />
             </div>
           </div>
+        </section>
+      )}
+
+      {isTemplate9 && allowTemplate9PlayerPassword && (
+        <section className="flex items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-100">Dejar que el jugador elija su clave</h3>
+            <p className="mt-1 text-xs text-zinc-500">
+              Para cuentas nuevas. El jugador elige una clave de 6 a 12 caracteres, solo letras y números.
+            </p>
+          </div>
+          <ToggleSwitch
+            checked={config.template9PlayerPasswordEnabled === true}
+            label="Dejar que el jugador elija su clave"
+            onChange={(template9PlayerPasswordEnabled) => updateConfig(setConfig, { template9PlayerPasswordEnabled })}
+          />
         </section>
       )}
 

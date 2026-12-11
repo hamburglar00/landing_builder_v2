@@ -197,6 +197,34 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         error.hidden = !message;
       }
 
+      function showTemplate9PasswordRequired() {
+        var password = document.querySelector("[data-template9-password]");
+        if (password) {
+          setTemplate7Error("Elegí tu clave para crear tu cuenta.");
+          password.focus();
+          return;
+        }
+        var url = new URL(window.location.href);
+        if (!url.searchParams.has("__t9_choose_password")) {
+          url.searchParams.set("__t9_choose_password", String(Date.now()));
+          window.location.replace(url.href);
+          return;
+        }
+        setTemplate7Error("Recargá la página para elegir tu clave y crear tu cuenta.");
+      }
+
+      async function readTemplate7EntryResponse(response) {
+        try { if (window.__entryFunnel) window.__entryFunnel.timings(response.headers.get("server-timing")); } catch (_) {}
+        if (response.ok) return response.json();
+        var error = new Error("gateway unavailable");
+        error.status = response.status;
+        if (response.status === 422) {
+          var body = await response.json().catch(function () { return null; });
+          if (body && body.error === "player_password_required") error.code = body.error;
+        }
+        throw error;
+      }
+
       function accountRetryMessage(button) {
         var cta = button || document.querySelector("[data-public-landing-rest-label]");
         var label = String((cta && getRestButtonText(cta)) || cfg.ctaText || "").trim();
@@ -212,7 +240,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         setTemplate7Error(accountRetryMessage(button));
       }
 
-      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params) {
+      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params, playerPassword) {
         var advisorId = firstNonEmpty([atrioData && atrioData.atrioId, atrioData && atrioData.atrio_id]);
         var advisorSlug = firstNonEmpty([atrioData && atrioData.atrioSlug, atrioData && atrioData.atrio_slug]);
         var atrioClientId = firstNonEmpty([atrioData && atrioData.atrioClientId, atrioData && atrioData.atrio_client_id]);
@@ -229,6 +257,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
             entry_funnel: window.__entryFunnel ? window.__entryFunnel.context() : undefined,
             name: name,
             phone: phone || undefined,
+            player_password: playerPassword || undefined,
             atrio_client_id: atrioClientId,
             advisor_id: advisorId,
             advisor_slug: advisorSlug,
@@ -253,11 +282,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
               fbc: tracking.fbc || ""
             }
           })
-        }).then(function (response) {
-          try { if (window.__entryFunnel) window.__entryFunnel.timings(response.headers.get("server-timing")); } catch (_) {}
-          if (!response.ok) throw new Error("gateway unavailable");
-          return response.json();
-        }).then(function (data) {
+        }).then(readTemplate7EntryResponse).then(function (data) {
           if (!data || typeof data.handoff_url !== "string" || !data.handoff_url) throw new Error("handoff unavailable");
           return data.handoff_url;
         });
@@ -1403,6 +1428,13 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
             button.disabled = button.type !== "submit";
             return;
           }
+          var passwordInput = document.querySelector("[data-template9-password]");
+          var playerPassword = passwordInput ? passwordInput.value : undefined;
+          if (passwordInput && !passwordInput.validity.valid) {
+            setTemplate7Error("Usá de 6 a 12 caracteres, solo letras y números.");
+            passwordInput.focus();
+            return;
+          }
           var rawWhatsapp = whatsappInput ? String(whatsappInput.value || "").trim() : "";
           var normalizedWhatsapp = rawWhatsapp ? normalizeArgentinaWhatsapp(rawWhatsapp) : "";
           if (whatsappWarning) {
@@ -1411,7 +1443,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
               : "";
             whatsappWarning.hidden = !whatsappWarning.textContent;
           }
-          processCtaClick(button, { firstName: firstName, phone: normalizedWhatsapp });
+          processCtaClick(button, { firstName: firstName, phone: normalizedWhatsapp }, playerPassword);
           return;
         }
         if (shouldShowLeadCapture(button)) {
@@ -1421,7 +1453,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         processCtaClick(button, null);
       }
 
-      function processCtaClick(button, leadCaptureValues) {
+      function processCtaClick(button, leadCaptureValues, playerPassword) {
         if (clickLocked || button.disabled) return;
         if (cfg.template === 7 && !String(leadCaptureValues && leadCaptureValues.firstName || "").trim()) return;
         if (cfg.template === 7 && window.__entryFunnel) {
@@ -1654,9 +1686,12 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
               if (gatewayMode && !shouldSkipContact) template7ContactSent = true;
 
               if (gatewayMode) {
-                startTemplate7Gateway(formFn, formPhone, promoCode, atrioData, tracking, params)
+                startTemplate7Gateway(formFn, formPhone, promoCode, atrioData, tracking, params, playerPassword)
                   .then(function (handoffUrl) { navigateTemplate7Handoff(handoffUrl); })
-                  .catch(function () { failTemplate7(button); });
+                  .catch(function (error) {
+                    failTemplate7(button);
+                    if (error.code === "player_password_required") showTemplate9PasswordRequired();
+                  });
               } else {
                 window.setTimeout(function () {
                   try { window.__entryFunnel?.emit("outbound_requested"); window.__entryFunnel?.flush(true); } catch (e) {}

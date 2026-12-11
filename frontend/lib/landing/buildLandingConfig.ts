@@ -125,6 +125,7 @@ export interface LandingConfigPayload {
   entryExperimentMask?: number;
   template7Capture?: {
     whatsapp: boolean;
+    playerPassword?: boolean;
   };
   emailCapture?: { enabled: boolean };
 }
@@ -398,6 +399,7 @@ export function buildLandingConfig({
       ...(themeWithHex.template === "template9" && themeWithHex.entryExperimentMask ? { entryExperimentMask: themeWithHex.entryExperimentMask } : {}),
       template7Capture: {
         whatsapp: themeWithHex.template7WhatsappEnabled === true,
+        ...(templateNumber === 9 && themeWithHex.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
       },
     } : {}),
     emailCapture: {

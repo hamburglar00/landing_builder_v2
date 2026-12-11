@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { readEarlyWallet } from "../lib/reyDeAses/integrations.server";
+import { readEarlyWallet, TargetIntegrationError } from "../lib/reyDeAses/integrations.server";
 import { EARLY_ACCOUNT_HEADER } from "../lib/reyDeAses/preparation-issue.server";
 import { handleClassicTemplate7Prepare } from "../lib/reyDeAses/classic-preparation-issue.server";
 import type { EarlyAccountStore } from "../lib/reyDeAses/early-account.server";
@@ -38,6 +38,78 @@ const payload = {
   promo_code: "LP-demo",
   attribution: { target_provider: "rey_de_ases" },
 };
+
+for (const engine of ["constructor", "classic"] as const) {
+  test(`${engine} prepares a chosen password privately and only for a saved T9 opt-in`, async () => {
+    const ds = deps();
+    const baseLanding = (await ds.db.landing(landingId))!;
+    let template = "template9";
+    let enabled = true;
+    ds.db.landing = async () => ({
+      ...baseLanding,
+      config: { ...baseLanding.config as object, template, template9PlayerPasswordEnabled: enabled },
+      landing_config: { layout: { template: Number(template.slice(-1)) }, tracking: { cta_destination: "atrio" } },
+    });
+    const captured: (string | undefined)[] = [];
+    ds.resolveAccount = async input => {
+      captured.push(input.playerPassword?.value);
+      assert.equal(Boolean(input.playerPassword), template === "template9" && enabled);
+      return { username: "player", password: input.playerPassword?.value ?? "Existing12", platform: "rey_de_ases", created: false };
+    };
+    const secret = "Ch0senABC";
+    const issue = (password?: string) => {
+      const request = new Request(`https://${engine}.example/api/template7/prepare`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: `https://${engine}.example`, Cookie: `lb_cid=${deviceId}`,
+          Referer: `https://${engine}.example/?fbclid=ClickFixture&private_value=omitted` },
+        body: JSON.stringify({ ...payload, device_id: deviceId, player_password: password }),
+      });
+      const issuerEnvironment = { ...env, TEMPLATE7_LANDING_ORIGINS: `https://${engine}.example` };
+      return engine === "classic"
+        ? handleClassicTemplate7Prepare(request, issuerEnvironment, now)
+        : handleTemplate7Prepare(request, issuerEnvironment, now);
+    };
+    assert.equal((await issue("abc+123")).status, 400);
+    for (const settings of [{ template: "template9", enabled: true }, { template: "template9", enabled: false }, { template: "template7", enabled: true }]) {
+      ({ template, enabled } = settings);
+      const response = await issue(secret);
+      assert.equal(response.status, 200);
+      const { handoff_url } = await response.json();
+      assert.equal(handoff_url.includes(secret), false);
+      const token = new URL(handoff_url).searchParams.get("t");
+      const completed = await handleTemplate7PreparationAccount(new Request("https://constructor.example/api/template7/preparations/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}` },
+        body: JSON.stringify({ token }),
+      }), env, ds, now);
+      assert.equal(completed.status, 200);
+      assert.equal((await completed.json()).password, undefined, "a returning player does not receive a new credential");
+    }
+    assert.deepEqual(captured, [secret, undefined, undefined]);
+    template = "template9";
+    enabled = true;
+    ds.resolveAccount = async input => {
+      assert.deepEqual(input.playerPassword, { value: undefined });
+      throw new TargetIntegrationError("player_password_required");
+    };
+    const issued = await issue();
+    const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
+    const refused = await handleTemplate7PreparationAccount(new Request("https://constructor.example/api/template7/preparations/account", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}` },
+      body: JSON.stringify({ token }),
+    }), env, ds, now);
+    assert.equal(refused.status, 422);
+    const error = await refused.json();
+    assert.equal(error.error, "player_password_required");
+    const back = new URL(error.return_url);
+    assert.equal(back.origin, `https://${engine}.example`);
+    assert.equal(back.pathname, engine === "classic" ? "/landing-7" : "/l/landing-7");
+    assert.equal(back.searchParams.get("fbclid"), "ClickFixture");
+    assert.equal(back.searchParams.has("private_value"), false);
+    assert.match(back.searchParams.get("__t9_choose_password")!, /^[a-f0-9-]{36}$/);
+  });
+}
 
 type DependencyTrace = { links: number; handoffs: number };
 
@@ -165,9 +237,10 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const loadLanding = ds.db.landing;
   ds.db.landing = async id => {
     const row = (await loadLanding(id))!;
-    return { ...row, config: { ...(row.config as object), template: "template9", gatewayEntry: { mode: "credentials_manual", seconds: 4 } },
+    return { ...row, config: { ...(row.config as object), template: "template9", template9PlayerPasswordEnabled: true, gatewayEntry: { mode: "credentials_manual", seconds: 4 } },
       landing_config: { layout: { template: 9 }, gatewayEntry: { mode: "credentials_manual", seconds: 4 } } };
   };
+  const chosenPassword = "SeCret012";
   let resolves = 0;
   let provisioningRequestId: string | undefined;
   ds.resolveAccount = async request => {
@@ -176,7 +249,8 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
     if (created) provisioningRequestId = request.request_id;
     started.resolve();
     await continueAccount.promise;
-    return { username: "player", password: "secret", platform: "rey_de_ases", created };
+    assert.equal(request.playerPassword?.value, chosenPassword);
+    return { username: "player", password: chosenPassword, platform: "rey_de_ases", created };
   };
   const accountRequest = (token: string, proof?: string) => new Request("https://issuer.test/account", {
     method: "POST", headers: {
@@ -192,7 +266,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const request = (cookie: boolean, attemptId = attempt) => new Request("https://issuer.test/api/template7/prepare", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: `lb_cid=${deviceId}` } : {}) },
-    body: JSON.stringify({ ...payload, device_id: deviceId, early_account_attempt: attemptId }),
+    body: JSON.stringify({ ...payload, device_id: deviceId, early_account_attempt: attemptId, player_password: chosenPassword }),
   });
   let queued: { token: string; proof: string } | undefined;
   const queue = (token: string, proof: string) => { queued = { token, proof }; };
@@ -226,7 +300,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   const result = await gateway;
   const account = await result.json();
   assert.equal(result.status, 200);
-  assert.equal(account.password, "secret");
+  assert.equal(account.password, chosenPassword);
   assert.match(result.headers.get("Server-Timing") || "", /desc="created"/);
   assert.deepEqual(trace, { links: 1, handoffs: 1 });
   assert.equal(resolves, 1);
@@ -241,7 +315,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.equal(gatewayLog?.navigation_id, navigationId);
   assert.equal(gatewayLog?.resolution, "saved");
   assert.equal(gatewayLog?.started_at_ms, at + 200);
-  assert.doesNotMatch(JSON.stringify(accountLogs), /password|secret|continuation_token|p1\./);
+  assert.doesNotMatch(JSON.stringify(accountLogs), /password|SeCret012|continuation_token|p1\./);
   assert.deepEqual((await db.query("select delivered, sealed_result from public.template9_early_account_jobs")).rows,
     [{ delivered: true, sealed_result: null }]);
   t.mock.timers.reset();

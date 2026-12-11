@@ -1974,7 +1974,7 @@ El alta de los cuatro gateways comparte con Template 9 el aprovisionamiento bajo
 
 En los enlaces de gerencia, la primera pantalla de cada marca define la posición y el tamaño de la tarjeta, el logo y el botón principal. La espera de alta muestra el progreso en el lugar del botón. Al crear la cuenta, el título conserva su escala, el check ocupa el subtítulo y las credenciales usan la zona de campos con sus botones Copiar. Continuar usa el mismo espacio, con verde y un halo suave. El saludo de regreso conserva el mismo marco y el enlace con referido mantiene sus campos propios.
 
-Las credenciales de una cuenta nueva se pueden copiar enseguida. «Continuar» acepta el primer toque a partir de los 400 ms para evitar que un segundo toque sobre el botón de alta salte la pantalla. Los botones Copiar mantienen un área táctil de 44 px de alto en pantallas bajas. La reserva de espacio se activa al iniciar JavaScript.
+Las credenciales de una cuenta nueva se pueden copiar enseguida. «Continuar» acepta el primer toque a partir de los 400 ms para evitar que un segundo toque sobre el botón de alta salte la pantalla. Los botones Copiar tienen un contorno más compacto y mantienen un área táctil de 44 px de alto. La reserva de espacio se activa al iniciar JavaScript.
 
 Las mediciones del alta por gerencia son independientes del embudo de las landings y de Meta. Se registran en Atrio o NexoBet al quedar utilizable el chat y al habilitarse «Copiar CBU». El cliente de cada gateway deriva el origen de sus mensajes del mismo identificador de aplicación que el chat espera en la sesión. Las marcas de tiempos y de llegada al navegador externo usan ese origen. La prueba de cada marca exige que el chat acepte ese identificador y reciba ambas marcas del mismo recorrido. [Consulta de mediciones y pruebas](validation/LOTE_T9_20261130.md#mediciones-de-altas-por-gerencia).
 
@@ -2118,8 +2118,14 @@ El pase al navegador externo conserva ese recorrido en entradas de gerencia. Se 
 
 ## Ayuda de comprobantes y resumen de redirección
 
-La tarjeta bancaria de Atrio y NexoBet alinea la ayuda de comprobantes con la hora. La cabecera muestra «Mi perfil» junto al icono. El perfil y el cierre usan iconos más gruesos con foco visible y conservan su área táctil.
+La tarjeta bancaria de Atrio y NexoBet centra la ayuda de comprobantes en la misma fila que la hora, alineada a la derecha. La firma de soporte, cuando existe, se muestra encima de esa fila. La cabecera muestra «Mi perfil» junto al icono. El perfil y el cierre usan iconos más gruesos con foco visible y conservan su área táctil.
 
 En el editor de Builder, edición y vista previa desplazan por separado en escritorio bajo la cabecera del panel. En móvil comparten un solo desplazamiento. El resumen muestra los números elegibles y permite desplegar los adicionales. Los destinos de Atrio seleccionados aparecen en una línea por bot con gerencia, asesor, plataforma y tipo. Las columnas existentes de conversiones se ordenan por recorrido.
 
 La importación reutiliza el inventario guardado en el primer pedido. Si la operación guarda WhatsApp para una sola gerencia, sincroniza sus teléfonos por ID local. La importación de varias gerencias usa la sincronización general una vez. La sincronización manual mantiene su alcance y actualización de inventario.
+
+## Clave elegida por el jugador en Plantilla 9
+
+Constructor y Clásica pueden pedir la clave en el alta mediante un ajuste por landing. El ajuste queda apagado por defecto y usa la clave automática habitual. Con el ajuste activo, el formulario, Builder y API2 validan de 6 a 12 letras ASCII o números y conservan las mayúsculas y minúsculas. La clave viaja en el POST de preparación y en el pase cifrado. La reserva cifrada de API2 conserva la misma clave durante los reintentos. Las cuentas existentes usan sus credenciales vigentes.
+
+Los cuatro gateways reservan el espacio del formulario cuando la landing pide clave y WhatsApp. NexoBet comparte el renderizador y conserva su alta nativa. Para publicar, actualizar API2 y los cuatro gateways, incluido el Worker de Ganamos+, antes de habilitar el ajuste en Builder o Clásica. Este cambio usa la configuración y los trabajos de alta existentes.

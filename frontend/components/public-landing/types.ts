@@ -107,6 +107,7 @@ export type PublicLandingConfig = {
   entryExperimentMask?: number;
   template7Capture?: {
     whatsapp?: boolean;
+    playerPassword?: boolean;
   };
   emailCapture?: { enabled?: boolean };
   layout: {

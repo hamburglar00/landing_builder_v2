@@ -65,14 +65,14 @@ export function buildTemplate7FastRuntime(
         if (attempt !== undefined && attempt !== template7EntryGeneration) return;
         if (window.__T7_SET_FORM_BUSY__) window.__T7_SET_FORM_BUSY__(button,false);
         if (template7Transition) template7Transition.finish();`);
-  source = replaceOnce(source, "      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params) {", `      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params) {
+  source = replaceOnce(source, "      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params, playerPassword) {", `      function startTemplate7Gateway(name, phone, promoCode, atrioData, tracking, params, playerPassword) {
         ${isTemplate8 ? "" : `var earlyAccountAttempt = cfg.entryTemplate === 9 && template7AttemptContext && !template7HasSavedName(atrioData) && typeof crypto.randomUUID === "function"
           ? (template7AttemptContext.earlyAccountAttempt || (template7AttemptContext.earlyAccountAttempt = crypto.randomUUID())) : undefined;
         `}if (template7HasSavedName(atrioData)) {
           name = atrioData.existingName; promoCode = atrioData.promoCode;
         }`);
   if (!isTemplate8) source = replaceOnce(source, "            experiment_cohort: window.__T9_ENTRY_COHORT__,", "            experiment_cohort: window.__T9_ENTRY_COHORT__,\n            early_account_attempt: earlyAccountAttempt,");
-  source = replaceOnce(source, "      function processCtaClick(button, leadCaptureValues) {", `      function processCtaClick(button, leadCaptureValues) {
+  source = replaceOnce(source, "      function processCtaClick(button, leadCaptureValues, playerPassword) {", `      function processCtaClick(button, leadCaptureValues, playerPassword) {
         if (template7UnavailableKey === template7DestinationKey()) return;
         var entryAttempt = template7EntryGeneration;`);
   source = replaceOnce(source, "                if (targetData && (cfg.template === 7", "                if (targetData && targetData.entryUnavailable === true) return targetData;\n                if (targetData && (cfg.template === 7");
@@ -81,7 +81,8 @@ export function buildTemplate7FastRuntime(
   // can begin in the same turn, even when an embedded browser throttles frames.
   source = replaceOnce(source, "        window.requestAnimationFrame(function () {\n          var context = consumeContactContext();", "        Promise.resolve().then(function () {\n          if (entryAttempt !== template7EntryGeneration) return;\n          var context = consumeContactContext();");
   source = replaceOnce(source, "              var atrioMode = isAtrioDestination();", "              if (entryAttempt !== template7EntryGeneration) return;\n              var atrioMode = isAtrioDestination();");
-  source = replaceOnce(source, "                  .then(function (handoffUrl) { navigateTemplate7Handoff(handoffUrl); })\n                  .catch(function () { failTemplate7(button); });", "                  .then(function (handoffUrl) { if (entryAttempt === template7EntryGeneration) navigateTemplate7Handoff(handoffUrl, !template7HasSavedName(atrioData)); })\n                  .catch(function () { failTemplate7(button, entryAttempt); });");
+  source = replaceOnce(source, "                  .then(function (handoffUrl) { navigateTemplate7Handoff(handoffUrl); })", "                  .then(function (handoffUrl) { if (entryAttempt === template7EntryGeneration) navigateTemplate7Handoff(handoffUrl, !template7HasSavedName(atrioData)); })");
+  source = replaceOnce(source, "                    failTemplate7(button);\n                    if (error.code", "                    if (entryAttempt !== template7EntryGeneration) return;\n                    window.__T7_ENTRY_STARTED__ = false;\n                    failTemplate7(button, entryAttempt);\n                    if (error.code");
   source = replaceOnce(source, "              if (cfg.template === 7) failTemplate7(button);", "              if (cfg.template === 7) failTemplate7(button, entryAttempt);");
   source = replaceOnce(source, '        if (cfg.template === 7) setTemplate7Error("");', '        if (cfg.template === 7) { setTemplate7Error(""); if (!(window.__T7_SET_FORM_BUSY__ && window.__T7_SET_FORM_BUSY__(button,true)) && template7Transition) template7Transition.start(cfg.creationScreen ? "creating" : "preparing"); }');
   source = replaceOnce(source, "        setButtonText(button, getLoadingButtonText(button));", "        if (cfg.template !== 7) setButtonText(button, getLoadingButtonText(button));");
@@ -217,7 +218,7 @@ export function buildTemplate7FastRuntime(
               experiment_cohort: window.__T9_ENTRY_COHORT__, entry_funnel:window.__entryFunnel?window.__entryFunnel.context():undefined,
               atrio_client_id:advisor.atrioClientId || advisor.atrio_client_id,advisor_id:advisor.atrioId || advisor.atrio_id,
               advisor_slug:advisor.atrioSlug || advisor.atrio_slug,name:name,promo_code:promo,attribution:template7RecoveryAttribution()})
-          }).then(function(response){try{if(window.__entryFunnel)window.__entryFunnel.timings(response.headers.get('server-timing'));}catch(_){}if(!response.ok){var error=new Error('entry pending');error.status=response.status;throw error;}return response.json()}).then(function(result){
+          }).then(readTemplate7EntryResponse).then(function(result){
             if (entryAttempt !== template7EntryGeneration) return;
             if(!result || typeof result.handoff_url !== 'string')throw new Error('entry pending');
             navigateTemplate7Handoff(template7TransitionUrl(result.handoff_url), false);
@@ -228,7 +229,8 @@ export function buildTemplate7FastRuntime(
             if(window.__T7_RETURN_CHECK__)window.__T7_RETURN_CHECK__.dismiss();
             if(template7Transition)template7Transition.finish();
             var nameField=document.querySelector('[data-template7-name]');if(nameField)nameField.value=name;
-            setTemplate7Error(accountRetryMessage());
+            if (error.code === 'player_password_required') showTemplate9PasswordRequired();
+            else setTemplate7Error(accountRetryMessage());
           });
         }
         Promise.all([window.__LB_IDENTITY_READY__ || Promise.resolve(), ensureAtrioPromise()]).then(function (values) {
@@ -274,6 +276,7 @@ export function buildTemplate7FastRuntime(
           if(!window.__T7_ENTRY_STARTED__ && window.__T7_RETURN_CHECK__)window.__T7_RETURN_CHECK__.dismiss();
         });
       }
+      var template9PasswordReturn = cfg.entryTemplate === 9 && queryParams().has('__t9_choose_password');
       function init() {
         window.addEventListener('pageshow',function(event) {
           if(!event.persisted)return;
@@ -298,7 +301,7 @@ export function buildTemplate7FastRuntime(
         document.addEventListener('focusin',markFormIntent,{passive:true});
         document.addEventListener('input',markFormIntent,{passive:true});
         document.addEventListener('pointerdown',markFormIntent,{passive:true});
-        warmTemplate7Entry();`);
+        if (!template9PasswordReturn) warmTemplate7Entry();`);
   }
   if (!classicDeviceIdScript) {
     // A very early click must not race the HttpOnly identity bootstrap. The
@@ -314,22 +317,26 @@ export function buildTemplate7FastRuntime(
           var pending = template7PendingIdentityClick;
           template7PendingIdentityClick = null;
           pending.disabled = false;
+          window.__T7_ENTRY_STARTED__ = false;
+          if(window.__T7_SET_FORM_BUSY__)window.__T7_SET_FORM_BUSY__(pending,false);
+          if (template7Transition) template7Transition.finish();
           if (template7IdentityReady) handleCtaClick(pending);
-          else { window.__T7_ENTRY_STARTED__ = false; clickLocked = false; if(window.__T7_SET_FORM_BUSY__)window.__T7_SET_FORM_BUSY__(pending,false); if (template7Transition) template7Transition.finish(); setTemplate7Error(accountRetryMessage(pending)); }
+          else setTemplate7Error(accountRetryMessage(pending));
         }
       }
       if (!template7IdentityReady) window.__LB_IDENTITY_READY__.then(releaseTemplate7Identity, function () { releaseTemplate7Identity(false); });
       var clickLocked = false;`);
-    source = replaceOnce(source, "      function handleCtaClick(button) {", `      function handleCtaClick(button) {
-        window.__T7_ENTRY_STARTED__ = true;
-        if (!template7IdentityReady) {
-          if (!template7PendingIdentityClick) { template7PendingIdentityClick = button; button.disabled = true; if (!(window.__T7_SET_FORM_BUSY__ && window.__T7_SET_FORM_BUSY__(button,true)) && template7Transition) template7Transition.start("preparing"); }
-          if (!template7IdentityWaiting && window.__LB_BOOTSTRAP_IDENTITY__) {
-            template7IdentityWaiting = true;
-            window.__LB_BOOTSTRAP_IDENTITY__().then(releaseTemplate7Identity, function () { releaseTemplate7Identity(false); });
+    const validatedForm = '          var rawWhatsapp = whatsappInput ? String(whatsappInput.value || "").trim() : "";';
+    source = replaceOnce(source, validatedForm, `          if (!template7IdentityReady) {
+            window.__T7_ENTRY_STARTED__ = true;
+            if (!template7PendingIdentityClick) { template7PendingIdentityClick = button; button.disabled = true; if (!(window.__T7_SET_FORM_BUSY__ && window.__T7_SET_FORM_BUSY__(button,true)) && template7Transition) template7Transition.start("preparing"); }
+            if (!template7IdentityWaiting && window.__LB_BOOTSTRAP_IDENTITY__) {
+              template7IdentityWaiting = true;
+              window.__LB_BOOTSTRAP_IDENTITY__().then(releaseTemplate7Identity, function () { releaseTemplate7Identity(false); });
+            }
+            return;
           }
-          return;
-        }`);
+${validatedForm}`);
   }
   // These functions only decorate templates 2/4/5. Leave attribution, identity,
   // phone normalization, retry and deduplication byte-for-byte unchanged.
@@ -347,6 +354,10 @@ export function buildTemplate7FastRuntime(
     `      init();
       window.__T7_RUNTIME_READY__=true;
       if(window.__T7_ASSET_READY__)window.__T7_ASSET_READY__();
+      if(template9PasswordReturn){
+        if(window.__T7_RETURN_CHECK__)window.__T7_RETURN_CHECK__.dismiss();
+        showTemplate9PasswordRequired();
+      }
       var early=window.__T7_EARLY_ACTION__;
       window.__T7_EARLY_ACTION__=null;
       if(early&&early.isConnected&&!early.disabled)early.click();`,
@@ -368,16 +379,11 @@ export function buildTemplate7FastRuntime(
       "body: JSON.stringify({\n            device_id: getOrCreateDeviceId(),\n            landing_id: cfg.landingId,");
     source = replaceOnce(source, "      var clickLocked = false;", classicDeviceIdScript + "\n      var clickLocked = false;");
   }
-  source = replaceOnce(source, "      function handleCtaClick(button) {", `      function handleCtaClick(button) {
-        if (clickLocked || button.disabled) return;
-        var entryName = document.querySelector("[data-template7-name]");
-        if (!entryName || !String(entryName.value || "").trim()) {
-          if (entryName && button.type === "submit") entryName.focus();
-          return;
-        }
-        if (window.__T7_WHATSAPP_FORM_SUBMITTED__) window.__T7_WHATSAPP_FORM_SUBMITTED__();
-        template7EntryGeneration++;
-        window.__T7_ENTRY_STARTED__ = true;`);
+  const readWhatsapp = '          var rawWhatsapp = whatsappInput ? String(whatsappInput.value || "").trim() : "";';
+  source = replaceOnce(source, readWhatsapp, `          if (window.__T7_WHATSAPP_FORM_SUBMITTED__) window.__T7_WHATSAPP_FORM_SUBMITTED__();
+          template7EntryGeneration++;
+          window.__T7_ENTRY_STARTED__ = true;
+${readWhatsapp}`);
   if (isTemplate8) source = adaptTemplate8Runtime(source, !!classicDeviceIdScript);
   return includeConfig ? `window.__PUBLIC_LANDING_RUNTIME_CONFIG__=${bootstrap};${source}` : source;
 }

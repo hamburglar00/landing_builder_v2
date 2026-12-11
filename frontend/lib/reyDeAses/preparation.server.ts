@@ -266,10 +266,16 @@ export async function handleTemplate7PreparationAccount(
       }));
     }
     separatePreparationTiming(result.headers);
-    if (!result.ok && diagnosticContext) {
-      // Diagnostics originate in the authenticated, decrypted preparation. No token/name is returned.
+    if (!result.ok && (diagnosticContext || result.status === 422)) {
+      // Diagnostics and the return route come from the authenticated preparation.
       const body = await result.json();
-      const failure = json({ ...body, entry_funnel: diagnosticContext }, result.status);
+      const returnUrl = result.status === 422 && body.error === "player_password_required" && claims.password_return_url
+        ? new URL(claims.password_return_url) : undefined;
+      returnUrl?.searchParams.set("__t9_choose_password", randomUUID());
+      const failure = json({ ...body,
+        ...(diagnosticContext ? { entry_funnel: diagnosticContext } : {}),
+        ...(returnUrl ? { return_url: returnUrl.href } : {}),
+      }, result.status);
       const timing = result.headers.get("server-timing");
       if (timing) failure.headers.set("Server-Timing", timing);
       const detailTiming = result.headers.get("X-Entry-Provision-Timing");

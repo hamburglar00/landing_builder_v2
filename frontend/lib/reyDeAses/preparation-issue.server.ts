@@ -25,6 +25,7 @@ export type PreparationClaims = {
   identity: ClientIdentity;
   client_ip: string | null;
   early_account_attempt?: string;
+  password_return_url?: string;
 };
 
 export type PreparationEnvironment = Record<string, string | undefined>;
@@ -134,11 +135,27 @@ export function gatewayOrigin(payload: StartRequest, env: PreparationEnvironment
   return url.origin;
 }
 
+// The source is the serving landing host, never a redirect supplied in the POST.
+function passwordReturnLanding(request: Request, slug: string, classic: boolean): string {
+  const url = new URL(classic ? "/" + slug : "/l/" + slug, request.url);
+  const rawReferer = request.headers.get("referer") || "";
+  const referer = URL.canParse(rawReferer) ? new URL(rawReferer) : null;
+  if (referer?.origin === url.origin) {
+    for (const key of ["fbclid", "facebook", "portofolio", "cp", "campana", "conjunto", "anuncio",
+      "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"]) {
+      const value = referer.searchParams.get(key);
+      if (value && value.length <= 250) url.searchParams.set(key, value);
+    }
+  }
+  return url.href.length <= 1200 ? url.href : url.origin + url.pathname;
+}
+
 export async function handleTemplate7Prepare(
   request: Request,
   env: PreparationEnvironment = process.env,
   now = Date.now(),
   queueEarlyAccount?: QueueEarlyAccount,
+  classic = false,
 ): Promise<Response> {
   const invalid = validJsonRequest(request);
   if (invalid) return invalid;
@@ -151,6 +168,8 @@ export async function handleTemplate7Prepare(
     const earlyAttempt = queueEarlyAccount && env.TEMPLATE9_EARLY_ACCOUNT_ENABLED === "1" &&
       !identity.needsCookie && !payload.card_index && isDeviceId(candidate)
       ? candidate : undefined;
+    const passwordReturnUrl = !payload.player_password && !payload.card_index
+      ? passwordReturnLanding(request, payload.landing_slug, classic) : undefined;
     const issuedAt = Math.floor(now / 1000);
     const token = encryptClaims({
       version: 1,
@@ -160,6 +179,7 @@ export async function handleTemplate7Prepare(
       identity,
       client_ip: clientIp(request),
       ...(earlyAttempt ? { early_account_attempt: earlyAttempt } : {}),
+      ...(passwordReturnUrl ? { password_return_url: passwordReturnUrl } : {}),
     }, env);
     const destination = new URL("/prepare", gatewayOrigin(payload, env));
     destination.searchParams.set("t", token);

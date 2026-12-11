@@ -360,6 +360,7 @@ Deno.serve(async (req) => {
         ...(usesAtrio ? {
           template7Capture: {
             whatsapp: rawConfig.template7WhatsappEnabled === true,
+            ...(publishedTemplate === 9 && rawConfig.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
           },
         } : {}),
         emailCapture: {
@@ -522,6 +523,7 @@ Deno.serve(async (req) => {
       ...(usesAtrio ? {
         template7Capture: {
           whatsapp: themeWithHex.template7WhatsappEnabled === true,
+          ...(templateNumber === 9 && rawConfig.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
         },
       } : {}),
       emailCapture: {

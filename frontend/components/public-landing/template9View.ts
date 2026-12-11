@@ -23,10 +23,17 @@ export function renderTemplate9View(config: PublicLandingConfig, preview: boolea
   const country = (config.workspaceCurrency || config.tracking?.currency) === "PYG" ? "Paraguay" : "Argentina";
   const continuity = !isWhatsapp && preview !== "gallery";
   const phone = config.template7Capture?.whatsapp ? '<label class="template9__phone-label" for="template9-whatsapp">WhatsApp (opcional)</label><input id="template9-whatsapp" data-template7-whatsapp type="tel" name="phone" autocomplete="tel-national" inputmode="tel" enterkeyhint="go" maxlength="32" placeholder="Ej.: 11 0000-0000">' : "";
+  const password = config.template7Capture?.playerPassword === true && preview !== "gallery"
+    ? '<label class="template9__password-label" for="template9-password">Elegí tu clave</label><input id="template9-password" data-template9-password type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required pattern="[A-Za-z0-9]{6,12}" title="Usá de 6 a 12 caracteres, solo letras y números" placeholder="6 a 12 letras o números">'
+    : "";
+  const fields = continuity
+    ? (password && phone ? '<div class="template9__phone-slot" data-template9-extra-row>' + password + '</div>' : "")
+      + '<div class="template9__phone-slot">' + (phone || password) + '</div>'
+    : password + phone;
   const phoneWarning = phone ? '<p data-template7-phone-warning role="status" hidden></p>' : "";
   const action = isWhatsapp
     ? `${email}<button type="button" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo WhatsApp…" data-public-landing-disabled-label="Sin número disponible"${preview ? " disabled" : ""}><span data-public-landing-cta-label>${escape(cta)}</span></button>`
-    : `<form data-template7-form autocomplete="off"><label class="template9__sr-only" for="template9-name">Tu nombre</label><input id="template9-name" data-template7-name type="text" name="nombre" autocomplete="off" autocapitalize="words" enterkeyhint="go" maxlength="80" required placeholder="Ej: Martín">${continuity ? `<div class="template9__phone-slot">${phone}</div>` : phone}${phoneWarning}${continuity ? '<div class="template9__action-slot">' : ""}<button type="${preview ? "button" : "submit"}" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo..." data-public-landing-disabled-label="No disponible" disabled><span data-public-landing-cta-label>${escape(cta)}</span></button>${continuity ? "</div>" : ""}<p class="template9__error" data-template7-error role="alert" hidden></p></form>`;
+    : `<form data-template7-form autocomplete="off"><label class="template9__sr-only" for="template9-name">Tu nombre</label><input id="template9-name" data-template7-name type="text" name="nombre" autocomplete="off" autocapitalize="words" enterkeyhint="go" maxlength="80" required placeholder="Ej: Martín">${fields}${phoneWarning}${continuity ? '<div class="template9__action-slot">' : ""}<button type="${preview ? "button" : "submit"}" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo..." data-public-landing-disabled-label="No disponible" disabled><span data-public-landing-cta-label>${escape(cta)}</span></button>${continuity ? "</div>" : ""}<p class="template9__error" data-template7-error role="alert" hidden></p></form>`;
   return `<main class="public-landing template9${continuity ? " template9--continuity" : ""}${preview ? " template9--preview" : ""}${preview === "gallery" ? " template9--gallery" : ""}" style="${template9Style(brand)}"><div class="template9__background" aria-hidden="true"></div><div class="template9__overlay" aria-hidden="true"></div><div class="template9__wrap"><section class="template9__card"><img src="${brand.logo}" alt="${escape(brand.name)}" class="template9__logo" width="220" height="110" decoding="async" fetchpriority="high"><h1>${titleHtml}</h1><p class="template9__subtitle">${escape(subtitle).replaceAll("\n", "<br>")}</p>${action}<p class="template9__trust">🔒 registro seguro · sin tarjeta · gratis</p></section><footer class="template9__footer"><nav aria-label="Información del sitio">${template9LegalLinks(basePath, Boolean(preview))}</nav><p>Servicio disponible únicamente para mayores de 18 años en ${country}.</p><p>Ningún resultado está garantizado. Los bonos y promociones están sujetos a <a href="${escape(basePath)}/terminos" target="_blank" rel="noopener">términos y condiciones</a>.</p><p>Este sitio no forma parte de Facebook, Instagram ni Meta Platforms, Inc. y no está respaldado por ellos. Facebook e Instagram son marcas de Meta Platforms, Inc.</p></footer></div><aside class="template9__cookies" data-template9-cookie-notice aria-label="Información sobre cookies"><span>Usamos cookies propias y de Meta para el funcionamiento del sitio y para medir nuestra publicidad. <a href="${escape(basePath)}/cookies" target="_blank" rel="noopener">Más información.</a></span><button type="button" data-template9-cookie-dismiss>Entendido</button></aside></main>`;
 }
 
@@ -54,7 +61,10 @@ export const TEMPLATE9_UI_SCRIPT = `<script>(function(){
     if(!card||!slot)return '1';
     var action=button.hidden?slot.querySelector('[data-template7-creating]'):button;
     if(!action)return '1';
-    return ['1',window.innerWidth,window.innerHeight,card.offsetTop,card.querySelector('h1'),card.querySelector('.template9__subtitle'),action].map(function(value){
+    var parts=['1',window.innerWidth,window.innerHeight,card.offsetTop,card.querySelector('h1'),card.querySelector('.template9__subtitle'),action];
+    var extraRow=form.querySelector('[data-template9-extra-row]');
+    if(extraRow)parts.push(extraRow);
+    return parts.map(function(value){
       return typeof value==='object'?Math.round(value.getBoundingClientRect().height*10):value;
     }).join('-');
   };

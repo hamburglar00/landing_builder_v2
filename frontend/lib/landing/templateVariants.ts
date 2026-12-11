@@ -61,6 +61,7 @@ export function snapshotTemplateVariant(
     ctaDestination: config.ctaDestination,
     targetProvider: config.targetProvider,
     template7WhatsappEnabled: config.template7WhatsappEnabled,
+    ...(config.template === "template9" ? { template9PlayerPasswordEnabled: config.template9PlayerPasswordEnabled === true } : {}),
     multiSkinCode: config.multiSkinCode,
     fontFamily: config.fontFamily,
     titleFontSize: config.titleFontSize,
@@ -152,6 +153,7 @@ export function switchLandingTemplate(
     ...globalConfig(config),
     template: nextTemplate,
     ...(config.gatewayEntryFollowsTemplate ? { gatewayEntry: defaultGatewayEntry(nextTemplate) } : {}),
+    template9PlayerPasswordEnabled: nextTemplate === "template9" && savedNextVariant?.template9PlayerPasswordEnabled === true,
     ...(nextTemplate === "template9" && !savedNextVariant ? { ...TEMPLATE9_DEFAULTS, template7WhatsappEnabled: false } : {}),
     ...(nextTemplate === "template10" && !savedNextVariant ? {
       ...TEMPLATE9_DEFAULTS,

@@ -11,7 +11,7 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 export class TargetIntegrationError extends Error {
-  constructor(public readonly code: "integration_pending" | "upstream_unavailable", public readonly retryable = code === "upstream_unavailable", public readonly provisionTiming = "") {
+  constructor(public readonly code: "integration_pending" | "upstream_unavailable" | "player_password_required", public readonly retryable = code === "upstream_unavailable", public readonly provisionTiming = "") {
     super(code);
   }
 }
@@ -216,6 +216,10 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
   if (!Number.isSafeInteger(request.agency_id) || Number(request.agency_id)<=0 || !Number.isSafeInteger(request.manager_id) || Number(request.manager_id)<=0) throw new TargetIntegrationError("integration_pending");
   if (api2Readiness()) throw new TargetIntegrationError("integration_pending");
   const origin = configuredOrigin(process.env.API2_ORIGIN);
+  const creationOnly = ["ganamos_net", "multi_skin"].includes(request.target_provider);
+  const creationMode = request.playerPassword
+    ? (creationOnly ? "create_only_with_player_password" : "complete_with_player_password")
+    : (creationOnly ? "create_only" : undefined);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35_000);
   try {
@@ -231,7 +235,7 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
           ...(request.request_id ? { "X-Request-Id": request.request_id } : {}),
         },
         body: JSON.stringify({ external_user_id: request.external_user_id, name: request.name, advisor_id: request.advisor_id, agency_id:request.agency_id,
-          ...(["ganamos_net", "multi_skin"].includes(request.target_provider) ? {creation_mode: "create_only"} : {}),
+          creation_mode: creationMode, player_password: request.playerPassword?.value,
         }),
         signal: controller.signal,
         cache: "no-store",
@@ -247,6 +251,8 @@ export async function resolveTargetAccount(request: Api2ResolveAccountRequest): 
     }));
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
+      if (response.status === 422 && failure?.code === "player_password_required")
+        throw new TargetIntegrationError("player_password_required", false, provisionTiming);
       logUpstreamDiagnostic("builder.gateway_entry", "api2.player_provision", response.status, failure);
       const retryable = failure?.error?.retryable === true ||
         (failure?.error?.retryable !== false && [408, 429, 500, 502, 503, 504].includes(response.status));

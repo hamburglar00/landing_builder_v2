@@ -822,6 +822,7 @@ export default function DashboardLandingEditarPage() {
 
         {landing.landingType !== "external" && (
           <LandingEditorForm
+            allowTemplate9PlayerPassword
             showTemplateSection={false}
             config={landing.config}
             setConfig={setConfig}

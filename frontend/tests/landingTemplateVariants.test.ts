@@ -54,6 +54,16 @@ test("restaura la configuracion visual independiente de cada plantilla", () => {
   );
 });
 
+test("la clave elegida queda apagada por defecto y se guarda solo para T9", () => {
+  const t9 = switchLandingTemplate(baseConfig(), "template9");
+  assert.equal(t9.template9PlayerPasswordEnabled, false);
+  const enabled = withCurrentTemplateSnapshot({ ...t9, template9PlayerPasswordEnabled: true });
+  assert.equal(enabled.templateConfigs?.template9?.template9PlayerPasswordEnabled, true);
+  const t7 = switchLandingTemplate(enabled, "template7");
+  assert.equal(t7.template9PlayerPasswordEnabled, false);
+  assert.equal(switchLandingTemplate(t7, "template9").template9PlayerPasswordEnabled, true);
+});
+
 test("el snapshot de guardado incluye la plantilla activa actual", () => {
   const config = baseConfig({
     template: "template5",

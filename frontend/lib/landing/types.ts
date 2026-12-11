@@ -202,6 +202,7 @@ export interface LandingThemeConfig {
   /** Pide WhatsApp de forma opcional en Template 7 y lo envía a Atrio si es válido. */
   entryExperimentMask?: number;
   template7WhatsappEnabled: boolean;
+  template9PlayerPasswordEnabled?: boolean;
   /** Optional: legacy rows inherit the product setting until explicitly configured. */
   gatewayEntry?: import("./gatewayEntry").GatewayEntry;
   /** Only new drafts follow their template until the editor explicitly selects a policy. */
