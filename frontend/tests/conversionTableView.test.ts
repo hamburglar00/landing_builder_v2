@@ -420,9 +420,13 @@ test("origin-filtered username milestones advance the Meta stage for current and
 });
 
 test("historical origin skips show the same message in Contact, registration and Purchase", () => {
+  const row = {
+    contact_status_capi: "skipped_not_meta_ads",
+    registration_status_capi: "skipped_not_meta_ads",
+    purchase_status_capi: "skipped_not_meta_ads",
+  } as ConversionRow;
   for (const prefix of ["contact", "registration", "purchase"] as const) {
     const key = `${prefix}_status_capi` as const;
-    const row = { id: "historical", [key]: "skipped_not_meta_ads" } as ConversionRow;
     const html = renderToStaticMarkup(createElement(ConversionCapiCell, { row, column: getCapiColumn(key)! }));
     assert.match(html, /title="skipped_not_meta_ads"/);
     assert.match(html, /omitido.*origen no Meta Ads/i);
