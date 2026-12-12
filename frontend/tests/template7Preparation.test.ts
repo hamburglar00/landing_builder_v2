@@ -7,6 +7,7 @@ import { EARLY_ACCOUNT_HEADER } from "../lib/reyDeAses/preparation-issue.server"
 import { handleClassicTemplate7Prepare } from "../lib/reyDeAses/classic-preparation-issue.server";
 import type { EarlyAccountStore } from "../lib/reyDeAses/early-account.server";
 import type { StartDependencies } from "../lib/reyDeAses/start.server";
+import { reserveAtrioMetaJourney } from "../lib/tracking/atrioMetaJourney.server";
 import {
   handleTemplate7PreparationAccount,
   handleTemplate7PreparationComplete,
@@ -38,6 +39,87 @@ const payload = {
   promo_code: "LP-demo",
   attribution: { target_provider: "rey_de_ases" },
 };
+
+test("prepared T9 checkout sends the verified landing URL and preserves the ads-only decision", async t => {
+  const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const originalKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://db.example";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "fixture-key";
+  t.after(() => {
+    if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
+    if (originalKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalKey;
+  });
+  const reservedUrls: string[] = [];
+  const sentUrls: string[] = [];
+  const outcomes: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    if (url.origin === "https://db.example") {
+      if (url.pathname.endsWith("/conversions_config")) return Response.json([{ capi_workspace_settings: { ARS: true } }]);
+      if (url.pathname.endsWith("/conversions_pixel_configs")) return Response.json([{
+        meta_access_token: "fixture-meta", send_atrio_initiate_checkout: true, meta_ads_only_capi: true,
+      }]);
+      if (url.pathname.endsWith("/atrio_meta_journey_events") && init?.method === "POST") {
+        const row = JSON.parse(String(init.body));
+        reservedUrls.push(row.request_payload.data[0].event_source_url);
+        assert.equal(row.source_milestone, "account_created");
+        return Response.json({ event_id: row.event_id });
+      }
+      if (url.pathname.endsWith("/atrio_meta_journey_events") && init?.method === "PATCH") {
+        outcomes.push(JSON.parse(String(init.body)).delivery_status);
+        return new Response(null, { status: 204 });
+      }
+    }
+    if (url.origin === "https://graph.facebook.com") {
+      const [event] = JSON.parse(String(init?.body)).data;
+      assert.equal(event.event_name, "InitiateCheckout");
+      sentUrls.push(event.event_source_url);
+      return Response.json({ events_received: 1 });
+    }
+    assert.fail(`Unexpected request to ${url.origin}${url.pathname}`);
+  });
+
+  for (const [origin, issue, complete, fromAd, expected] of [
+    ["https://mkt.panelbotadmin.com", handleTemplate7Prepare, handleTemplate7PreparationAccount, true, "https://mkt.panelbotadmin.com/l/landing-7"],
+    ["https://landing.panelbotadmin.com", handleClassicTemplate7Prepare, handleTemplate7PreparationAccount, true, "https://landing.panelbotadmin.com/landing-7"],
+    ["https://mkt.panelbotadmin.com", handleTemplate7Prepare, handleTemplate7PreparationComplete, true, "https://mkt.panelbotadmin.com/l/landing-7"],
+    ["https://mkt.panelbotadmin.com", handleTemplate7Prepare, handleTemplate7PreparationAccount, false, null],
+    ["https://untrusted.example", handleTemplate7Prepare, handleTemplate7PreparationAccount, true, null],
+  ] as const) {
+    const ds = deps();
+    const row = (await ds.db.landing(landingId))!;
+    ds.db.landing = async () => ({
+      ...row,
+      config: { ...row.config as object, template: "template9" },
+      landing_config: { layout: { template: 9 }, tracking: { pixelId: "123456789" } },
+    });
+    ds.resolveAccount = async () => ({ username: "player", password: "secret", platform: "rey_de_ases", created: true });
+    let tracking: Parameters<NonNullable<StartDependencies["recordAccountCreated"]>>[0]["meta"];
+    ds.recordAccountCreated = input => { tracking = input.meta; };
+    const issued = await issue(new Request(origin + "/api/template7/prepare", {
+      method: "POST", headers: { "Content-Type": "application/json", Cookie: `lb_cid=${deviceId}`,
+        Referer: "https://untrusted.example/other", "x-forwarded-host": "untrusted.example" },
+      body: JSON.stringify({ ...payload, device_id: deviceId, landing_origin: "https://landing.panelbotadmin.com",
+        attribution: { ...payload.attribution, ...(fromAd ? { fbc: `fb.1.${Date.now()}.AdFixture` } : {}) } }),
+    }), env, now);
+    assert.equal(issued.status, 200);
+    const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
+    const response = await complete(new Request("https://gateway.example.com/account", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}`,
+        "x-builder-verified-landing-source": "https://untrusted.example/other" }, body: JSON.stringify({ token }),
+    }), env, ds, now);
+    assert.equal(response.status, 200);
+    assert.ok(tracking, "the new account still records its internal milestone");
+    const before = sentUrls.length;
+    const event = await reserveAtrioMetaJourney({ ...tracking, name: "InitiateCheckout", key: providerAccountId });
+    await event?.deliver();
+    assert.deepEqual(sentUrls.slice(before), expected ? [expected] : []);
+  }
+  assert.deepEqual(reservedUrls, sentUrls);
+  assert.deepEqual(outcomes, ["sent", "sent", "sent"]);
+});
 
 type DependencyTrace = { links: number; handoffs: number };
 
@@ -168,6 +250,8 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
     return { ...row, config: { ...(row.config as object), template: "template9", gatewayEntry: { mode: "credentials_manual", seconds: 4 } },
       landing_config: { layout: { template: 9 }, gatewayEntry: { mode: "credentials_manual", seconds: 4 } } };
   };
+  const checkoutOrigins: string[] = [];
+  ds.recordAccountCreated = input => { if (input.meta) checkoutOrigins.push(new URL(input.meta.request.url).origin); };
   let resolves = 0;
   let provisioningRequestId: string | undefined;
   ds.resolveAccount = async request => {
@@ -189,7 +273,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
     },
     body: JSON.stringify({ token }),
   });
-  const request = (cookie: boolean, attemptId = attempt) => new Request("https://issuer.test/api/template7/prepare", {
+  const request = (cookie: boolean, attemptId = attempt, origin = "https://mkt.panelbotadmin.com") => new Request(origin + "/api/template7/prepare", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: `lb_cid=${deviceId}` } : {}) },
     body: JSON.stringify({ ...payload, device_id: deviceId, early_account_attempt: attemptId }),
@@ -200,7 +284,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.equal(queued, undefined, "a lost first identity cookie must not orphan an account");
   await handleClassicTemplate7Prepare(request(false), { ...earlyEnv, TEMPLATE9_EARLY_ACCOUNT_ENABLED: "0" }, at, queue);
   assert.equal(queued, undefined);
-  const issued = await handleClassicTemplate7Prepare(request(false), earlyEnv, at, queue);
+  const issued = await handleClassicTemplate7Prepare(request(false, attempt, "https://landing.panelbotadmin.com"), earlyEnv, at, queue);
   const token = new URL((await issued.json()).handoff_url).searchParams.get("t")!;
   assert.equal(queued!.token, token);
   assert.equal((await handleTemplate7PreparationAccount(accountRequest(token, "bad-proof"), earlyEnv, ds, at, store)).status, 401);
@@ -230,6 +314,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.match(result.headers.get("Server-Timing") || "", /desc="created"/);
   assert.deepEqual(trace, { links: 1, handoffs: 1 });
   assert.equal(resolves, 1);
+  assert.deepEqual(checkoutOrigins, ["https://landing.panelbotadmin.com"]);
   const issuerLog = accountLogs.find(log => log.stage === "issuer");
   const gatewayLog = accountLogs.find(log => log.stage === "gateway");
   assert.equal(issuerLog?.early_account_attempt_id, attempt);

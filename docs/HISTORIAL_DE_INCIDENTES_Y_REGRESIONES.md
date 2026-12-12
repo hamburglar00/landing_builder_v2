@@ -13,6 +13,14 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder y Clásica — alta confirmada sin InitiateCheckout
+
+**11/12/2026, Argentina.** Las conversiones #161410 y #161482 tenían alta confirmada, origen Meta Ads y el envío de InitiateCheckout habilitado. El trabajador usaba el origen interno de la preparación y el despachador salía antes de reservar la traza. En #161410 Atrio recibió el saludo automático. En #161482 también registró el primer mensaje humano en su hito independiente.
+
+La preparación conserva el origen público de Builder o Clásica en el pase cifrado y el trabajador lo restituye antes de confirmar el alta. El evento sigue sujeto al píxel, al filtro publicitario y al registro único por cuenta. El flujo legado admite pases anteriores. Landing Clásica usa el emisor compartido. Los gateways siguen transportando el pase opaco. La prueba reproduce el fallo anterior y comprueba la reserva y el envío simulado con la URL pública de ambos motores. El escenario del alta adelantada verifica una sola medición al retomar el mismo intento.
+
+Pasaron 226 pruebas focalizadas de Builder, TypeScript y 242 pruebas de preparación entre los cuatro gateways. La corrida ampliada encontró seis fallos en las pruebas de instrumentación, restauración del formulario y comprobación de texto del código de alta. Los seis se reprodujeron antes del cambio en la rama de referencia.
+
 ## Builder — Lead de WhatsApp omitido por origen quedaba en Contact
 
 **11/12/2026, Argentina.** La conversión #161185 guardó el primer mensaje como Lead. El filtro de anuncios de Meta registró la omisión `origin_filtered` y dejó vacío el estado histórico de CAPI para Lead. Desde `bde5b86a`, la tabla descartaba las trazas omitidas al calcular el evento visible y quedaba en Contact.
