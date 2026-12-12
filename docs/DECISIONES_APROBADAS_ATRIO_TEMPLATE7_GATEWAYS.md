@@ -6,6 +6,8 @@ En los proyectos del workspace, consultar el [historial de incidentes y regresio
 
 ## Template 10 · Piloto de WhatsApp
 
+Desde el 12/12, las landings de WhatsApp de `goldencajeros@gmail.com` registran interacciones del formulario y del CTA en `entry_funnel_events`. Constructor y Clásica envían nombres de hitos y tiempos mediante el colector existente. La base verifica el propietario y la plantilla antes de aceptar esos hitos. El colector descarta valores escritos y el seguimiento comercial conserva sus reglas.
+
 El superadministrador habilita Template 10 desde Clientes → Administrar, en los permisos del cliente. El acceso inicial queda habilitado para la cuenta piloto de Golden Cajeros. El superadministrador puede editar Template 10 en las landings de clientes habilitados. Los clientes solo pueden usarla en su propio espacio. Usa la tarjeta, el logo y los colores de Template 9. La página o skin elegida define el diseño. El número, la asignación de gerencia, el mensaje y el envío del email siguen el recorrido de WhatsApp de Template 2.
 
 La landing publicada se sirve en Builder y en Landing Clásica. El selector de páginas sirve para elegir la marca. La versión de diseño compartida conserva el registro de Template 9 en NexoBet.

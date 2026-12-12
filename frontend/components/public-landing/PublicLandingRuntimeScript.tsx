@@ -1274,9 +1274,9 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         pendingLeadCaptureButton = null;
       }
 
-      function pilotStage(name, details) {
+      function pilotStage(name) {
         if (cfg.whatsappPilotDiagnostics === true && !isAtrioDestination()) {
-          window.__entryFunnel?.emit(name, details);
+          window.__entryFunnel?.emit(name, { flow_scoped: true });
         }
       }
 
@@ -1459,10 +1459,6 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
       function processCtaClick(button, leadCaptureValues) {
         if (clickLocked || button.disabled) return;
-        if (cfg.whatsappPilotDiagnostics === true && !isAtrioDestination()) {
-          window.__entryFunnel?.beginAttempt();
-          pilotStage("cta_clicked");
-        }
         if (cfg.template === 7 && !String(leadCaptureValues && leadCaptureValues.firstName || "").trim()) return;
         if (cfg.template === 7 && window.__entryFunnel) {
           if (!window.__T7_EARLY_CTA_RECORDED__) window.__entryFunnel.emit("cta_clicked");

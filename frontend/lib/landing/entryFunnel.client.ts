@@ -238,7 +238,8 @@ export function installEntryFunnel(config: {
     if (details.account_kind === "new" || details.account_kind === "existing") { flow.account_kind = details.account_kind; persistContext(); }
     const provider = details.provider || config.targetProvider;
     const skin = details.skin || config.skinCode;
-    const once = !["cta_clicked", "entry_retry", "entry_error", "visibility_hidden", "resumed", "telemetry_loss"].includes(name);
+    const once = !["cta_clicked", "entry_retry", "entry_error", "visibility_hidden", "resumed", "telemetry_loss",
+      "wa_cta_tapped", "wa_form_opened", "wa_form_submitted", "wa_form_skipped", "wa_form_invalid"].includes(name);
     const attemptScoped = details.flow_scoped !== true && !whatsappStages.includes(name) && !(name === 'stage_timing' && String(details.phase).startsWith('landing_')) && !["navigation_started", "telemetry_loss", "page_visible", "form_visible", "cta_available", "name_focus", "name_started", "name_valid", "skin_selected"].includes(name);
     const navId = uuid.test(String(details.navigation_id)) ? String(details.navigation_id) : navigation.id;
     const component = ["landing", "gateway", "chat"].includes(String(details.component)) ? String(details.component) : suppliedContext ? "gateway" : "landing";

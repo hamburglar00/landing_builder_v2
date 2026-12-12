@@ -276,6 +276,7 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
           const batch = validateEntryFunnelBatch(diagnostic.postDataJSON());
           assert.equal(batch?.template, 10);
           assert.equal(batch.events.find(event => event.name === "cta_clicked")?.engine, classic ? "classic" : "constructor");
+          assert.equal(diagnostics.filter(name => name === "attempt_started").length, 1);
           for (const name of ["wa_email_focus", "wa_email_valid", "wa_cta_tapped"]) {
             assert.equal(diagnostics.includes(name), pilot, name);
           }

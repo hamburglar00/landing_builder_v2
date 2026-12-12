@@ -7,13 +7,15 @@ import { usesWhatsAppLandingPilot, WHATSAPP_LANDING_PILOT_OWNER } from "../../su
 
 test("the configuration enables diagnostics for the pilot's WhatsApp landings only", () => {
   for (const template of [1, 2, 3, 4, 5, 6, 10]) {
-    assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, template), true);
-    assert.equal(usesWhatsAppLandingPilot(randomUUID(), template), false);
+    const stored = { template: `template${template}` };
+    assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, template, stored), true);
+    assert.equal(usesWhatsAppLandingPilot(randomUUID(), template, stored), false);
   }
   for (const template of [7, 8, 9]) {
-    assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, template), false);
+    assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, template, { template: `template${template}` }), false);
   }
-  assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, 2, "atrio"), false);
+  assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, 2, { template: "template2", ctaDestination: "atrio" }), false);
+  assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, 2, { template: "template1" }), false);
 });
 
 test("the actual collector stores closed pilot events and refuses them for another tenant", async () => {

@@ -237,6 +237,7 @@ Deno.serve(async (req) => {
     };
 
     const rawConfig = resolveEffectiveLandingConfig(data.config, asAny.landing_config);
+    const storedConfig = isRecord(data.config) ? data.config : {};
     // The private template is enabled only by the exact value guarded by RLS in config.
     const isTemplate10 = isRecord(data.config) && data.config.template === "template10";
     const legacyTemplate = templateNumberForOption(String(rawConfig.template || "").trim().toLowerCase());
@@ -276,7 +277,7 @@ Deno.serve(async (req) => {
         : [];
       const merged = {
         ...cfg,
-        whatsappPilotDiagnostics: usesWhatsAppLandingPilot(data.user_id, publishedTemplate, tracking.ctaDestination),
+        whatsappPilotDiagnostics: usesWhatsAppLandingPilot(data.user_id, publishedTemplate, storedConfig),
         entryExperimentMask: publishedTemplate === 9 ? cfg.entryExperimentMask ?? 0 : 0,
         workspaceCurrency,
         tracking: {
@@ -400,7 +401,7 @@ Deno.serve(async (req) => {
 
     const payload = {
       schemaVersion: 1,
-      whatsappPilotDiagnostics: usesWhatsAppLandingPilot(data.user_id, templateNumber, themeWithHex.ctaDestination),
+      whatsappPilotDiagnostics: usesWhatsAppLandingPilot(data.user_id, templateNumber, storedConfig),
       entryExperimentMask: templateNumber === 9 ? (data.config as Record<string, unknown>)?.entryExperimentMask ?? 0 : 0,
       updatedAt: asAny.updated_at ??
         new Date().toISOString(),
