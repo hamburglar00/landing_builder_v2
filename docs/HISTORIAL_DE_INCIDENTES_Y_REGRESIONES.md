@@ -15,9 +15,13 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 ## Builder — demora al consultar el historial de Purchase
 
-**11/12/2026, Argentina.** La conversión #161185 se procesó diez minutos después de la carga. En los primeros tres intentos venció la consulta `purchase_account_history` y el cuarto completó el registro. El plan de la búsqueda anterior podía recorrer las compras del workspace antes de aplicar los filtros de jugador y gerencia.
+**11/12/2026, Argentina.** La cola recibió la compra de la conversión #161185 a las 22:54 y la completó a las 23:04 en el cuarto intento. En los primeros tres intentos la consulta `purchase_account_history` agotó el tiempo de ejecución.
+
+**Medición en producción.** Se ejecutó `EXPLAIN (ANALYZE, BUFFERS)` en transacciones de solo lectura, con plan genérico y los argumentos de la compra #161185. La RPC vigente y el cuerpo SQL anterior por separado agotaron el límite de 2.500 ms. El `EXPLAIN` sin ejecución del cuerpo anterior mostró un acceso por índice que acotaba la búsqueda solo por workspace. El cuerpo optimizado devolvió una fila en 14,2 ms de ejecución y 20,5 ms de planificación. Usó `idx_conversions_purchase_player_username` e `idx_conversions_phone`, con 22 bloques en caché y 5 leídos. La rama de teléfono descartó 16 filas. La prueba reproduce el costo de la lectura por separado del trigger de escritura y sus bloqueos consultivos. La causa exacta de cada vencimiento histórico sigue sin determinarse.
 
 La migración `20261212023526_optimize_purchase_account_history_lookup` separa la búsqueda por usuario del casino de la búsqueda por teléfono que recupera compras históricas. Ambas usan índices existentes. La clasificación por campaña, el alcance por workspace, moneda y gerencia y los permisos de ejecución se conservan. La prueba de PostgreSQL compara los resultados de la función anterior y la nueva, incluidas las coincidencias históricas sin usuario, y comprueba los dos índices con parámetros. La migración queda pendiente de publicación.
+
+**Entrega de usuario en esa misma fila.** En #161185, Builder registró el pedido de usuario a las 22:49 y la compra. El píxel tenía el pedido de usuario sin evento asignado y la entrega configurada como `InitiateCheckout`. Al verificar el recorrido no había fecha ni traza de usuario enviado. La creación de la cuenta avisa al cajero por Telegram. El hito de entrega requiere que el bot observe el mensaje saliente de WhatsApp y lo vincule con el mismo recorrido. Una entrega posterior a la compra conserva la hora real del mensaje. En la simulación con esta configuración se muestra «Usuario enviado» y «omitido · origen no Meta Ads» para `InitiateCheckout`, mientras `Purchase` conserva la etapa principal. La simulación comprueba la proyección de la tabla. La verificación en producción se hizo en modo lectura.
 
 ## Builder y Clásica — alta confirmada sin InitiateCheckout
 
