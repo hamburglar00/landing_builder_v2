@@ -84,12 +84,13 @@ export function buildRuntimeConfig({ slug, config, engine = 'constructor', apiBa
     landingId: config.id,
     landingName: config.name,
     ...(config.whatsappPilotDiagnostics === true ? { whatsappPilotDiagnostics: true } : {}),
+    ...(config.whatsappPilotDiagnostics === true && config.tracking?.metaMatrix ? { metaMatrix: config.tracking.metaMatrix } : {}),
     pixelId: String(config.tracking?.pixelId || "").trim(),
     storageNamespace: `landing-builder:${String(config.tracking?.pixelId || "").replace(/\D+/g, "") || "no-pixel"}:${slug}`,
     postUrl: config.tracking?.postUrl || "",
     landingTag: config.tracking?.landingTag || "LP",
     sendContactPixel: config.tracking?.sendContactPixel !== false,
-    ctaMetaEvent: usesAtrioTemplate(Number(config.layout?.template))
+    ctaMetaEvent: usesAtrioTemplate(Number(config.layout?.template)) || config.layout?.template === 11
       ? config.tracking?.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" : "Lead" : null,
     ctaDestination: config.layout?.template === 7 ? "atrio" : "whatsapp",
     targetProvider: config.tracking?.target_provider === "multi_skin"
@@ -149,6 +150,8 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       try { delete window.__PUBLIC_LANDING_RUNTIME_CONFIG__; } catch (e) {}
       ${includeEntryFunnel ? buildEntryFunnelRuntimeScript() : ""}
       var clickLocked = false;
+      var template11Warmup = null;
+      var template11ContactEventId = "";
       var landingResolution = (${captureLandingResolution.toString()})(cfg.slug, cfg.automaticLandingSelection === true);
       var template7ContactSent = false;
       var template7AttemptContext = null;
@@ -1020,7 +1023,10 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           }).then(function (response) { return response.ok ? response.json() : null; }).then(function (event) {
             if (!event || !event.eventId || event.pixel !== cfg.pixelId ||
               typeof window.fbq !== "function" || sessionStorage.getItem(sentKey)) return;
-            window.fbq("trackSingle", event.pixel, "ViewContent", {}, { eventID: event.eventId });
+            var name = event.eventName || "ViewContent";
+            var expected = cfg.metaMatrix && cfg.metaMatrix.landing_view;
+            if (name !== (expected ? expected.event : "ViewContent")) return;
+            window.fbq("trackSingle", event.pixel, name, metaBrowserData(name), { eventID: event.eventId });
             sessionStorage.setItem(sentKey, event.eventId);
           }).catch(function () {});
         } catch (_) {}
@@ -1040,7 +1046,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         sendJourneyStartBestEffort(immediateBody).then(function (sent) {
           if (sent) markJourneyStartSent(cfg.slug, identity.externalId);
           if (isAtrioDestination()) return sent;
-          return ensurePhonePromise().then(function (phoneData) {
+          return (cfg.template === 11 ? warmTemplate11() : ensurePhonePromise()).then(function (phoneData) {
             if (!phoneData || !phoneData.phone) return sent;
             return sendJourneyStartBestEffort(JSON.stringify(
               buildLandingJourneyStartPayload(params, identity, tracking, phoneData)
@@ -1204,14 +1210,20 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         } catch (e) {}
       }
 
+      function metaBrowserData(eventName) {
+        if (eventName === "Purchase") return { value: 0, currency: cfg.workspaceCurrency || "ARS" };
+        if (eventName === "CompleteRegistration") return { status: "registered" };
+        return {};
+      }
+
       function firePixelContact(eventId) {
         try {
-          if (!cfg.sendContactPixel || !window.fbq) return;
+          var rule = cfg.metaMatrix && cfg.metaMatrix.landing_cta;
+          if (!(rule ? rule.pixel : cfg.sendContactPixel) || !window.fbq) return;
           var pixelId = String(cfg.pixelId || "").replace(/\\D+/g, "");
           if (!pixelId) return;
-          var eventName = cfg.ctaMetaEvent || "Contact";
-          var data = { source: "main_button" };
-          if (eventName === "CompleteRegistration") data.status = "registered";
+          var eventName = rule ? rule.event : cfg.ctaMetaEvent || "Contact";
+          var data = Object.assign({ source: "main_button" }, metaBrowserData(eventName));
           window.fbq("trackSingle", pixelId, eventName, data, { eventID: eventId });
         } catch (e) {}
       }
@@ -1235,6 +1247,106 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           shouldSkipContact: testEventCode ? false : wasContactRecentlySent(cfg.slug, identity.externalId),
           createdAt: Date.now()
         };
+      }
+
+      function requestTemplate11(payload) {
+        var url = cfg.engine === "classic" ? "https://mkt.panelbotadmin.com/api/mkt-landing-account" : "/api/mkt-landing-account";
+        return fetch(url, { method: "POST", cache: "no-store", redirect: "error",
+          keepalive: payload.action === "milestone",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({slug: cfg.slug}, payload))
+        }).then(function(response) {
+          if (!response.ok) throw new Error("template11_unavailable");
+          return response.json();
+        });
+      }
+
+      function warmTemplate11() {
+        if (template11Warmup) {
+          var pending = template11Warmup;
+          return pending.then(function (value) {
+            if (value.expires > Date.now()) return value;
+            if (template11Warmup === pending) template11Warmup = null;
+            return warmTemplate11();
+          });
+        }
+        var key = "t11:assignment:" + cfg.landingId;
+        try {
+          var saved = JSON.parse(sessionStorage.getItem(key) || "null");
+          if (saved && saved.expires > Date.now() && saved.assignment && saved.phone)
+            return template11Warmup = Promise.resolve(saved);
+        } catch (_) {}
+        template11Warmup = requestTemplate11({ action: "prewarm" }).then(function (data) {
+          if (!data.assignment || !data.phone || !data.promoCode || !data.eventId) throw new Error("template11_destination_missing");
+          try { sessionStorage.setItem(key, JSON.stringify(data)); } catch (_) {}
+          return data;
+        }).catch(function (error) { template11Warmup = null; throw error; });
+        return template11Warmup;
+      }
+
+      function sendTemplate11Milestone(accountTracking, milestone, attribution) {
+        if (!accountTracking || accountTracking.pixel !== cfg.pixelId) return;
+        var rule = accountTracking.events && accountTracking.events[milestone];
+        if (!rule || !rule.eventId) return;
+        var eventTime = Math.floor(Date.now() / 1000);
+        try {
+          if (rule.pixel && typeof window.fbq === "function")
+            window.fbq("trackSingle", accountTracking.pixel, rule.event, metaBrowserData(rule.event), { eventID: rule.eventId });
+        } catch (_) {}
+        if (rule.capi) requestTemplate11({ action: "milestone", milestone: milestone,
+          assignment: accountTracking.assignment, eventTime: eventTime, fbc: attribution.fbc, fbp: attribution.fbp,
+          provenance: attribution.landing_attribution
+        }).catch(function () {});
+      }
+
+      function showTemplate11Account(button, result, destination, attribution) {
+        var url = new URL(result.url);
+        if (url.protocol !== "https:" || url.username || url.password || !result.username || !result.password)
+          throw new Error("template11_invalid_account");
+        var form = button.closest("form");
+        var card = form.closest(".template9__card");
+        var credentials = card.querySelector("[data-template11-credentials]");
+        var link = credentials.querySelector("[data-template11-whatsapp]");
+        credentials.querySelector("#template11-user").value = result.username;
+        credentials.querySelector("#template11-password").value = result.password;
+        var message = ["Hola, ya creé mi cuenta.", "Usuario: " + result.username,
+          "Clave: " + result.password, "Link: " + url.href, "Código: " + destination.promoCode].join("\\n");
+        link.href = "https://wa.me/" + destination.phone + "?text=" + encodeURIComponent(message);
+        link.addEventListener("click", function () {
+          notifyPhoneClick(destination, destination.phone);
+          sendTemplate11Milestone(result.tracking, "whatsapp_click", attribution);
+          window.__entryFunnel?.emit("continue_clicked");
+          window.__entryFunnel?.emit("outbound_requested");
+          window.__entryFunnel?.flush(true);
+        }, { once: true });
+        Array.prototype.forEach.call(credentials.querySelectorAll("[data-template11-copy]"), function (copy) {
+          copy.addEventListener("click", function () {
+            var field = document.getElementById(copy.getAttribute("data-template11-copy"));
+            if (!field) return;
+            field.select();
+            if (navigator.clipboard) navigator.clipboard.writeText(field.value).then(function () {
+              copy.textContent = "Copiado";
+              setTimeout(function () { copy.textContent = "Copiar"; }, 1400);
+            }).catch(function () {});
+          });
+        });
+        form.hidden = true;
+        card.querySelector("h1").hidden = true;
+        card.querySelector(".template9__subtitle").hidden = true;
+        credentials.hidden = false;
+        credentials.querySelector("h2").focus({ preventScroll: true });
+        window.__entryFunnel?.emit("casino_account_ready");
+        window.__entryFunnel?.emit("credentials_visible");
+        sendTemplate11Milestone(result.tracking, "account_created", attribution);
+      }
+
+      function failTemplate11(button) {
+        var error = button.closest("form").querySelector("[data-template7-error]");
+        error.hidden = false;
+        error.textContent = "No pudimos completar el alta. Volvé a intentarlo.";
+        setButtonText(button, getRestButtonText(button));
+        clickLocked = false;
+        button.disabled = false;
+        window.__entryFunnel?.emit("entry_error", { error_stage: "account", error_code: "account_unavailable" });
       }
 
       function prearmContactContext() {
@@ -1429,7 +1541,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       function handleCtaClick(button) {
         if (clickLocked || button.disabled) return;
         pilotStage("wa_cta_tapped");
-        if (cfg.template === 7) {
+        if (cfg.template === 7 || cfg.template === 11) {
           var nameInput = document.querySelector("[data-template7-name]");
           var whatsappInput = document.querySelector("[data-template7-whatsapp]");
           var whatsappWarning = document.querySelector("[data-template7-phone-warning]");
@@ -1459,12 +1571,17 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
       function processCtaClick(button, leadCaptureValues) {
         if (clickLocked || button.disabled) return;
-        if (cfg.template === 7 && !String(leadCaptureValues && leadCaptureValues.firstName || "").trim()) return;
+        if ((cfg.template === 7 || cfg.template === 11) && !String(leadCaptureValues && leadCaptureValues.firstName || "").trim()) return;
         if (cfg.template === 7 && window.__entryFunnel) {
           if (!window.__T7_EARLY_CTA_RECORDED__) window.__entryFunnel.emit("cta_clicked");
           window.__T7_EARLY_CTA_RECORDED__ = false;
         }
         if (cfg.template === 7) setTemplate7Error("");
+        if (cfg.template === 11) {
+          var template11Error = button.closest("form").querySelector("[data-template7-error]");
+          if (template11Error) template11Error.hidden = true;
+          window.__entryFunnel?.emit("cta_clicked");
+        }
         clickLocked = true;
         button.disabled = true;
         var phoneAttempt = ++phoneVisualAttempt;
@@ -1475,7 +1592,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         var phoneRequest = null;
         var phoneReadiness = "unknown";
         var phoneNavigationId = window.__ENTRY_FUNNEL_NAVIGATION__ && window.__ENTRY_FUNNEL_NAVIGATION__.id;
-        if (!isAtrioDestination()) {
+        if (!isAtrioDestination() && cfg.template !== 11) {
           var atClick = ensurePhoneRequest(false);
           phoneReadiness = atClick.settled ? (atClick.result.outcome === "ready" ? "ready" : "failed") : atClick.legacy ? "unknown" : "pending";
           phoneRequest = ensurePhoneRequest(true);
@@ -1503,7 +1620,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           var identity = applyLeadCaptureToIdentity(baseIdentity, safeCapture);
           var captureFields = (cfg.leadCapture && cfg.leadCapture.fields) || {};
           var hasLeadCaptureForm = !!leadCaptureValues;
-          var formFn = hasLeadCaptureForm && (cfg.template === 7 || captureFields.firstName)
+          var formFn = hasLeadCaptureForm && (cfg.template === 7 || cfg.template === 11 || captureFields.firstName)
             ? String(leadCaptureValues.firstName || "").trim()
             : "";
           var formLn = hasLeadCaptureForm && captureFields.lastName
@@ -1512,7 +1629,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           var formEmail = hasLeadCaptureForm && captureFields.email
             ? normalizeEmail(safeCapture.email || "")
             : "";
-          var formPhoneRaw = hasLeadCaptureForm && (captureFields.phone || (cfg.template === 7 && cfg.template7Whatsapp))
+          var formPhoneRaw = hasLeadCaptureForm && (captureFields.phone || ((cfg.template === 7 || cfg.template === 11) && cfg.template7Whatsapp))
             ? String(leadCaptureValues.phone || "").trim()
             : "";
           var formPhone = formPhoneRaw
@@ -1525,7 +1642,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           var phoneResult = null;
           Promise.all([
             refreshMetaTracking(params, tracking),
-            isAtrioDestination()
+            cfg.template === 11 ? warmTemplate11() : isAtrioDestination()
               ? waitWithTimeout(ensureAtrioPromise(), 1500)
               : getPhoneRequests().wait(phoneRequest, Math.max(0, 15000 - (Date.now() - tapStartedAt))).then(function (result) {
                 var completedAt = Date.now();
@@ -1560,6 +1677,11 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
               var gatewayMode = cfg.template === 7;
               var atrioData = atrioMode ? (targetData || {}) : null;
               var phoneData = atrioMode ? null : targetData;
+              if (cfg.template === 11) {
+                promoCode = phoneData.promoCode;
+                eventId = phoneData.eventId;
+                shouldSkipContact = template11ContactEventId === eventId;
+              }
               var phone = atrioMode ? "" : normalizePhone(
                 (phoneData && phoneData.phone) || "",
                 cfg.phoneCountryCode
@@ -1582,25 +1704,29 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
                 return;
               }
 
+              var contactEventTime = Math.floor(Date.now() / 1000);
               if (!shouldSkipContact) {
                 firePixelContact(eventId);
               }
 
-              if (!atrioMode) {
+              if (!atrioMode && cfg.template !== 11) {
                 notifyPhoneClick(phoneData, phone);
-              } else {
+              } else if (atrioMode) {
                 notifyAtrioClick(atrioData);
               }
 
               var assignedGerenciaSnapshot = atrioMode ? {} : extractAssignedGerenciaSnapshot(phoneData);
+              var ctaRule = cfg.metaMatrix && cfg.metaMatrix.landing_cta;
               var payload = {
                 event_name: "Contact",
-                cta_meta_event: gatewayMode ? cfg.ctaMetaEvent : undefined,
+                cta_meta_event: gatewayMode || cfg.template === 11 ? cfg.ctaMetaEvent : undefined,
+                landing_meta_cta_event: ctaRule ? ctaRule.event : undefined,
                 target_provider: gatewayMode ? cfg.targetProvider : undefined,
                 skin_code: gatewayMode && cfg.targetProvider === "multi_skin" ? cfg.skinCode : undefined,
                 meta_pixel_id: String(cfg.pixelId || "").trim() || undefined,
-                sendContactPixel: cfg.sendContactPixel,
+                sendContactPixel: ctaRule ? ctaRule.pixel : cfg.sendContactPixel,
                 event_id: eventId,
+                ...(ctaRule || cfg.template === 11 ? { event_time: contactEventTime } : {}),
                 meta_view_session_id: shouldSkipContact ? undefined : viewSessionForContact(eventId, tracking),
                 external_id: identity.externalId,
                 event_source_url: safeEventSourceUrl(),
@@ -1688,8 +1814,12 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
               if (!shouldSkipContact) markContactSent(cfg.slug, identity.externalId);
               if (gatewayMode && !shouldSkipContact) template7ContactSent = true;
+              if (cfg.template === 11) template11ContactEventId = eventId;
 
-              if (gatewayMode) {
+              if (cfg.template === 11) {
+                return requestTemplate11({ action: "create", assignment: phoneData.assignment, name: formFn })
+                  .then(function (result) { showTemplate11Account(button, result, phoneData, tracking); });
+              } else if (gatewayMode) {
                 startTemplate7Gateway(formFn, formPhone, promoCode, atrioData, tracking, params)
                   .then(function (handoffUrl) { navigateTemplate7Handoff(handoffUrl); })
                   .catch(function () { failTemplate7(button); });
@@ -1702,6 +1832,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
             })
             .catch(function () {
               if (cfg.template === 7) failTemplate7(button);
+              else if (cfg.template === 11) failTemplate11(button);
               else {
                 try { window.__entryFunnel?.emit("entry_error", { error_stage: "destination", error_code: "network_error" }); } catch (e) {}
                 clickLocked = false;
@@ -1748,7 +1879,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       }
 
       function initTemplate7Name() {
-        if (cfg.template !== 7) return;
+        if (cfg.template !== 7 && cfg.template !== 11) return;
         var input = document.querySelector("[data-template7-name]");
         var whatsappInput = document.querySelector("[data-template7-whatsapp]");
         var whatsappWarning = document.querySelector("[data-template7-phone-warning]");
@@ -2050,7 +2181,8 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           prearmContactContext();
           window.setTimeout(prearmContactContext, 700);
         }
-        if (isAtrioDestination()) ensureAtrioPromise();
+        if (cfg.template === 11) void warmTemplate11().catch(function () {});
+        else if (isAtrioDestination()) ensureAtrioPromise();
         else ensurePhonePromise();
         scheduleMetaClientIpCollection();
         scheduleOfficialMetaParamBuilder();

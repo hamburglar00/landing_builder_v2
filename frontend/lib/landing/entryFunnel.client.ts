@@ -19,7 +19,7 @@ export function installEntryFunnel(config: {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const template = suppliedContext?.template || config.entryTemplate || (config.template8 || config.template === 8 ? 8 : config.template);
   const landing = suppliedContext?.landing_id || config.landingId;
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(Number(template)) || !uuid.test(String(landing))) return;
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(Number(template)) || !uuid.test(String(landing))) return;
   const provenance = (value: EntryFunnelProvenance = {}): EntryFunnelProvenance => ({
     ...(typeof value.engine === "string" && ["classic", "constructor", "nexobet", "gateway"].includes(value.engine) ? { engine: value.engine } : {}),
     ...(typeof value.release === "string" && /^[0-9a-f]{7,40}$/.test(value.release) ? { release: value.release } : {}),
@@ -44,7 +44,7 @@ export function installEntryFunnel(config: {
   const allowed = ["navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "early_bank_visible", "early_bank_copied", "safari_open_attempt", "external_browser_arrived", "telemetry_loss", "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected", "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded", "iframe_loaded", "chat_bootstrap_ready", "welcome_ready", "wallet_ready", "chat_usable", "chat_ready", "entry_error", "visibility_hidden", "resumed", "stage_timing", "casino_account_ready", "entry_retry", "attempt_started", "cta_available", "outbound_requested", "credentials_visible", "continue_clicked", "access_ready"];
   const whatsappStages = ["whatsapp_field_visible", "whatsapp_field_focus", "whatsapp_field_started", "whatsapp_form_submitted"];
   if (!suppliedContext && [7, 9].includes(Number(template)) && (metadata.engine === "constructor" || metadata.engine === "classic")) allowed.push(...whatsappStages);
-  if (!suppliedContext && config.whatsappPilotDiagnostics === true && [1, 2, 3, 4, 5, 6, 10].includes(Number(template))) {
+  if (!suppliedContext && config.whatsappPilotDiagnostics === true && [1, 2, 3, 4, 5, 6, 10, 11].includes(Number(template))) {
     allowed.push("wa_cta_tapped", "wa_form_opened", "wa_form_submitted", "wa_form_skipped", "wa_form_invalid",
       "wa_name_focus", "wa_name_valid", "wa_phone_focus", "wa_phone_valid", "wa_email_focus", "wa_email_valid");
   }

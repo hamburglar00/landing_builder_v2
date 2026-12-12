@@ -25,10 +25,17 @@ const registrationStatsSource = '// GENERATED from landing-builder/frontend/lib/
 // Both landing engines send into the same Builder ledger.
 for (const [source, target] of [
   ['frontend/lib/tracking/atrioMetaJourney.server.ts', 'lib/tracking/atrioMetaJourney.server.ts'],
+  ['frontend/lib/tracking/atrioMetaView.server.ts', 'lib/tracking/atrioMetaView.server.ts'],
+  ['supabase/functions/_shared/landing-meta-matrix.ts', 'lib/tracking/landingMetaMatrix.ts'],
+  ['supabase/functions/_shared/whatsapp-landing-pilot.ts', 'lib/tracking/whatsapp-landing-pilot.ts'],
+  ['frontend/lib/landing/entryFunnel.ts', 'lib/landing/entryFunnel.ts'],
+  ['frontend/lib/landing/entryFunnel.client.ts', 'lib/landing/entryFunnel.client.ts'],
+  ['frontend/lib/landing/entryFunnel.bootstrap.ts', 'lib/landing/entryFunnel.bootstrap.ts'],
   ['supabase/functions/_shared/landing-template.ts', 'lib/landing/template-classification.ts'],
   ['supabase/functions/_shared/meta-journey-receipt.ts', 'lib/tracking/metaJourneyReceipt.ts'],
 ]) {
-  const canonical = (await readFile(path.join(root, source), 'utf8')).replaceAll('\r\n', '\n');
+  const canonical = (await readFile(path.join(root, source), 'utf8')).replaceAll('\r\n', '\n')
+    .replace('from "./whatsapp-landing-pilot.ts"', 'from "./whatsapp-landing-pilot"');
   const file = path.join(classicRoot, target);
   if (process.argv.includes('--write')) await writeFile(file, canonical);
   else if ((await readFile(file, 'utf8')).replaceAll('\r\n', '\n') !== canonical) throw Error('Classic CAPI tracking is out of sync: ' + target);

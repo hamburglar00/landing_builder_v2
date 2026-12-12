@@ -36,6 +36,7 @@ import {
   isAtrioUrlValidForSave,
 } from "@/components/landing/CtaDestinationSection";
 import { LandingPixelSwitches } from "@/components/landing/LandingPixelSwitches";
+import { WHATSAPP_LANDING_PILOT_OWNER } from "../../../../../../../supabase/functions/_shared/whatsapp-landing-pilot";
 import { buildLandingConfig } from "@/lib/landing/buildLandingConfig";
 import { withCurrentTemplateSnapshot } from "@/lib/landing/templateVariants";
 import { publishLandingChanges } from "@/lib/landing/publishLanding";
@@ -657,7 +658,8 @@ export default function AdminLandingEditarPage() {
           <>
             <LandingUrlParametersCard landingName={landing.name} />
             <CtaDestinationSection config={landing.config} setConfig={setConfig} />
-            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowTemplate10={template10Enabled} />
+            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowTemplate10={template10Enabled}
+              allowTemplate11={landing.userId === WHATSAPP_LANDING_PILOT_OWNER} />
             {experimentOwner && landing.config.template === "template9" && landing.config.ctaDestination === "atrio" &&
               <EntryExperimentCard mask={landing.config.entryExperimentMask} onChange={entryExperimentMask => setConfig(c => ({ ...c, entryExperimentMask }))} />}
           </>
@@ -721,6 +723,8 @@ export default function AdminLandingEditarPage() {
             </div>
             <LandingPixelSwitches
               config={landing.config}
+              onMatrixChange={landing.userId === WHATSAPP_LANDING_PILOT_OWNER
+                ? metaMatrix => setConfig(previous => ({ ...previous, metaMatrix })) : undefined}
               onChange={(flag, checked) => setLanding((prev) =>
                 prev ? { ...prev, config: { ...prev.config, [flag]: checked } } : prev
               )}

@@ -1,4 +1,11 @@
 export const TEMPLATE9_CSS = `
+[data-template11-credentials][hidden],.template9 [data-template7-form][hidden]{display:none}
+[data-template11-credentials]{display:grid;gap:14px;text-align:left}
+[data-template11-credentials] h2{font-size:1.3rem;text-align:center;color:#fff;margin:0 0 4px}
+.template11__credential{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
+.template11__credential label{grid-column:1/-1;font-size:.85rem;color:#fff}
+.template11__credential button{min-height:44px;padding:0 10px;border:1px solid #ffffff44;border-radius:8px;background:#ffffff0c;color:#fff;font:inherit;font-size:.8rem}
+[data-template11-whatsapp]{display:flex;align-items:center;justify-content:center;text-decoration:none}
 .template9,.template9 *{box-sizing:border-box}
 .template9{position:fixed;inset:0;top:var(--t9-visible-top,0);height:100%;height:var(--t9-visible-height,100dvh);display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);background:var(--t9-deep);font:16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;isolation:isolate}
 .template9 [hidden]{display:none!important}

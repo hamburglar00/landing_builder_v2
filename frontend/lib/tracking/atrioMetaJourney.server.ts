@@ -4,8 +4,10 @@ import { resolveEffectiveLandingConfig } from "../landing/effectiveLandingConfig
 import { templateNumberForOption, usesAtrioTemplate } from "../landing/template-classification";
 import { normalizePublicClientIp } from "./clientIpProof";
 import { metaJourneyReceipt } from "./metaJourneyReceipt";
+import { publishedLandingMetaMatrix, type LandingMetaRule } from "./landingMetaMatrix";
 
 export type AtrioJourneyEvent = "ViewContent" | "InitiateCheckout";
+export type LandingAccountMilestone = "account_created" | "whatsapp_click";
 type Landing = { id: string; name: string; user_id: string; workspace_currency: string; pixel_id?: string | null; config: unknown; landing_config: unknown };
 const allowedOrigins = new Set(["https://mkt.panelbotadmin.com", "https://landing.panelbotadmin.com"]);
 const sessionIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -47,6 +49,10 @@ export function currentVisitFbc(value: unknown, provenance: unknown, landingId: 
   return fbc;
 }
 
+export function landingAccountEventId(landing: Pick<Landing, "user_id" | "id">, milestone: LandingAccountMilestone, key: string) {
+  return createHash("sha256").update([landing.user_id, milestone, landing.id, key].join(":")).digest("hex");
+}
+
 export async function reserveAtrioMetaJourney(input: {
   request: Request;
   landing: Landing;
@@ -55,15 +61,18 @@ export async function reserveAtrioMetaJourney(input: {
   fbc?: unknown;
   fbp?: unknown;
   provenance?: unknown;
+  accountMilestone?: LandingAccountMilestone;
+  accountRule?: LandingMetaRule;
+  eventTime?: number;
 }) {
-  const { landing, name } = input;
+  const { landing, name, accountMilestone } = input;
   const raw = resolveEffectiveLandingConfig(landing.config, landing.landing_config);
   const isAtrio = raw.ctaDestination === "atrio";
   const isWhatsApp = raw.ctaDestination === "whatsapp" ||
     (!raw.ctaDestination && !usesAtrioTemplate(templateNumberForOption(String(raw.template))));
   if (name === "ViewContent") {
     if ((!isAtrio && !isWhatsApp) || !sessionIdPattern.test(input.key)) return null;
-  } else if (!isAtrio) {
+  } else if (accountMilestone ? !isWhatsApp || raw.template !== "template11" || !sessionIdPattern.test(input.key) : !isAtrio) {
     return null;
   }
   const source = sourceUrl(input.request, landing.name);
@@ -71,13 +80,19 @@ export async function reserveAtrioMetaJourney(input: {
   const sources = landing.landing_config as { tracking?: { pixelId?: string } } | null;
   const pixel = String(landing.pixel_id || sources?.tracking?.pixelId || "").trim();
   if (!/^\d{5,25}$/.test(pixel)) return null;
-  const fbc = name === "ViewContent"
+  const fbc = name === "ViewContent" || accountMilestone
     ? currentVisitFbc(input.fbc, input.provenance, landing.id, pixel, landing.workspace_currency)
     : normalizeFbc(input.fbc);
   if (name === "ViewContent" && !fbc) return null;
-  const browserEnabled = name === "ViewContent" && raw.sendViewContentPixel === true;
-  const eventId = createHash("sha256").update([landing.user_id, name, name === "ViewContent" ? landing.id : "", input.key].join(":")).digest("hex");
-  const browserEvent = browserEnabled ? { eventId, pixel, browserEnabled, async deliver() {} } : null;
+  const viewRule = name === "ViewContent" ? publishedLandingMetaMatrix(landing.user_id, landing.landing_config)?.landing_view : undefined;
+  const rule = accountMilestone ? input.accountRule : viewRule;
+  if (rule && !rule.pixel && !rule.capi) return null;
+  const eventName = rule?.event ?? name;
+  const browserEnabled = rule?.pixel ?? (name === "ViewContent" && raw.sendViewContentPixel === true);
+  const eventId = accountMilestone ? landingAccountEventId(landing, accountMilestone, input.key)
+    : createHash("sha256").update([landing.user_id, name, name === "ViewContent" ? landing.id : "", input.key].join(":")).digest("hex");
+  const browserEvent = browserEnabled ? { eventId, eventName, pixel, browserEnabled, async deliver() {} } : null;
+  if (rule?.capi === false) return browserEvent;
   const db = getSupabaseServerClient();
   const [pixelResult, workspaceResult] = await Promise.all([
     db.from("conversions_pixel_configs").select("meta_access_token,meta_api_version,meta_ads_only_capi,send_atrio_view_content,send_atrio_initiate_checkout,send_whatsapp_view_content")
@@ -91,14 +106,20 @@ export async function reserveAtrioMetaJourney(input: {
   const settings = pixelResult.data;
   if (!settings?.meta_access_token || workspaceResult.data?.capi_workspace_settings?.[landing.workspace_currency] === false) return browserEvent;
   const sendViewContent = isAtrio ? settings.send_atrio_view_content : settings.send_whatsapp_view_content;
-  if (name === "ViewContent" ? !sendViewContent
-      : !settings.send_atrio_initiate_checkout || settings.meta_ads_only_capi && !fbc) return browserEvent;
+  const legacyEnabled = name === "ViewContent" ? sendViewContent : accountMilestone !== "whatsapp_click" && settings.send_atrio_initiate_checkout;
+  if (!(rule?.capi ?? legacyEnabled) || (name !== "ViewContent" && settings.meta_ads_only_capi && !fbc)) return browserEvent;
   const fbp = typeof input.fbp === "string" && /^fb\.\d\.\d{13}\.\d{1,24}$/.test(input.fbp) ? input.fbp : "";
-  const stamp = Math.floor(Date.now() / 1_000);
-  const event = { event_name: name, event_time: stamp, event_id: eventId, action_source: "website", event_source_url: source };
+  const now = Math.floor(Date.now() / 1000);
+  const stamp = input.eventTime && input.eventTime >= now - 300 && input.eventTime <= now + 10 ? input.eventTime : now;
+  const event = { event_name: eventName, event_time: stamp, event_id: eventId, action_source: "website", event_source_url: source,
+    ...(eventName === "Purchase" ? { custom_data: { value: 0, currency: landing.workspace_currency } } : {}) };
+  const conversion = accountMilestone ? await db.from("conversions").select("id").eq("user_id", landing.user_id)
+    .eq("landing_id", landing.id).eq("contact_event_id", input.key).maybeSingle() : null;
+  if (conversion?.error) throw Error("Landing conversion lookup unavailable");
   const { data: claim, error } = await db.from("atrio_meta_journey_events").upsert({
-    event_id: eventId, user_id: landing.user_id, landing_id: landing.id, pixel_id: pixel, event_name: name, event_time: stamp,
-    source_milestone: name === "ViewContent" ? "landing_view" : "account_created",
+    event_id: eventId, user_id: landing.user_id, landing_id: landing.id, pixel_id: pixel, event_name: eventName, event_time: stamp,
+    source_milestone: accountMilestone ?? (name === "ViewContent" ? "landing_view" : "account_created"),
+    ...(conversion?.data ? { conversion_id: conversion.data.id } : {}),
     ...(name === "ViewContent" ? { view_click_fingerprint: createHash("sha256").update([landing.user_id, landing.id, fbc].join(":")).digest("hex") } : {}),
     input_payload: name === "ViewContent" ? { event_name: "AtrioMetaView", landing_id: landing.id } : { landing_id: landing.id, created: true },
     request_payload: { data: [event] },
@@ -110,6 +131,7 @@ export async function reserveAtrioMetaJourney(input: {
   const version = /^v\d{1,3}\.\d{1,2}$/.test(settings.meta_api_version || "") ? settings.meta_api_version : "v25.0";
   return {
     eventId,
+    eventName,
     pixel,
     browserEnabled,
     async deliver() {

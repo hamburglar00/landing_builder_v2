@@ -6,6 +6,7 @@ import { COLOR_MAP } from "./constants";
 import { buildOptimizedImageUrl, buildResponsiveImageSet } from "./imageUrl";
 import { normalizeTemplate6Cover, TEMPLATE6_CARD_COUNT, template6Lines } from "./template6";
 import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../../../supabase/functions/_shared/landing-template";
+import { normalizeLandingMetaMatrix } from "../../../supabase/functions/_shared/landing-meta-matrix";
 
 function phoneCountryCodeForWorkspace(
   workspaceCurrency: LandingWorkspaceCurrency,
@@ -29,6 +30,7 @@ export interface LandingConfigPayload {
     postUrl: string;
     landingTag: string;
     sendContactPixel: boolean;
+    metaMatrix?: LandingThemeConfig["metaMatrix"];
     ctaMetaEvent?: "Lead" | "CompleteRegistration";
     ctaDestination?: "whatsapp" | "atrio";
     target_provider?: TargetProvider;
@@ -244,7 +246,7 @@ export function buildLandingConfig({
       postUrl,
       landingTag,
       sendContactPixel: config.sendContactPixel,
-      ...(usesAtrio
+      ...(usesAtrio || templateNumber === 11
         ? { ctaMetaEvent: config.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" as const : "Lead" as const } : {}),
       ctaDestination: usesAtrio ? "atrio" : "whatsapp",
       ...(usesBrand ? { target_provider: config.targetProvider } : {}),
@@ -252,6 +254,7 @@ export function buildLandingConfig({
         ? { skin_code: config.multiSkinCode }
         : {}),
       atrioRedirectUrl: config.atrioRedirectUrl.trim(),
+      metaMatrix: normalizeLandingMetaMatrix(config.metaMatrix, templateNumber),
       atrioClientId: (config.atrioClientId ?? "").trim(),
       atrioId: (config.atrioId ?? "").trim(),
       atrioSlug: (config.atrioSlug ?? "").trim(),
@@ -287,6 +290,7 @@ export function buildLandingConfig({
         themeWithHex.footerBadgeLine3,
       ],
       ctaText: effectiveCtaText,
+      ...(templateNumber === 11 ? { template11WhatsappCta: config.template11WhatsappCta?.trim().slice(0, 64) || "Ir a WhatsApp" } : {}),
       template4: {
         profileImageUrl: themeWithHex.template4Chat?.profileImageUrl || "",
         backgroundImageUrl: themeWithHex.template4Chat?.backgroundImageUrl || "",
@@ -396,6 +400,8 @@ export function buildLandingConfig({
     ...(usesAtrio ? {
       ...(normalizeGatewayEntry(themeWithHex.gatewayEntry) ? { gatewayEntry: normalizeGatewayEntry(themeWithHex.gatewayEntry) } : {}),
       ...(themeWithHex.template === "template9" && themeWithHex.entryExperimentMask ? { entryExperimentMask: themeWithHex.entryExperimentMask } : {}),
+    } : {}),
+    ...(usesAtrio || templateNumber === 11 ? {
       template7Capture: {
         whatsapp: themeWithHex.template7WhatsappEnabled === true,
       },

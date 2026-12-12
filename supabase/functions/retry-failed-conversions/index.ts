@@ -33,6 +33,7 @@ import {
 import { workspaceCapiEnabled, WORKSPACE_CAPI_DISABLED_STATUS } from "../conversions/workspace_capi.ts";
 import { resolvePurchaseEventSourceUrl, sourceUrlFromPayload } from "../conversions/purchase_source_url.ts";
 import { landingCtaCapiEnabled, capiEventStorage, frozenLandingCtaEvent } from "../conversions/landing_cta_event.ts";
+import { landingMetaPurchaseRule } from "../_shared/landing-meta-matrix.ts";
 import { hasActivePurchaseIngestEvent } from "../conversions/purchase_ingest.ts";
 import { pbadminReplayTenantHeader } from "../conversions/commercial_context.ts";
 import { logRetryQueueSelectionFailure } from "./queue_diagnostics.ts";
@@ -56,7 +57,7 @@ const CONTACT_LEAD_CAPI_RETRY_SELECT = `
   fbp, fbc, from_meta_ads, meta_origin_evidence, source_platform, ctwa_clid, pixel_id, dataset_id,
   meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id,
   assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, atrio_id, atrio_players_id,
-  contact_event_id, contact_event_time, contact_payload_raw,
+  contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix,
   lead_event_id, lead_event_time, lead_payload_raw,
   purchase_event_id, purchase_event_time, purchase_payload_raw,
   client_ip, agent_user, device_type, event_source_url,
@@ -179,7 +180,7 @@ Deno.serve(async (req) => {
     const { data: rows, error } = await db
       .from("conversions")
       .select(
-        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
+        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
       )
       .eq("estado", "purchase")
       .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES)
@@ -628,6 +629,7 @@ Deno.serve(async (req) => {
         },
         purchaseType,
       );
+      const purchaseRule = !useBusinessMessaging ? landingMetaPurchaseRule(row, purchaseType) : undefined;
 
       const repeatWindowDays = selected?.repeat_purchase_capi_window_days == null
         ? null
@@ -635,7 +637,7 @@ Deno.serve(async (req) => {
       const repeatCalendarTimezone = typeof selected?.repeat_purchase_capi_calendar_timezone === "string"
         ? selected.repeat_purchase_capi_calendar_timezone : null;
       if (
-        purchaseDecision.enabled && purchaseDecision.includePurchaseType &&
+        (purchaseRule?.capi ?? purchaseDecision.enabled) && purchaseDecision.includePurchaseType &&
         purchaseSettings.includePurchaseType &&
         purchaseType === "repeat" && (repeatWindowDays !== null || repeatCalendarTimezone !== null)
       ) {
@@ -684,7 +686,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (!purchaseDecision.enabled) {
+      if (!(purchaseRule?.capi ?? purchaseDecision.enabled)) {
         const masterDisabled = purchaseDecision.reason === "purchase_disabled";
         const typeLabel = purchaseType === "repeat" ? "REPEAT" : "FIRST";
         const skippedStatus = masterDisabled
@@ -852,6 +854,8 @@ Deno.serve(async (req) => {
       const conversionRow: ConversionRow = {
         landing_id: null,
         user_id: row.user_id,
+        landing_meta_matrix: row.landing_meta_matrix,
+        purchase_type: purchaseType,
         source_platform: row.source_platform ?? "",
         landing_name: "",
         phone: row.phone ?? "",

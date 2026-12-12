@@ -145,7 +145,7 @@ export function isRepeatPurchase(row: { purchase_type?: string | null; observaci
 
 export function computeChannelFunnel(rows: ConversionRow[], channel: StatisticsChannel) {
   rows = rows.map(projectInternalConversion);
-  const journeys = new Map<string, Partial<Record<ConversionStage, number>> & { repeat?: number }>();
+  const journeys = new Map<string, Partial<Record<ConversionStage, number>> & { repeat?: number; webAccount?: boolean }>();
   const registrationIds = new Set<string>();
   const contactsByPromo = new Map<string, ConversionRow[]>();
   const contactsById = new Map<string, ConversionRow>();
@@ -185,6 +185,7 @@ export function computeChannelFunnel(rows: ConversionRow[], channel: StatisticsC
       if (time === undefined) continue;
       const target = stage === "purchase" && isRepeatPurchase(row) ? "repeat" : stage;
       current[target] = Math.min(current[target] ?? Infinity, time);
+      if (stage === "contact" && cta.landing_cta_channel === "t11") current.webAccount = true;
       journeys.set(key, current);
     }
   }
@@ -196,8 +197,7 @@ export function computeChannelFunnel(rows: ConversionRow[], channel: StatisticsC
     contacts++;
     if (after(journey.lead, journey.contact)) messages++;
     const preceding = after(journey.lead, journey.contact) ? journey.lead : undefined;
-    // A confirmed Atrio account is created before a person may choose to write.
-    if (after(journey.registration, channel === "atrio" ? journey.contact : preceding)) registered++;
+    if (after(journey.registration, channel === "atrio" || journey.webAccount ? journey.contact : preceding)) registered++;
     // Registration is specific to Full Carga, so it cannot gate a mixed WhatsApp funnel.
     if (after(journey.purchase, preceding)) {
       firstPurchases++;

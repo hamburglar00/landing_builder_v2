@@ -11,7 +11,7 @@ export const TEMPLATE10_CTA_TEXT = "CONTINUAR POR WHATSAPP";
 export const TEMPLATE10_DEFAULT_TITLE = ["Creá tu", "cuenta gratis"] as const;
 
 export function usesTemplate9Design(template?: number) {
-  return template === 9 || template === 10;
+  return template === 9 || template === 10 || template === 11;
 }
 
 export type Template9Brand = { name: string; logo: string; primary: string; secondary: string; highlight: string; deep: string; neutralSurface?: boolean; monochrome?: boolean; logoScale?: number };

@@ -35,7 +35,7 @@ export const ENTRY_FUNNEL_ORIGINS = ["https://landing.panelbotadmin.com", "https
 /** The gateway proxy exposes one closed collector route per published landing. */
 export const ENTRY_FUNNEL_GATEWAY_PATH = /^\/l\/(?:nexobet\/)?[A-Za-z0-9][A-Za-z0-9_-]{0,79}\/_api\/entry-funnel$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export type EntryFunnelTemplate = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type EntryFunnelTemplate = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 export type EntryFunnelProvenance = {
   engine?: "classic" | "constructor" | "nexobet" | "gateway";
   /** SHA of the landing release, carried unchanged through the gateway. */
@@ -124,7 +124,7 @@ function validAttempt(value: Record<string, unknown>): boolean {
 
 export function validateEntryFunnelContext(value: unknown, now = Date.now(), trustedGatewayOrigins: readonly string[] = []): EntryFunnelContext | null {
   if (!record(value) || !uuid.test(String(value.landing_id)) || !uuid.test(String(value.flow_id)) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(Number(value.template)) || typeof value.template !== "number" ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(Number(value.template)) || typeof value.template !== "number" ||
     (value.engine === "gateway"
       ? typeof value.telemetry_path !== "string" || !ENTRY_FUNNEL_GATEWAY_PATH.test(value.telemetry_path) || !trustedGatewayOrigins.includes(String(value.telemetry_origin))
       : value.telemetry_path !== undefined || !ENTRY_FUNNEL_ORIGINS.includes(String(value.telemetry_origin))) || typeof value.started_at !== "number" ||
@@ -141,7 +141,7 @@ export function validateEntryFunnelContext(value: unknown, now = Date.now(), tru
 /** Reject unknown properties instead of accidentally retaining names, tokens, URLs or free-form errors. */
 export function validateEntryFunnelBatch(value: unknown): EntryFunnelBatch | null {
   if (!record(value) || Object.keys(value).some(key => !["landing_id", "flow_id", "template", "events", "experiment_cohort"].includes(key)) ||
-    !uuid.test(String(value.landing_id)) || !uuid.test(String(value.flow_id)) || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(Number(value.template)) ||
+    !uuid.test(String(value.landing_id)) || !uuid.test(String(value.flow_id)) || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(Number(value.template)) ||
     (value.experiment_cohort !== undefined && (value.template !== 9 || !validExperimentCohort(value.experiment_cohort))) ||
     typeof value.template !== "number" || !Array.isArray(value.events) || value.events.length < 1 || value.events.length > 20) return null;
   const events: EntryFunnelEvent[] = [];

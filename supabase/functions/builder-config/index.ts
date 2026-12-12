@@ -4,7 +4,8 @@ import { targetProviderForTemplate7 } from "./provider.ts";
 import { publicSkinCode } from "./skin.ts";
 import { resolveEffectiveLandingConfig } from "../_shared/effective-landing-config.ts";
 import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../_shared/landing-template.ts";
-import { usesWhatsAppLandingPilot } from "../_shared/whatsapp-landing-pilot.ts";
+import { normalizeLandingMetaMatrix } from "../_shared/landing-meta-matrix.ts";
+import { usesWhatsAppLandingPilot, WHATSAPP_LANDING_PILOT_OWNER } from "../_shared/whatsapp-landing-pilot.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -240,8 +241,9 @@ Deno.serve(async (req) => {
     const storedConfig = isRecord(data.config) ? data.config : {};
     // The private template is enabled only by the exact value guarded by RLS in config.
     const isTemplate10 = isRecord(data.config) && data.config.template === "template10";
+    const isTemplate11 = data.user_id === WHATSAPP_LANDING_PILOT_OWNER && storedConfig.template === "template11";
     const legacyTemplate = templateNumberForOption(String(rawConfig.template || "").trim().toLowerCase());
-    const configuredTemplate = isTemplate10 ? 10 : legacyTemplate === 10 ? 1 : legacyTemplate;
+    const configuredTemplate = isTemplate11 ? 11 : isTemplate10 ? 10 : [10, 11].includes(legacyTemplate) ? 1 : legacyTemplate;
     const workspaceCurrency = String(data.workspace_currency ?? "ARS").trim().toUpperCase() === "PYG"
       ? "PYG"
       : "ARS";
@@ -269,8 +271,8 @@ Deno.serve(async (req) => {
       const layoutNumber = typeof layoutTemplate === "number" || typeof layoutTemplate === "string"
         ? Number(layoutTemplate)
         : configuredTemplate;
-      const useConfiguredTemplate = isTemplate10 || usesAtrioTemplate(templateNumberForOption(rawConfig.template));
-      const publishedTemplate = useConfiguredTemplate || layoutNumber === 10 ? configuredTemplate : layoutNumber;
+      const useConfiguredTemplate = isTemplate10 || isTemplate11 || usesAtrioTemplate(templateNumberForOption(rawConfig.template));
+      const publishedTemplate = useConfiguredTemplate || [10, 11].includes(layoutNumber) ? configuredTemplate : layoutNumber;
       const usesAtrio = usesAtrioTemplate(publishedTemplate);
       const rawImages = Array.isArray(rawBackground.images)
         ? (rawBackground.images as string[])
@@ -278,11 +280,17 @@ Deno.serve(async (req) => {
       const merged = {
         ...cfg,
         whatsappPilotDiagnostics: usesWhatsAppLandingPilot(data.user_id, publishedTemplate, storedConfig),
+        ...(isTemplate11 ? { content: {
+          ...(isRecord(cfg.content) ? cfg.content : {}),
+          template11WhatsappCta: typeof storedConfig.template11WhatsappCta === "string" ? storedConfig.template11WhatsappCta.trim().slice(0, 64) : "",
+        } } : {}),
         entryExperimentMask: publishedTemplate === 9 ? cfg.entryExperimentMask ?? 0 : 0,
         workspaceCurrency,
         tracking: {
           ...tracking,
-          ctaDestination: usesAtrio ? "atrio" : publishedTemplate === 10 ? "whatsapp" : tracking.ctaDestination,
+          metaMatrix: usesWhatsAppLandingPilot(data.user_id, publishedTemplate, storedConfig)
+            ? normalizeLandingMetaMatrix(storedConfig.metaMatrix ?? tracking.metaMatrix, publishedTemplate) : undefined,
+          ctaDestination: usesAtrio ? "atrio" : [10, 11].includes(publishedTemplate) ? "whatsapp" : tracking.ctaDestination,
           ...brandTrackingForTemplate(publishedTemplate, rawConfig, tracking.skin_code),
           postUrl: effectivePostUrl,
           phoneCountryCode,
@@ -333,7 +341,7 @@ Deno.serve(async (req) => {
         },
         leadCapture: {
           ...rawLeadCapture,
-          enabled: usesAtrio || publishedTemplate === 10 ? false : typeof rawConfigLeadCapture.enabled === "boolean"
+          enabled: usesAtrio || [10, 11].includes(publishedTemplate) ? false : typeof rawConfigLeadCapture.enabled === "boolean"
             ? rawConfigLeadCapture.enabled
             : ((rawLeadCapture.enabled as boolean | undefined) ?? false),
           title: typeof rawConfigLeadCapture.title === "string"
@@ -360,7 +368,7 @@ Deno.serve(async (req) => {
               : ((rawLeadCaptureFields.email as boolean | undefined) ?? true),
           },
         },
-        ...(usesAtrio ? {
+        ...(usesAtrio || isTemplate11 ? {
           template7Capture: {
             whatsapp: rawConfig.template7WhatsappEnabled === true,
           },
@@ -411,6 +419,8 @@ Deno.serve(async (req) => {
       workspaceCurrency,
       tracking: {
         pixelId: data.pixel_id ?? "",
+        metaMatrix: usesWhatsAppLandingPilot(data.user_id, templateNumber, storedConfig)
+          ? normalizeLandingMetaMatrix(storedConfig.metaMatrix, templateNumber) : undefined,
         postUrl: effectivePostUrl,
         landingTag: data.landing_tag ?? "",
         ctaDestination: usesAtrio || (templateNumber !== 10 && themeWithHex.ctaDestination === "atrio") ? "atrio" : "whatsapp",

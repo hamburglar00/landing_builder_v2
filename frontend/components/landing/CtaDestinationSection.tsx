@@ -26,7 +26,7 @@ export function CtaDestinationSection({ config, setConfig, allowAtrio = true }: 
     if (config.ctaDestination !== channel) setConfig(prev => ({ ...prev, ctaDestination: channel }));
   }, [channel, config.ctaDestination, setConfig]);
   const usesAtrio = channel === "atrio";
-  const showPlatform = config.template === "template7" || config.template === "template9" || config.template === "template10";
+  const showPlatform = ["template7", "template9", "template10", "template11"].includes(config.template);
   return <section className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/50" aria-label="Canal de la landing">
     <h2 className="border-b border-zinc-800 px-4 py-3 text-sm font-semibold text-zinc-200">Canal</h2>
     <div className="space-y-4 p-4">

@@ -686,7 +686,7 @@ function resourceWarmup(config: PublicLandingConfig) {
 }
 
 function renderTemplate(params: RenderParams) {
-  if (params.config.layout?.template === 10) {
+  if (params.config.layout?.template === 10 || params.config.layout?.template === 11) {
     return renderTemplate9View(params.config, false, params.legalBasePath || `/l/${encodeURIComponent(params.slug)}`, params.publicAssetBase ?? params.assetBase) + TEMPLATE9_UI_SCRIPT;
   }
   if (params.config.layout?.template === 9) {
@@ -723,7 +723,7 @@ export function renderPublicLandingHtml(params: RenderParams, inline = false) {
     }
   })();
   const gatewayOrigin = template7GatewayOrigin(config);
-  const phonePrewarmScript = isTemplate7 ? "" : renderScriptElement(
+  const phonePrewarmScript = isTemplate7 || config.layout?.template === 11 ? "" : renderScriptElement(
     PhonePrewarmScript({ slug, initialPhone: cachedPhone }),
   );
   const transport = { apiBase: params.apiBase, assetBase: params.assetBase, publicAssetBase: params.publicAssetBase, ...(engine === "gateway" ? { engine } : {}) };
@@ -741,7 +741,7 @@ export function renderPublicLandingHtml(params: RenderParams, inline = false) {
   const template7PlaceholderScript = isTemplate7 && config.layout?.template !== 9
     ? `<script>(()=>{const input=document.querySelector('[data-template7-name]');if(!input)return;const names=${JSON.stringify(TEMPLATE7_EXAMPLE_NAMES)};input.placeholder='Ej.: '+names[Math.floor(Math.random()*names.length)];})();</script>`
     : "";
-  const whatsappBrandStyle = config.layout?.template === 10 ? `<style>${TEMPLATE9_CSS}</style>` : "";
+  const whatsappBrandStyle = [10, 11].includes(Number(config.layout?.template)) ? `<style>${TEMPLATE9_CSS}</style>` : "";
 
   const bootstrap = `${experimentHead(config)}<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 1) as EntryFunnelTemplate, engine, apiBase: params.apiBase, captureWhatsapp: config.template7Capture?.whatsapp })}</script>`;
   const resources = `${params.publicAssetBase ? `<link rel="preconnect" href="${escapeHtml(params.publicAssetBase)}">` : ""}${params.assetBase ? PUBLIC_LANDING_FAVICON_LINK.replace('href="/', `href="${escapeHtml(params.assetBase)}/`) : PUBLIC_LANDING_FAVICON_LINK}<meta name="theme-color" content="${themeColor}">${

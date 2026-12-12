@@ -9,6 +9,7 @@ const TEMPLATE_NUMBERS: Readonly<Record<string, number>> = {
   template8: 8,
   template9: 9,
   template10: 10,
+  template11: 11,
 };
 
 export function templateNumberForOption(option: unknown): number {
@@ -22,5 +23,5 @@ export function usesAtrioTemplate(template: number): boolean {
 }
 
 export function usesBrandedPage(template: number): boolean {
-  return usesAtrioTemplate(template) || template === 10;
+  return usesAtrioTemplate(template) || template === 10 || template === 11;
 }

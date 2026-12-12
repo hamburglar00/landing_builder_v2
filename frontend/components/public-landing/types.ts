@@ -13,6 +13,7 @@ export type PublicLandingConfig = {
     postUrl: string;
     landingTag: string;
     sendContactPixel?: boolean;
+    metaMatrix?: import("../../../supabase/functions/_shared/landing-meta-matrix").LandingMetaMatrix;
     ctaMetaEvent?: "Lead" | "CompleteRegistration";
     ctaDestination?: "whatsapp" | "atrio" | string;
     target_provider?: "rey_de_ases" | "multi_skin" | "ases_del_norte" | "ganamos_net";
@@ -48,6 +49,7 @@ export type PublicLandingConfig = {
     footerBadgeText?: string;
     footerBadge?: string[];
     ctaText: string;
+    template11WhatsappCta?: string;
     template4?: {
       profileImageUrl?: string;
       backgroundImageUrl?: string;

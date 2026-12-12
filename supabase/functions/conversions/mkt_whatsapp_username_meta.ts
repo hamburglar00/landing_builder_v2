@@ -3,6 +3,7 @@ import type { MktUsernameDelivery } from "./mkt_whatsapp_username.ts";
 import { normalizeCurrencyCode } from "./shared.ts";
 import { workspaceCapiEnabled } from "./workspace_capi.ts";
 import { deliverWhatsappCapi, WHATSAPP_PIXEL_FIELDS, whatsappEventFor } from "./whatsapp_meta_capi_delivery.ts";
+import { snapshotLandingMetaMatrix } from "../_shared/landing-meta-matrix.ts";
 export type { WhatsappMilestoneMetaEvents } from "./whatsapp_meta_capi_delivery.ts";
 
 async function hash(value: string) {
@@ -17,7 +18,7 @@ export async function sendMktWhatsAppUsernameMeta(
 ) {
   if (lead.occurredAt < Math.floor(Date.now() / 1000) - 7 * 86400) return;
   const conversion = await db.from("conversions")
-    .select("landing_id,promo_code,pixel_id,meta_pixel_id,fbc,fbp,from_meta_ads,currency,test_event_code")
+    .select("user_id,landing_id,promo_code,pixel_id,meta_pixel_id,fbc,fbp,from_meta_ads,currency,test_event_code,landing_meta_matrix")
     .eq("id", lead.conversionId).eq("user_id", lead.userId).maybeSingle();
   if (conversion.error) throw conversion.error;
   const source = conversion.data;
@@ -36,11 +37,13 @@ export async function sendMktWhatsAppUsernameMeta(
   const milestone = lead.milestone ?? "sent";
   const mappingKey = milestone === "first_message" ? "first_message"
     : milestone === "requested" ? "username_requested" : "username_sent";
-  const event = whatsappEventFor(settings, mappingKey);
+  const rule = snapshotLandingMetaMatrix(source)?.[mappingKey];
+  const event = rule?.event ?? whatsappEventFor(settings, mappingKey);
   let omissionReason: string | null = null;
   if (!validPixel) omissionReason = "pixel_unavailable";
   else if (!settings) omissionReason = "pixel_capi_not_configured";
   else if (!event) omissionReason = "milestone_not_mapped";
+  else if (rule && !rule.capi) omissionReason = "landing_capi_disabled";
   else if (!workspaceCapiEnabled(workspaceResult.data ?? {}, source.currency)) omissionReason = "workspace_capi_disabled";
   else if (settings.meta_ads_only_capi && source.from_meta_ads !== true) omissionReason = "origin_filtered";
   else if (!settings.meta_access_token) omissionReason = "pixel_capi_not_configured";
@@ -51,10 +54,12 @@ export async function sendMktWhatsAppUsernameMeta(
     lead.leadId,
   ].join(":"));
   const currency = normalizeCurrencyCode(source.currency, workspaceResult.data?.meta_currency);
-  const eventFields = { event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat" };
+  const eventFields = { event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat",
+    ...(event === "Purchase" ? { custom_data: { value: 0, currency } } : {}) };
   const payload = omissionReason ? null : {
     currency,
     fromMetaAds: source.from_meta_ads === true,
+    ...(rule ? { frozenLandingRule: true as const } : {}),
     body: JSON.stringify({
       ...(source.test_event_code ? { test_event_code: source.test_event_code } : {}),
       data: [{

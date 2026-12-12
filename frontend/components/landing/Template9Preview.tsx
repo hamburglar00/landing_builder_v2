@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /** Full page in the editor; a full-width, inert thumbnail in the gallery. */
-export function Template9Preview({ html, compact, gallery, template }: { html: string; compact: boolean; gallery: boolean; template: 9 | 10 }) {
+export function Template9Preview({ html, compact, gallery, template }: { html: string; compact: boolean; gallery: boolean; template: 9 | 10 | 11 }) {
   const ref = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const [scale, setScale] = useState(1);

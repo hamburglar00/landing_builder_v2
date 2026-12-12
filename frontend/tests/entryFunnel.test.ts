@@ -118,7 +118,8 @@ test("all nine templates share bounded provenance without classifying unknown vi
     assert.equal(validateEntryFunnelBatch({ ...batch, events: [{ ...event, ...provenance, ...invalid }] }), null);
   }
   assert.equal(validateEntryFunnelBatch({ ...batch, template: 10 })?.template, 10);
-  for (const template of [0,11,1.5,"1","10"]) assert.equal(validateEntryFunnelBatch({ ...batch, template }), null);
+  assert.equal(validateEntryFunnelBatch({ ...batch, template: 11 })?.template, 11);
+  for (const template of [0,12,1.5,"1","10"]) assert.equal(validateEntryFunnelBatch({ ...batch, template }), null);
   const context = { ...provenance, landing_id: landing, flow_id: flow, template: 7, started_at: Date.now(), telemetry_origin: "https://landing.panelbotadmin.com" };
   assert.deepEqual(validateEntryFunnelContext(context), context);
   assert.equal(validateEntryFunnelContext({ ...context, release: "private-url" }), null);

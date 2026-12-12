@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { usesWhatsAppLandingPilot, WHATSAPP_LANDING_PILOT_OWNER } from "../../supabase/functions/_shared/whatsapp-landing-pilot";
 
 test("the configuration enables diagnostics for the pilot's WhatsApp landings only", () => {
-  for (const template of [1, 2, 3, 4, 5, 6, 10]) {
+  for (const template of [1, 2, 3, 4, 5, 6, 10, 11]) {
     const stored = { template: `template${template}` };
     assert.equal(usesWhatsAppLandingPilot(WHATSAPP_LANDING_PILOT_OWNER, template, stored), true);
     assert.equal(usesWhatsAppLandingPilot(randomUUID(), template, stored), false);
@@ -29,7 +29,16 @@ test("the actual collector stores closed pilot events and refuses them for anoth
       create role anon;
       create role authenticated;
       create role service_role;
-      create table public.landings (id uuid primary key, user_id uuid not null, config jsonb);
+      create table public.landings (id uuid primary key, user_id uuid not null, config jsonb, landing_config jsonb);
+      create table public.conversions (id uuid primary key);
+      create table public.atrio_meta_journey_events (
+        event_name text check (event_name in ('ViewContent','Lead','InitiateCheckout','CompleteRegistration'))
+      );
+      alter table public.landings enable row level security;
+      grant select, insert, update on public.landings to authenticated;
+      create policy test_insert on public.landings for insert to authenticated with check (true);
+      create policy test_select on public.landings for select to authenticated using (true);
+      create policy test_update on public.landings for update to authenticated using (true) with check (true);
     `);
     const migrations = [
       "20261030234129_entry_funnel_observability",
@@ -39,13 +48,15 @@ test("the actual collector stores closed pilot events and refuses them for anoth
       "20261110025708_entry_funnel_all_templates_provenance",
       "20261110163119_entry_funnel_navigation_delivery_observability",
       "20261120162200_optional_whatsapp_field_funnel",
+      "20261126120000_entry_preparation_milestones",
       "20261210014456_template10_entry_funnel",
       "20261212045933_pilot_whatsapp_landing_diagnostics",
+      "20261212143129_template11_landing_pilot",
     ];
     for (const migration of migrations) {
       await db.exec(await readFile(new URL(`../../supabase/migrations/${migration}.sql`, import.meta.url), "utf8"));
     }
-    await db.query("insert into public.landings values ($1,$2,$3),($4,$5,$3),($6,$2,$7)", [
+    await db.query("insert into public.landings(id,user_id,config) values ($1,$2,$3),($4,$5,$3),($6,$2,$7)", [
       pilotLanding, WHATSAPP_LANDING_PILOT_OWNER, { template: "template2" },
       unrelatedLanding, randomUUID(), atrioLanding, { template: "template2", ctaDestination: "atrio" },
     ]);
@@ -62,6 +73,30 @@ test("the actual collector stores closed pilot events and refuses them for anoth
     assert.deepEqual((await db.query("select event_name from public.entry_funnel_events order by event_name")).rows, [
       { event_name: "outbound_requested" }, { event_name: "wa_email_focus" },
     ]);
+    const template11 = randomUUID();
+    const outsider = randomUUID();
+    await db.exec("set role authenticated");
+    await db.query("insert into public.landings(id,user_id,config) values ($1,$2,$3)", [
+      template11, WHATSAPP_LANDING_PILOT_OWNER, { template: "template11" },
+    ]);
+    for (const [config, published] of [
+      [{ template: "template11" }, null],
+      [{ template: "template2", metaMatrix: {} }, null],
+      [{ template: "template2" }, { tracking: { metaMatrix: {} } }],
+    ]) {
+      await assert.rejects(db.query("insert into public.landings values ($1,$2,$3,$4)", [
+        randomUUID(), outsider, config, published,
+      ]), /row-level security/);
+    }
+    await assert.rejects(db.query("update public.landings set config = $1 where id = $2", [
+      { template: "template11" }, unrelatedLanding,
+    ]), /row-level security/);
+    await db.exec("reset role");
+    const eleven = await db.query<{ accepted: boolean }>(
+      "select public.record_entry_funnel_events($1,$2,11,$3::jsonb) as accepted",
+      [template11, flow, JSON.stringify([event("credentials_visible"), event("outbound_requested")])],
+    );
+    assert.equal(eleven.rows[0].accepted, true);
   } finally {
     await db.close();
   }

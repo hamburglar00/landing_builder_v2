@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { frozenLandingCtaEvent } from "./landing_cta_event.ts";
+import { capiEventStorage } from "./landing_cta_event.ts";
 import { normalizeMetaFbc, normalizeMetaFbp } from "./meta_cookies.ts";
 import { resolveMetaActionSource } from "./meta_action_source.ts";
 import { sanitizeMetaEventSourceUrl } from "./meta_source_url.ts";
@@ -33,6 +33,7 @@ export interface ConversionRow {
   id?: string;
   landing_id: string | null;
   user_id: string;
+  landing_meta_matrix?: import("../_shared/landing-meta-matrix.ts").LandingMetaMatrix | null;
   landing_name: string;
   phone: string;
   email: string;
@@ -1057,7 +1058,7 @@ export async function buildMetaRequest(
   const userData = await buildUserData(row, config.send_geo_capi !== false);
   const actionSource = resolveMetaActionSource(row, eventName);
   const srcUrl = sanitizeMetaEventSourceUrl(row.event_source_url);
-  const metaEventName = eventName === "Contact" ? frozenLandingCtaEvent(row) || eventName : eventName;
+  const metaEventName = capiEventStorage(eventName, row).eventName;
 
   // deno-lint-ignore no-explicit-any
   const eventPayload: Record<string, any> = {
@@ -1068,8 +1069,11 @@ export async function buildMetaRequest(
     ...(actionSource === "website" ? { event_source_url: srcUrl } : {}),
     user_data: userData,
   };
-  if (customData || metaEventName === "CompleteRegistration") eventPayload.custom_data = {
-    ...(metaEventName === "CompleteRegistration" ? { status: "registered" } : {}), ...customData,
+  const mappedToPurchase = metaEventName === "Purchase" && eventName !== "Purchase";
+  if (customData || metaEventName === "CompleteRegistration" || mappedToPurchase) eventPayload.custom_data = {
+    ...(metaEventName === "CompleteRegistration" ? { status: "registered" } : {}),
+    ...(mappedToPurchase && !customData ? { value: 0, currency: normalizeCurrencyCode(row.currency, config.meta_currency) } : {}),
+    ...customData,
   };
 
   // deno-lint-ignore no-explicit-any

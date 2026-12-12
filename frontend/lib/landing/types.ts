@@ -55,7 +55,8 @@ export type TemplateOption =
   | "template7"
   | "template8"
   | "template9"
-  | "template10";
+  | "template10"
+  | "template11";
 
 /**
  * Motor que sirve la URL publica de una landing creada en el constructor.
@@ -141,6 +142,8 @@ export interface LandingTemplate8CoverConfig extends Omit<LandingTemplate6CoverC
  * El usuario solo puede editar estos campos; no puede mover elementos ni cambiar layout.
  */
 export interface LandingThemeConfig {
+  template11WhatsappCta?: string;
+  metaMatrix?: import("../../../supabase/functions/_shared/landing-meta-matrix").LandingMetaMatrix;
   marketCountry: LandingMarketCountry;
   backgroundMode: BackgroundMode;
   backgroundImages: string[];

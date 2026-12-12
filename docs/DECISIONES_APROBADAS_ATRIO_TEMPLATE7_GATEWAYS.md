@@ -2125,3 +2125,13 @@ La tarjeta bancaria de Atrio y NexoBet alinea la ayuda de comprobantes con la ho
 En el editor de Builder, edición y vista previa desplazan por separado en escritorio bajo la cabecera del panel. En móvil comparten un solo desplazamiento. El resumen muestra los números elegibles y permite desplegar los adicionales. Los destinos de Atrio seleccionados aparecen en una línea por bot con gerencia, asesor, plataforma y tipo. Las columnas existentes de conversiones se ordenan por recorrido.
 
 La importación reutiliza el inventario guardado en el primer pedido. Si la operación guarda WhatsApp para una sola gerencia, sincroniza sus teléfonos por ID local. La importación de varias gerencias usa la sincronización general una vez. La sincronización manual mantiene su alcance y actualización de inventario.
+
+## Piloto T11 y eventos por landing
+
+Golden Cajeros puede editar T11 y elegir eventos por hito en sus landings de WhatsApp. Cada fila puede heredar la configuración del píxel o elegir un evento y activar Pixel y CAPI según dónde ocurre el hito. La visita, el CTA, la pantalla de credenciales y la salida a WhatsApp pueden usar Pixel. El primer mensaje, los hitos de usuario por WhatsApp y las cargas se confirman en el servidor. La clasificación de primera carga y recarga usa el recorrido comercial. Los controles de workspace, origen y reglas de compra siguen aplicando.
+
+T11 comparte el formulario de T9. Antes de pedir el alta, Builder fija el número y la gerencia. API2 reserva la cuenta y devuelve las mismas credenciales en un reintento válido. La pantalla muestra las credenciales con un CTA editable. El mensaje de WhatsApp lleva usuario, clave, enlace de ingreso y el código de promoción existente. El bot verifica la cuenta y vincula el número del remitente una sola vez. Cuando hay una app confirmada para esa gerencia, el mensaje usa su enlace. En los demás casos usa el acceso del proveedor configurado para la gerencia.
+
+Las reglas del navegador vienen en la configuración publicada. La captura del CTA guarda las reglas para los mensajes y las cargas posteriores. Cada envío doble comparte píxel, nombre e ID. La medición interna conserva el clic del CTA, el alta confirmada, las credenciales visibles, la salida a WhatsApp y los hitos posteriores aunque CAPI esté desactivado. La telemetría de interacción guarda tiempos sin guardar valores del formulario.
+
+Antes de habilitar el piloto, aplicar la migración de cuentas en API2 y la migración de T11 en Supabase, desplegar API2 y verificar el alta y el primer mensaje con una gerencia de prueba. Publicar los cambios de Builder y Clásica después de verificar esa dependencia.

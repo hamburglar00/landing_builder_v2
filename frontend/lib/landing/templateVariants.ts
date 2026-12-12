@@ -95,6 +95,7 @@ function globalConfig(config: LandingThemeConfig) {
     gatewayEntry: config.gatewayEntry,
     marketCountry: config.marketCountry,
     sendContactPixel: config.sendContactPixel,
+    metaMatrix: config.metaMatrix,
     sendViewContentPixel: config.sendViewContentPixel ?? false,
     ctaMetaEvent: config.ctaMetaEvent,
     ctaDestination: config.ctaDestination,
@@ -152,7 +153,8 @@ export function switchLandingTemplate(
     ...globalConfig(config),
     template: nextTemplate,
     ...(config.gatewayEntryFollowsTemplate ? { gatewayEntry: defaultGatewayEntry(nextTemplate) } : {}),
-    ...(nextTemplate === "template9" && !savedNextVariant ? { ...TEMPLATE9_DEFAULTS, template7WhatsappEnabled: false } : {}),
+    ...((nextTemplate === "template9" || nextTemplate === "template11") && !savedNextVariant
+      ? { ...TEMPLATE9_DEFAULTS, template7WhatsappEnabled: false } : {}),
     ...(nextTemplate === "template10" && !savedNextVariant ? {
       ...TEMPLATE9_DEFAULTS,
       titleLine1: TEMPLATE10_DEFAULT_TITLE[0],

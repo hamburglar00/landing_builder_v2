@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { EntryExperimentCard } from "@/components/landing/EntryExperimentCard";
+import { WHATSAPP_LANDING_PILOT_OWNER } from "../../../../../../../supabase/functions/_shared/whatsapp-landing-pilot";
 import { ENTRY_EXPERIMENT_OWNER } from "@/lib/landing/entryExperiments";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
@@ -664,7 +665,8 @@ export default function DashboardLandingEditarPage() {
           <>
             <LandingUrlParametersCard landingName={landing.name} />
             <CtaDestinationSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} />
-            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} allowTemplate10={template10Enabled} />
+            <LandingTemplateSection config={landing.config} setConfig={setConfig} allowAtrio={atrioEnabled} allowTemplate10={template10Enabled}
+              allowTemplate11={landing.userId === WHATSAPP_LANDING_PILOT_OWNER} />
             {experimentOwner && landing.config.template === "template9" && landing.config.ctaDestination === "atrio" &&
               <EntryExperimentCard mask={landing.config.entryExperimentMask} onChange={entryExperimentMask => setConfig(c => ({ ...c, entryExperimentMask }))} />}
           </>
@@ -730,6 +732,8 @@ export default function DashboardLandingEditarPage() {
             </div>
             <LandingPixelSwitches
               config={landing.config}
+              onMatrixChange={landing.userId === WHATSAPP_LANDING_PILOT_OWNER
+                ? metaMatrix => setConfig(previous => ({ ...previous, metaMatrix })) : undefined}
               onChange={(flag, checked) => setLanding((prev) =>
                 prev ? { ...prev, config: { ...prev.config, [flag]: checked } } : prev
               )}

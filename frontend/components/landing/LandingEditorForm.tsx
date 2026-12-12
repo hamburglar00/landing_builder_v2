@@ -128,6 +128,7 @@ const TEMPLATE_OPTIONS: { label: string; value: TemplateOption }[] = [
   { label: "Plantilla 8 (Atrio por página)", value: "template8" },
   { label: "Plantilla 9 (registro)", value: "template9" },
   { label: "Plantilla 10", value: "template10" },
+  { label: "Plantilla 11", value: "template11" },
 ];
 
 const LEAD_CAPTURE_DEFAULT_TITLE =
@@ -159,14 +160,16 @@ export function LandingTemplateSection({
   setConfig,
   allowAtrio = true,
   allowTemplate10 = false,
+  allowTemplate11 = false,
 }: {
   config: LandingThemeConfig;
   setConfig: React.Dispatch<React.SetStateAction<LandingThemeConfig>>;
   allowAtrio?: boolean;
   allowTemplate10?: boolean | null;
+  allowTemplate11?: boolean;
 }) {
   const template10Locked = config.template === "template10" && !allowTemplate10;
-  const options = templatesForChannel(TEMPLATE_OPTIONS, templateChannel(config.template), allowAtrio, allowTemplate10 || template10Locked);
+  const options = templatesForChannel(TEMPLATE_OPTIONS, templateChannel(config.template), allowAtrio, allowTemplate10 || template10Locked, allowTemplate11);
   return (
     <CollapsibleSection title="Plantilla" keepMounted>
       <div className="space-y-3">
@@ -265,7 +268,8 @@ export function LandingEditorForm({
   const isTemplate3 = config.template === "template3";
   const isTemplate4 = config.template === "template4";
   const isTemplate5 = config.template === "template5";
-  const isTemplate9 = config.template === "template9";
+  const isTemplate11 = config.template === "template11";
+  const isTemplate9 = config.template === "template9" || isTemplate11;
   const isTemplate10 = config.template === "template10";
   const isTemplate8 = config.template === "template8";
   const isTemplate6 = config.template === "template6" || isTemplate8;
@@ -443,6 +447,17 @@ export function LandingEditorForm({
       )}
 
       {isTemplate9 && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-300">El logo y los colores se adaptan a la plataforma seleccionada. La tarjeta conserva el diseño de registro de Plantilla 9.</div>}
+      {isTemplate11 && (
+        <label className="block rounded-xl border border-zinc-800 p-4 text-sm font-medium">
+          Botón de WhatsApp después del alta
+          <input className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2"
+            maxLength={64} value={config.template11WhatsappCta ?? ""}
+            placeholder="Ir a WhatsApp" onChange={event => {
+              const template11WhatsappCta = event.target.value;
+              setConfig(previous => ({ ...previous, template11WhatsappCta }));
+            }} />
+        </label>
+      )}
       {templateChannel(config.template) === "atrio" && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
         <label htmlFor={fieldId("cta-meta-event")} className="block text-sm font-semibold">Evento de Meta al tocar el CTA</label>
         <CustomSelect portal id={fieldId("cta-meta-event")} value={config.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" : "Lead"}

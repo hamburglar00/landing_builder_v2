@@ -2,6 +2,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { metaJourneyReceipt } from "../_shared/meta-journey-receipt.ts";
 import { META_CAPI_FETCH_TIMEOUT_MS, postMetaCapi } from "./meta_capi_transport.ts";
 import { workspaceCapiEnabled } from "./workspace_capi.ts";
+import type { LandingMetaEvent } from "../_shared/landing-meta-matrix.ts";
 
 export type WhatsappMilestoneMetaEvent = "off" | "Lead" | "CompleteRegistration" | "InitiateCheckout";
 type EventName = Exclude<WhatsappMilestoneMetaEvent, "off">;
@@ -20,13 +21,14 @@ export type WhatsappCapiPayload = {
   body: string;
   currency: string;
   fromMetaAds: boolean;
+  frozenLandingRule?: true;
 };
 
 export type WhatsappCapiDelivery = {
   event_id: string;
   user_id: string;
   conversion_id: string | null;
-  event_name: EventName;
+  event_name: LandingMetaEvent;
   event_time: number;
   pixel_id: string;
   source_milestone: Milestone;
@@ -88,7 +90,8 @@ export async function deliverWhatsappCapi(
     settings = pixel.data;
     let reason: string | undefined;
     if (!settings?.meta_access_token) reason = "pixel_capi_not_configured";
-    else if (whatsappEventFor(settings, job.source_milestone) !== job.event_name) reason = "milestone_mapping_changed";
+    else if (!payload.frozenLandingRule && whatsappEventFor(settings, job.source_milestone) !== job.event_name)
+      reason = "milestone_mapping_changed";
     else if (!workspaceCapiEnabled(workspace.data ?? {}, payload.currency)) reason = "workspace_capi_disabled";
     else if (settings.meta_ads_only_capi && !payload.fromMetaAds) reason = "origin_filtered";
     if (reason) {

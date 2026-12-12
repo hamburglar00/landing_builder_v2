@@ -23,7 +23,7 @@ const API2_PLATFORM_BY_PROVIDER: Record<TargetProvider, number> = {
   multi_skin: 7,
 };
 
-function configuredOrigin(raw: string | undefined): URL {
+export function configuredOrigin(raw: string | undefined): URL {
   if (!raw) throw new TargetIntegrationError("integration_pending");
   try {
     const origin = new URL(raw);

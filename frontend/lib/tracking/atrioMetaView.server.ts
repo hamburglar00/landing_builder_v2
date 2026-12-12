@@ -5,8 +5,8 @@ import { reserveAtrioMetaJourney } from "@/lib/tracking/atrioMetaJourney.server"
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 export async function captureAtrioMetaView(request: NextRequest, input: Record<string, unknown>) {
-  const reply = (eventId?: string, status = 200, pixel?: string) =>
-    NextResponse.json({ eventId, pixel }, { status, headers: { "Cache-Control": "no-store" } });
+  const reply = (eventId?: string, status = 200, pixel?: string, eventName?: string) =>
+    NextResponse.json({ eventId, pixel, eventName }, { status, headers: { "Cache-Control": "no-store" } });
   if (request.headers.get("origin") !== request.nextUrl.origin ||
       Number(request.headers.get("content-length") || 0) > 4096) return reply(undefined, 400);
   try {
@@ -28,7 +28,7 @@ export async function captureAtrioMetaView(request: NextRequest, input: Record<s
     });
     if (!event) return reply();
     after(async () => { try { await event.deliver(); } catch { /* Independent from the landing. */ } });
-    return event.browserEnabled ? reply(event.eventId, 200, event.pixel) : reply();
+    return event.browserEnabled ? reply(event.eventId, 200, event.pixel, event.eventName) : reply();
   } catch {
     return reply(undefined, 503);
   }

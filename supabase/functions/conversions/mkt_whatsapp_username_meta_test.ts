@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertMatch, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { sendMktWhatsAppUsernameMeta } from "./mkt_whatsapp_username_meta.ts";
 import { deliverWhatsappCapi, retryWhatsappCapi, type WhatsappCapiDelivery } from "./whatsapp_meta_capi_delivery.ts";
+import { WHATSAPP_LANDING_PILOT_OWNER } from "../_shared/whatsapp-landing-pilot.ts";
 
 Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the event once", async (t) => {
   const lead = {
@@ -11,7 +12,7 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
     conversions: [{
       id: lead.conversionId, user_id: lead.userId, landing_id: "landing", promo_code: lead.promo,
       pixel_id: "123456789", meta_pixel_id: "", fbc: "", fbp: "", from_meta_ads: false,
-      currency: "ARS", test_event_code: "",
+      currency: "ARS", test_event_code: "", landing_meta_matrix: null,
     }],
     conversions_pixel_configs: [{
       user_id: lead.userId, pixel_id: "123456789", meta_access_token: "fixture",
@@ -217,6 +218,30 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(lastAttempt.whatsapp_delivery_attempts, 6);
   assertEquals(lastAttempt.delivery_status, "failed");
   assertEquals(lastAttempt.whatsapp_delivery_payload, null);
+
+  await t.step("a retry keeps the landing's override after the pixel rule changes", async () => {
+    const owner = WHATSAPP_LANDING_PILOT_OWNER;
+    tables.conversions.push({ ...tables.conversions[0], id: "pilot-conversion", user_id: owner,
+      landing_meta_matrix: { first_message: { event: "Contact", pixel: false, capi: true } } });
+    tables.conversions_pixel_configs.push({ ...tables.conversions_pixel_configs[0], user_id: owner });
+    tables.conversions_config.push({ ...tables.conversions_config[0], user_id: owner });
+    let originalEvent: unknown;
+    await sendMktWhatsAppUsernameMeta(db, { ...firstMessage, userId: owner, conversionId: "pilot-conversion", leadId: "pilot-matrix" },
+      async (_url, options) => {
+        originalEvent = JSON.parse(String((options as { body?: string } | undefined)?.body)).data[0];
+        return Response.json({ error: { code: 4 } }, { status: 429 });
+      });
+    const pending = tables.atrio_meta_journey_events.at(-1)!;
+    assertEquals(pending.event_name, "Contact");
+    assertEquals(pending.delivery_status, "pending");
+    pending.whatsapp_delivery_due_at = new Date(0).toISOString();
+    tables.conversions_pixel_configs.at(-1)!.whatsapp_milestone_meta_events = { first_message: "off" };
+    await retryWhatsappCapi(db, async (_url, options) => {
+      assertEquals(JSON.parse(String((options as { body?: string } | undefined)?.body)).data[0], originalEvent);
+      return Response.json({ events_received: 1 });
+    });
+    assertEquals(pending.delivery_status, "sent");
+  });
 
   const retryJob = (row: Record<string, unknown>, send: typeof fetch) =>
     deliverWhatsappCapi(db, { ...row } as unknown as WhatsappCapiDelivery, send);

@@ -19,7 +19,7 @@ export function LandingEditorPreview({ config, children }: { config: LandingThem
         </div>
         <div aria-label="Contenido de la vista previa" className="xl:px-3 xl:pb-5">
           <div className="xl:overflow-hidden xl:rounded-xl xl:border xl:border-[var(--color-border-subtle)]">
-            {config.template === "template9" || config.template === "template10" ? <LandingPreview config={config} /> : (
+            {["template9", "template10", "template11"].includes(config.template) ? <LandingPreview config={config} /> : (
               <EditorPreviewFrame><LandingPreview config={config} /></EditorPreviewFrame>
             )}
           </div>
