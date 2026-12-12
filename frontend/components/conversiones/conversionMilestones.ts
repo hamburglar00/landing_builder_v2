@@ -1,5 +1,5 @@
 import type { ConversionRow } from "@/lib/conversionsDb";
-import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
+import { capiTraceReason, type MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { isAdvertisingCtaStage, projectInternalConversion } from "@/lib/internalConversionEvents";
 
@@ -35,6 +35,7 @@ export const milestonePayloadColumns: Partial<Record<MilestoneColumn, MilestoneP
   purchase_confirmed_event_time: "purchase_payload_raw",
 };
 
+export const originFilterOmission = "origen no Meta Ads";
 const unspecifiedOmission = "Builder registró la omisión sin un motivo disponible.";
 const rowOmissionReasons: Record<string, string> = {
   skipped_contact_capi_disabled: "El envío de Contact está desactivado.",
@@ -54,20 +55,20 @@ const rowOmissionReasons: Record<string, string> = {
   skipped_meta_crawler: "La visita se identificó como una solicitud automatizada de Meta.",
   skipped_missing_ctwa_clid: "Faltó el identificador del clic del anuncio de WhatsApp (ctwa_clid).",
   skipped_no_trusted_pixel: "Builder no pudo verificar un píxel para este recorrido.",
-  skipped_not_meta_ads: "El origen queda fuera del filtro de anuncios de Meta.",
+  skipped_not_meta_ads: originFilterOmission,
   skipped_old_event_time: "El evento quedó fuera del plazo aceptado para el envío.",
 };
 
 type MilestoneOmission = { id: string; eventName: string | null; message: string };
 
-function traceOmission(trace: MetaCapiTrace) {
+export function traceOmission(trace: MetaCapiTrace) {
   const outcome = trace.response_payload;
   const detail = outcome && typeof outcome === "object" && !Array.isArray(outcome) ? outcome : null;
-  switch (detail?.reason) {
+  switch (capiTraceReason(trace)) {
     case "milestone_not_mapped": return "Sin evento CAPI configurado";
     case "milestone_mapping_changed": return "Cambió el evento CAPI asignado al hito";
-    case "workspace_capi_disabled": return `CAPI desactivado en ${typeof detail.currency === "string" ? detail.currency : "el workspace"}`;
-    case "origin_filtered": return "El origen queda fuera del filtro del píxel";
+    case "workspace_capi_disabled": return `CAPI desactivado en ${typeof detail?.currency === "string" ? detail.currency : "el workspace"}`;
+    case "origin_filtered": return originFilterOmission;
     case "pixel_unavailable": return "El recorrido no tiene un píxel asignado";
     case "pixel_capi_not_configured": return "CAPI sin configurar en el píxel";
     default: return unspecifiedOmission;
@@ -160,9 +161,7 @@ export function readConversionMilestone(row: ConversionRow, column: MilestoneCol
       omissions.push({ id: trace.event_id, eventName: trace.event_name, message: traceOmission(trace) });
     }
     if (trace.event_name) return trace.delivery_status === "skipped" ? `${trace.event_name} · Omitido` : trace.event_name;
-    const reason = trace.response_payload && typeof trace.response_payload === "object" &&
-      !Array.isArray(trace.response_payload) ? trace.response_payload.reason : null;
-    return reason === "milestone_not_mapped" ? "No aplica" : "Omitido";
+    return capiTraceReason(trace) === "milestone_not_mapped" ? "No aplica" : "Omitido";
   }))] : event ? [omittedStatus ? `${event} · Omitido` : event] : [];
   if (event && omittedStatus) {
     omissions.push({ id: omittedStatus, eventName: event, message: rowOmissionReasons[omittedStatus] ?? unspecifiedOmission });

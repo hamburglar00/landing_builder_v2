@@ -15,6 +15,13 @@ export interface MetaCapiTrace {
   response_payload: TraceJson;
 }
 
+export function capiTraceReason(trace: MetaCapiTrace) {
+  const outcome = trace.response_payload;
+  return outcome && typeof outcome === "object" && !Array.isArray(outcome) && typeof outcome.reason === "string"
+    ? outcome.reason
+    : undefined;
+}
+
 export interface ConversionCapiEvidence {
   conversion_id: string;
   capi_traces: MetaCapiTrace[];

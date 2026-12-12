@@ -143,6 +143,47 @@ test("la cola admite una sola reserva por intento y mantiene privado el JSON pre
     await db.query("delete from atrio_meta_journey_events where event_id=$1", [eventId]);
   }
 });
+test("el backfill restaura solo omisiones de Lead comprobadas y se puede repetir", async () => {
+  await db.exec(`alter table public.conversions
+    add column lead_event_id text,
+    add column lead_event_time bigint,
+    add column lead_status_capi text,
+    add column internal_events_version smallint,
+    add column from_meta_ads boolean,
+    add column lead_attribution_status text,
+    add column source_platform text,
+    add column atrio_id text,
+    add column lead_atrio_id text`);
+  const scenarios = [
+    { id: uuid(11), reason: "origin_filtered", status: "", time: 10, expected: "skipped_not_meta_ads" },
+    { id: uuid(12), reason: "workspace_capi_disabled", status: "", time: 10, expected: "" },
+    { id: uuid(13), reason: "origin_filtered", status: "", time: 11, expected: "" },
+    { id: uuid(14), reason: "origin_filtered", status: "enviado", time: 10, expected: "enviado" },
+    { id: uuid(15), reason: "origin_filtered", status: "", time: 10, expected: "" },
+  ];
+  for (const { id, reason, status, time } of scenarios) {
+    await db.query(`insert into conversions (id,user_id,landing_id,conversation_started_event_id,
+      lead_event_id,lead_event_time,lead_status_capi,internal_events_version,from_meta_ads,lead_attribution_status,source_platform)
+      values ($1,$2,$3,'message','message',$4,$5,1,false,'promo_coherent','landing')`, [id, owner, landing, time, status]);
+    await db.query(`insert into atrio_meta_journey_events (event_id,user_id,landing_id,pixel_id,event_name,
+      event_time,conversion_id,source_milestone,delivery_status,response_payload)
+      values ($1,$2,$3,'12345','Lead',10,$4,'first_message','skipped',$5)`,
+    [hash(id), owner, landing, id, JSON.stringify({ reason })]);
+  }
+  await db.query(`insert into atrio_meta_journey_events (event_id,user_id,landing_id,pixel_id,
+    event_name,event_time,conversion_id,source_milestone,delivery_status)
+    values ($1,$2,$3,'12345','Lead',20,$4,'username_sent','sent')`, [hash("confirmed lead"), owner, landing, uuid(15)]);
+  const migration = new URL("../../supabase/migrations/20261211221500_backfill_whatsapp_lead_origin_omission.sql", import.meta.url);
+  const sql = await readFile(migration, "utf8");
+  assert.equal((await db.exec(sql))[0].affectedRows, 1);
+  assert.equal((await db.exec(sql))[0].affectedRows, 0);
+  const { rows } = await db.query<{ id: string; lead_status_capi: string }>(
+    "select id, lead_status_capi from conversions where id = any($1::uuid[]) order by id",
+    [scenarios.map(({ id }) => id)],
+  );
+  assert.deepEqual(rows, scenarios.map(({ id, expected }) => ({ id, lead_status_capi: expected })));
+});
+
 test("enriquece por lotes y mantiene orden, filas y los casos sin información",async()=>{
   const rows = Array.from({length:251},(_,i)=>({id:uuid(i)} as ConversionRow));
   const sizes:number[]=[];
