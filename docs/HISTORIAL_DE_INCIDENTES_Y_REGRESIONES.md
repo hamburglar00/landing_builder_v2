@@ -19,6 +19,8 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 El cambio local `Restore conversion stages for origin-filtered Meta events` usa el evento asignado registrado en la traza. La fila del caso pasa a Lead en ámbar y el estado CAPI muestra el motivo. Los envíos previos siguen visibles en la columna técnica y los hitos sin evento asignado conservan su estado. La prueba reprodujo Contact antes del cambio y verificó la etapa, el color, el motivo y los datos de entrada después. Pasaron 106 pruebas de conversiones en local.
 
+La verificación posterior confirmó en producción que `read_conversion_capi_traces` entrega las trazas por hora ascendente, con desempate por hito e ID del evento. La prueba local comprueba que un Lead omitido y guardado después de un CompleteRegistration enviado queda antes en la respuesta cuando ocurrió primero. La etapa sigue en CompleteRegistration. Pasaron 107 pruebas de conversiones.
+
 ## Builder — recuperación del alta adelantada de Template 9
 
 **10/12/2026, Argentina.** El lote local iniciado en `5d855516` dejaba de entregar la clave si el gateway llegaba más de 15 segundos después de terminar el alta. Un proceso interrumpido también podía conservar la reserva durante 50 segundos, por encima de los 34 segundos de espera del servidor. La migración original reprodujo ambos plazos en PGlite.
