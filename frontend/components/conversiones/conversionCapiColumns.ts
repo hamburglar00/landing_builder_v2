@@ -1,3 +1,4 @@
+import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { ConversionRow } from "@/lib/conversionsDb";
 
 const events = {
@@ -49,11 +50,21 @@ function firstMessageWithoutLegacyLead(row: LeadEvidence) {
     !row.atrio_id && !row.lead_atrio_id && row.source_platform !== "whatsapp_cloud_api");
 }
 
+function skippedByOriginFilter(trace: MetaCapiTrace) {
+  const outcome = trace.response_payload;
+  return trace.delivery_status === "skipped" && outcome !== null && typeof outcome === "object" &&
+    !Array.isArray(outcome) && outcome.reason === "origin_filtered";
+}
+
 export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiColumn) {
-  const traces = row.capi_traces?.filter((trace) => trace.event_name === name && trace.delivery_status !== "skipped") ?? [];
-  const latest = traces.at(-1);
   const legacyPrefix = prefix === "view_content" || prefix === "initiate_checkout" ||
     (prefix === "lead" && firstMessageWithoutLegacyLead(row)) ? null : prefix;
+  const legacyStatus = legacyPrefix && row[`${legacyPrefix}_status_capi`];
+  const matching = row.capi_traces?.filter(trace => trace.event_name === name) ?? [];
+  const attempts = matching.filter(trace => trace.delivery_status !== "skipped");
+  const omission = attempts.length === 0 && !legacyStatus ? matching.filter(skippedByOriginFilter).at(-1) : undefined;
+  const traces = omission ? [omission] : attempts;
+  const latest = traces.at(-1);
   // Keep the original incoming JSON even when the first WhatsApp message was
   // mapped to another event and has no legacy Lead delivery.
   const incoming = prefix === "lead" ? row.lead_payload_raw : legacyPrefix ? row[`${legacyPrefix}_payload_raw`] : null;
@@ -63,7 +74,7 @@ export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiC
   let value = "";
   if (part === "event_id") value = (hasNewerTrace ? latest.event_id : legacyPrefix && row[`${legacyPrefix}_event_id`]) || "";
   if (part === "event_time") value = String(time ?? "");
-  if (part === "status_capi") value = (hasNewerTrace ? latest.delivery_status : legacyPrefix && row[`${legacyPrefix}_status_capi`]) || "";
+  if (part === "status_capi") value = (hasNewerTrace ? (omission ? "skipped_not_meta_ads" : latest.delivery_status) : legacyStatus) || "";
   return { value, incoming, traces, time };
 }
 
@@ -76,7 +87,8 @@ type StageRow = LeadEvidence & Partial<Pick<ConversionRow,
 /** Delivery results and pixel settings may change after the milestone was recorded. */
 export function selectedConversionEvent(row: StageRow): string {
   const state = String(row.estado ?? "").trim();
-  const latest = row.capi_traces?.filter(trace => trace.delivery_status !== "skipped").at(-1);
+  const latest = row.capi_traces?.filter(trace =>
+    trace.event_name && (trace.delivery_status !== "skipped" || skippedByOriginFilter(trace))).at(-1);
   if (row.internal_events_version !== 1 && !latest) return stageLabel(state, row.source_platform);
   if (row.purchase_event_id || (state === "purchase" && row.internal_events_version !== 1)) return "purchase";
   // A landing CTA can persist the same ID for Contact and its selected advertising event.
