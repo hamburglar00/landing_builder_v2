@@ -25,6 +25,7 @@ export type PreparationClaims = {
   identity: ClientIdentity;
   client_ip: string | null;
   landing_origin?: string;
+  client_user_agent?: string;
   early_account_attempt?: string;
 };
 
@@ -101,6 +102,10 @@ function isPublicLandingOrigin(value: unknown): value is string {
   return value === "https://mkt.panelbotadmin.com" || value === "https://landing.panelbotadmin.com";
 }
 
+function isClientUserAgent(value: unknown): value is string {
+  return typeof value === "string" && /^[\x20-\x7e\x80-\xff]{1,1000}$/.test(value);
+}
+
 export function decryptClaims(token: string, env: PreparationEnvironment, now: number): PreparationClaims {
   if (!token || token.length > MAX_TOKEN_LENGTH) throw new Error("invalid token");
   const [version, encodedIv, encodedCiphertext, encodedTag, extra] = token.split(".");
@@ -122,6 +127,7 @@ export function decryptClaims(token: string, env: PreparationEnvironment, now: n
       !parseTemplate7StartPayload(claims.payload) ||
       !claims.identity || !isDeviceId(claims.identity.deviceId) || typeof claims.identity.needsCookie !== "boolean" ||
       (claims.landing_origin !== undefined && !isPublicLandingOrigin(claims.landing_origin)) ||
+      (claims.client_user_agent !== undefined && !isClientUserAgent(claims.client_user_agent)) ||
       (claims.early_account_attempt !== undefined && !isDeviceId(claims.early_account_attempt)) ||
       Reflect.get(claims, "demo_requested") === true ||
       (claims.client_ip !== null && !isIP(claims.client_ip))) {
@@ -160,6 +166,7 @@ export async function handleTemplate7Prepare(
     // The serving URL is authenticated by the preparation. Ignore forwarded
     // origins, Referer, and arbitrary fields in the browser payload.
     const landingOrigin = new URL(request.url).origin;
+    const userAgent = request.headers.get("user-agent")?.slice(0, 1000);
     const issuedAt = Math.floor(now / 1000);
     const token = encryptClaims({
       version: 1,
@@ -168,7 +175,10 @@ export async function handleTemplate7Prepare(
       payload,
       identity,
       client_ip: clientIp(request),
-      ...(isPublicLandingOrigin(landingOrigin) ? { landing_origin: landingOrigin } : {}),
+      ...(isPublicLandingOrigin(landingOrigin) ? {
+        landing_origin: landingOrigin,
+        ...(isClientUserAgent(userAgent) ? { client_user_agent: userAgent } : {}),
+      } : {}),
       ...(earlyAttempt ? { early_account_attempt: earlyAttempt } : {}),
     }, env);
     const destination = new URL("/prepare", gatewayOrigin(payload, env));

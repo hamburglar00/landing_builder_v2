@@ -53,6 +53,8 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
   });
   const reservedUrls: string[] = [];
   const sentUrls: string[] = [];
+  const browserAgent = "Mozilla/5.0 T9 fixture";
+  const browserIp = "200.1.2.3";
   const outcomes: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -75,6 +77,8 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
     if (url.origin === "https://graph.facebook.com") {
       const [event] = JSON.parse(String(init?.body)).data;
       assert.equal(event.event_name, "InitiateCheckout");
+      assert.equal(event.user_data.client_user_agent, browserAgent);
+      assert.equal(event.user_data.client_ip_address, browserIp);
       sentUrls.push(event.event_source_url);
       return Response.json({ events_received: 1 });
     }
@@ -100,15 +104,17 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
     ds.recordAccountCreated = input => { tracking = input.meta; };
     const issued = await issue(new Request(origin + "/api/template7/prepare", {
       method: "POST", headers: { "Content-Type": "application/json", Cookie: `lb_cid=${deviceId}`,
-        Referer: "https://untrusted.example/other", "x-forwarded-host": "untrusted.example" },
-      body: JSON.stringify({ ...payload, device_id: deviceId, landing_origin: "https://landing.panelbotadmin.com",
+        Referer: "https://untrusted.example/other", "x-forwarded-host": "untrusted.example",
+        "User-Agent": browserAgent, "X-Vercel-Forwarded-For": browserIp },
+      body: JSON.stringify({ ...payload, device_id: deviceId, landing_origin: "https://landing.panelbotadmin.com", client_user_agent: "BodyAgent",
         attribution: { ...payload.attribution, ...(fromAd ? { fbc: `fb.1.${Date.now()}.AdFixture` } : {}) } }),
     }), env, now);
     assert.equal(issued.status, 200);
     const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
     const response = await complete(new Request("https://gateway.example.com/account", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.TEMPLATE7_PREPARATION_API_KEY}`,
-        "x-builder-verified-landing-source": "https://untrusted.example/other" }, body: JSON.stringify({ token }),
+        "x-builder-verified-landing-source": "https://untrusted.example/other", "User-Agent": "GatewayAgent",
+        "X-Forwarded-For": "200.1.2.4" }, body: JSON.stringify({ token }),
     }), env, ds, now);
     assert.equal(response.status, 200);
     assert.ok(tracking, "the new account still records its internal milestone");
@@ -250,8 +256,13 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
     return { ...row, config: { ...(row.config as object), template: "template9", gatewayEntry: { mode: "credentials_manual", seconds: 4 } },
       landing_config: { layout: { template: 9 }, gatewayEntry: { mode: "credentials_manual", seconds: 4 } } };
   };
-  const checkoutOrigins: string[] = [];
-  ds.recordAccountCreated = input => { if (input.meta) checkoutOrigins.push(new URL(input.meta.request.url).origin); };
+  const checkoutSources: Array<{ origin: string; agent: string | null; ip: string | null }> = [];
+  ds.recordAccountCreated = input => {
+    const request = input.meta?.request;
+    if (request) checkoutSources.push({
+      origin: new URL(request.url).origin, agent: request.headers.get("user-agent"), ip: request.headers.get("x-forwarded-for"),
+    });
+  };
   let resolves = 0;
   let provisioningRequestId: string | undefined;
   ds.resolveAccount = async request => {
@@ -275,7 +286,8 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   });
   const request = (cookie: boolean, attemptId = attempt, origin = "https://mkt.panelbotadmin.com") => new Request(origin + "/api/template7/prepare", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: `lb_cid=${deviceId}` } : {}) },
+    headers: { "Content-Type": "application/json", "User-Agent": "OriginalBrowser", "X-Vercel-Forwarded-For": "200.1.2.3",
+      ...(cookie ? { Cookie: `lb_cid=${deviceId}` } : {}) },
     body: JSON.stringify({ ...payload, device_id: deviceId, early_account_attempt: attemptId }),
   });
   let queued: { token: string; proof: string } | undefined;
@@ -314,7 +326,7 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.match(result.headers.get("Server-Timing") || "", /desc="created"/);
   assert.deepEqual(trace, { links: 1, handoffs: 1 });
   assert.equal(resolves, 1);
-  assert.deepEqual(checkoutOrigins, ["https://landing.panelbotadmin.com"]);
+  assert.deepEqual(checkoutSources, [{ origin: "https://landing.panelbotadmin.com", agent: "OriginalBrowser", ip: "200.1.2.3" }]);
   const issuerLog = accountLogs.find(log => log.stage === "issuer");
   const gatewayLog = accountLogs.find(log => log.stage === "gateway");
   assert.equal(issuerLog?.early_account_attempt_id, attempt);

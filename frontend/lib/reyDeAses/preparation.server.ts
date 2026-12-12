@@ -152,7 +152,11 @@ export async function handleTemplate7PreparationComplete(
     for (const [field, value] of Object.entries(entryRequestTrace(request))) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));
-    if (claims.client_ip) headers.set("X-Vercel-Forwarded-For", claims.client_ip);
+    if (claims.client_user_agent) headers.set("User-Agent", claims.client_user_agent);
+    if (claims.client_ip) {
+      headers.set("X-Vercel-Forwarded-For", claims.client_ip);
+      headers.set("X-Forwarded-For", claims.client_ip);
+    }
     const internalRequest = new Request(new URL("/api/template7/start", startOrigin), {
       method: "POST",
       headers,
@@ -204,7 +208,11 @@ export async function handleTemplate7PreparationAccount(
     for (const [field, value] of Object.entries(trace)) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));
-    if (claims.client_ip) headers.set("X-Vercel-Forwarded-For", claims.client_ip);
+    if (claims.client_user_agent) headers.set("User-Agent", claims.client_user_agent);
+    if (claims.client_ip) {
+      headers.set("X-Vercel-Forwarded-For", claims.client_ip);
+      headers.set("X-Forwarded-For", claims.client_ip);
+    }
     const internalRequest = new Request(new URL("/api/template7/start", startOrigin), {
       method: "POST",
       headers,
