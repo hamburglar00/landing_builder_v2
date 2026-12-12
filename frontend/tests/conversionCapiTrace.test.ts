@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { attachConversionCapiTraces } from "../lib/conversionCapiTrace";
+import { selectedConversionEvent } from "../components/conversiones/conversionCapiColumns";
+import { attachConversionCapiTraces, type MetaCapiTrace } from "../lib/conversionCapiTrace";
 import type { ConversionRow } from "../lib/conversionsDb";
 
 const uuid = (n: number) => "d1321bea-3045-4d41-85bb-" + String(n).padStart(12, "0");
@@ -49,7 +50,7 @@ before(async () => {
     [hash(owner+':'+landing+':ad'),visit]);
 });
 after(async () => db?.close());
-type Evidence = {conversion_id:string; capi_traces: {event_name:string|null; source_milestone:string; input_payload:unknown; request_payload:unknown; response_payload:unknown}[]; mkt_username_requested_at:Date|null};
+type Evidence = { conversion_id: string; capi_traces: MetaCapiTrace[]; mkt_username_requested_at: Date | null };
 async function read(viewer: string, ids: string[]) {
   return db.transaction(async trx => {
     await trx.exec("set local role authenticated");
@@ -99,6 +100,26 @@ test("un hito omitido sin evento se lee solo desde su conversión autorizada", a
     await db.query("delete from atrio_meta_journey_events where event_id=$1", [eventId]);
   }
 });
+test("la RPC ordena el Lead omitido antes de un envío posterior aunque se guarde después", async () => {
+  const registration = hash("sent registration");
+  const omittedLead = hash("origin-filtered first message");
+  await db.query(`insert into atrio_meta_journey_events(event_id,user_id,landing_id,pixel_id,event_name,
+    event_time,delivery_status,conversion_id,source_milestone,response_payload)
+    values ($1,$2,$3,'12345','CompleteRegistration',20,'sent',$4,'username_sent',null),
+           ($5,$2,$3,'12345','Lead',10,'skipped',$4,'first_message','{"reason":"origin_filtered"}')`,
+  [registration, owner, landing, later, omittedLead]);
+  try {
+    const [row] = await read(owner, [later]);
+    assert.deepEqual(row.capi_traces.map(trace => [trace.event_id, trace.delivery_status]), [
+      [omittedLead, "skipped"],
+      [registration, "sent"],
+    ]);
+    assert.equal(selectedConversionEvent({ ...row, internal_events_version: 1, estado: "lead" }), "CompleteRegistration");
+  } finally {
+    await db.query("delete from atrio_meta_journey_events where event_id in ($1,$2)", [registration, omittedLead]);
+  }
+});
+
 test("la cola admite una sola reserva por intento y mantiene privado el JSON preparado", async () => {
   const eventId = hash("queued request");
   await db.query(`insert into atrio_meta_journey_events(event_id,user_id,landing_id,pixel_id,event_name,
