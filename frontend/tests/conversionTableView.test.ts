@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { ConversionChannelCell, ConversionTableHeader, estadoBadge } from "../components/conversiones/ConversionPageUi";
-import { ConversionAttributionDetails, ConversionRowIdCell, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
+import { ConversionAttributionDetails, ConversionCapiCell, ConversionRowIdCell, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
 import { ConversionColumnCheckbox, ConversionMilestonePayloadPermissions } from "../components/conversiones/ConversionColumnCheckbox";
 import { readConversionMilestone } from "../components/conversiones/conversionMilestones";
 import type { ConversionRow } from "../lib/conversionsDb";
@@ -353,6 +353,43 @@ test("a WhatsApp message routed through the journey sender does not invent a leg
   assert.equal(displayInternalConversionStage(delivered, true), "username_sent");
   assert.equal(displayConversionStage(delivered), "ViewContent");
   assert.equal(displayInternalConversionStage({ ...delivered, purchase_confirmed_event_id: "purchase" }), "El usuario cargó");
+});
+
+test("a mapped WhatsApp Lead omitted by the Meta Ads filter still advances the row", () => {
+  const omittedLead: MetaCapiTrace = {
+    ...trace("Lead", 52, "first_message"),
+    delivery_status: "skipped",
+    response_payload: { reason: "origin_filtered" },
+  };
+  const row = {
+    internal_events_version: 1, estado: "lead", source_platform: "landing", from_meta_ads: false,
+    contact_event_id: "cta", contact_event_time: 38, contact_status_capi: "skipped_not_meta_ads",
+    lead_event_id: omittedLead.event_id, lead_event_time: 52, conversation_started_event_id: omittedLead.event_id,
+    lead_attribution_status: "promo_coherent|gerencia:agency_id_bot_unmapped",
+    lead_payload_raw: '{"action":"FIRST_CUSTOMER_MESSAGE"}', capi_traces: [omittedLead],
+  } as ConversionRow;
+  const leadStatus = getCapiColumn("lead_status_capi")!;
+  assert.equal(displayConversionStage(row), "lead");
+  assert.equal(conversionRowColor(row), "bg-amber-950/18");
+  assert.equal(readCapiColumn(row, leadStatus).value, "skipped_not_meta_ads");
+  assert.match(renderToStaticMarkup(createElement(ConversionCapiCell, { row, column: leadStatus })), /omitido.*origen no Meta Ads/i);
+  assert.deepEqual(readCapiColumn(row, getCapiColumn("lead_payload_raw")!), {
+    value: "", incoming: row.lead_payload_raw, traces: [omittedLead], time: omittedLead.event_time,
+  });
+  assert.equal(readCapiColumn(row, getCapiColumn("lead_event_id")!).value, omittedLead.event_id);
+  assert.equal(readCapiColumn(row, getCapiColumn("lead_event_time")!).value, "52");
+
+  for (const trace of [
+    { ...omittedLead, event_name: null, response_payload: { reason: "milestone_not_mapped" } },
+    { ...omittedLead, response_payload: { reason: "workspace_capi_disabled" } },
+  ]) {
+    const otherOmission = { ...row, capi_traces: [trace] };
+    assert.equal(displayConversionStage(otherOmission), "contact");
+    assert.equal(readCapiColumn(otherOmission, leadStatus).value, "");
+  }
+  const sent = { ...trace("Lead", 46, "first_message"), delivery_status: "sent" as const };
+  assert.equal(readCapiColumn({ ...row, capi_traces: [sent, omittedLead] }, leadStatus).value, "sent");
+  assert.equal(readCapiColumn({ ...row, lead_status_capi: "enviado" }, leadStatus).value, "enviado");
 });
 
 test("event cells show the latest matching attempt, preserve all payloads and fall back to historical values", () => {

@@ -13,6 +13,12 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder — Lead de WhatsApp omitido por origen quedaba en Contact
+
+**11/12/2026, Argentina.** La conversión #161185 guardó el primer mensaje como Lead. El filtro de anuncios de Meta registró la omisión `origin_filtered` y dejó vacío el estado histórico de CAPI para Lead. Desde `bde5b86a`, la tabla descartaba las trazas omitidas al calcular el evento visible y quedaba en Contact.
+
+El cambio local `Restore conversion stages for origin-filtered Meta events` usa el evento asignado registrado en la traza. La fila del caso pasa a Lead en ámbar y el estado CAPI muestra el motivo. Los envíos previos siguen visibles en la columna técnica y los hitos sin evento asignado conservan su estado. La prueba reprodujo Contact antes del cambio y verificó la etapa, el color, el motivo y los datos de entrada después. Pasaron 106 pruebas de conversiones en local.
+
 ## Builder — recuperación del alta adelantada de Template 9
 
 **10/12/2026, Argentina.** El lote local iniciado en `5d855516` dejaba de entregar la clave si el gateway llegaba más de 15 segundos después de terminar el alta. Un proceso interrumpido también podía conservar la reserva durante 50 segundos, por encima de los 34 segundos de espera del servidor. La migración original reprodujo ambos plazos en PGlite.

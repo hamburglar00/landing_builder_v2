@@ -26,6 +26,7 @@ function PayloadBlock({ label, value }: { label: string; value: unknown }) {
 }
 
 function capiResponseLabel(trace: MetaCapiTrace): string {
+  if (trace.delivery_status === "skipped") return "Motivo de omisión";
   const outcome = trace.response_payload;
   return outcome && typeof outcome === "object" && !Array.isArray(outcome) && outcome.outcome === "retry_stopped"
     ? "Motivo por el que se detuvo el reintento" : "Respuesta de Meta";
@@ -206,7 +207,8 @@ export function ConversionCapiCell({ row, column }: { row: ConversionRow; column
   const cell = "px-2 py-1.5 whitespace-nowrap";
   if (column.part === "status_capi") {
     const unread = !value && !row.capi_traces && (column.prefix === "view_content" || column.prefix === "initiate_checkout");
-    return <td className={cell} title={unread ? "No se pudo consultar la trazabilidad" : value || undefined}>{statusText(value)}</td>;
+    const label = value === "skipped_not_meta_ads" ? <span className="text-zinc-400">omitido · origen no Meta Ads</span> : statusText(value);
+    return <td className={cell} title={unread ? "No se pudo consultar la trazabilidad" : value || undefined}>{label}</td>;
   }
   if (column.part !== "payload_raw") {
     return <td className={`${cell} font-mono text-zinc-400`} title={value || undefined}>
