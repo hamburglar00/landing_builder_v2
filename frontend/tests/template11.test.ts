@@ -25,6 +25,8 @@ for (const engine of ["constructor", "classic"] as const) test("T11 " + engine +
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
     let warmups = 0;
     let legacyPhoneRequests = 0;
+    const oldEventId = "a0000000-0000-4000-8000-000000000017";
+    const newEventId = "a0000000-0000-4000-8000-000000000018";
     const creates: unknown[] = [];
     const tracking: Record<string, unknown>[] = [];
     const milestones: Record<string, unknown>[] = [];
@@ -41,8 +43,10 @@ for (const engine of ["constructor", "classic"] as const) test("T11 " + engine +
         const request = route.request().postDataJSON();
         if (request.action === "prewarm") {
           warmups++;
-          return route.fulfill({ headers, json: { assignment: "signed-fixture", phone: "5491100000000", phoneId: 17,
-            eventId: "a0000000-0000-4000-8000-000000000017", expires: Date.now() + 60_000, promoCode: "fixture-123456789abc",
+          return route.fulfill({ headers, json: { assignment: warmups === 1 ? "signed-fixture" : "signed-replacement",
+            phone: warmups === 1 ? "5491100000000" : "5491100000001", phoneId: 17,
+            eventId: warmups === 1 ? oldEventId : newEventId, expires: Date.now() + 60_000,
+            promoCode: warmups === 1 ? "fixture-123456789abc" : "fixture-456789abc012",
             gerencia: { id: 25, externalId: 39 } } });
         }
         if (request.action === "milestone") {
@@ -50,6 +54,7 @@ for (const engine of ["constructor", "classic"] as const) test("T11 " + engine +
           return route.fulfill({ status: 202, headers, json: { accepted: true } });
         }
         creates.push(request);
+        if (creates.length === 2) return route.fulfill({ status: 409, headers, json: { error: "destination_changed" } });
         return creates.length === 1 ? route.fulfill({ status: 503, headers, json: {} })
           : route.fulfill({ headers, json: { username: "fixture1982", password: "demo630", url: "https://casino.invalid/a/39",
             tracking: { assignment: "signed-milestones", pixel: "10000000000", events: {
@@ -80,23 +85,31 @@ for (const engine of ["constructor", "classic"] as const) test("T11 " + engine +
     await field.fill("Martín");
     await cta.click();
     await page.getByText("No pudimos completar el alta. Volvé a intentarlo.").waitFor();
+    const replacement = page.waitForResponse(response => response.request().url().endsWith("/api/mkt-landing-account") &&
+      response.request().method() === "POST" && response.request().postDataJSON()?.action === "prewarm");
+    await cta.click();
+    assert.equal((await replacement).status(), 200);
+    await page.getByText("No pudimos completar el alta. Volvé a intentarlo.").waitFor();
     await cta.click();
     const link = page.getByRole("link", { name: "Hablar con mi asesor" });
     await link.waitFor();
     const url = new URL((await link.getAttribute("href"))!);
-    assert.equal(url.pathname, "/5491100000000");
-    assert.equal(url.searchParams.get("text"), "Hola, ya creé mi cuenta.\nUsuario: fixture1982\nClave: demo630\nLink: https://casino.invalid/a/39\nCódigo: fixture-123456789abc");
+    assert.equal(url.pathname, "/5491100000001");
+    assert.equal(url.searchParams.get("text"), "Hola, ya creé mi cuenta.\nUsuario: fixture1982\nClave: demo630\nLink: https://casino.invalid/a/39\nCódigo: fixture-456789abc012");
     assert.equal(await page.getByRole("textbox", { name: "Usuario" }).inputValue(), "fixture1982");
     assert.equal(await page.getByRole("textbox", { name: "Clave" }).inputValue(), "demo630");
-    assert.equal(warmups, 1);
-    assert.equal(creates.length, 2);
+    assert.equal(warmups, 2);
+    assert.equal(creates.length, 3);
     assert.deepEqual(creates[0], creates[1]);
-    assert.equal(tracking.length, 1);
+    assert.notDeepEqual(creates[1], creates[2]);
+    assert.equal(tracking.length, 2);
     assert.equal(tracking[0].promo_code, "fixture-123456789abc");
     assert.equal(tracking[0].form_fn, "Martín");
     assert.equal(tracking[0].telefono_asignado, "5491100000000");
     assert.equal(tracking[0].landing_meta_cta_event, "Lead");
-    assert.equal(tracking[0].event_id, "a0000000-0000-4000-8000-000000000017");
+    assert.equal(tracking[0].event_id, oldEventId);
+    assert.equal(tracking[1].event_id, newEventId);
+    assert.equal(tracking[1].telefono_asignado, "5491100000001");
     assert.ok(!JSON.stringify(tracking).includes("demo630"));
     await link.evaluate(node => node.addEventListener("click", event => event.preventDefault()));
     const opened = page.waitForResponse(response => response.request().url().endsWith("/api/mkt-landing-account") &&
@@ -108,7 +121,8 @@ for (const engine of ["constructor", "classic"] as const) test("T11 " + engine +
     const events = await page.evaluate(() => (window as Window & { __fixtureMetaEvents?: unknown[][] }).__fixtureMetaEvents ?? []);
     assert.deepEqual(events.filter(args => args[0] === "trackSingle" && args[2] !== "PageView")
       .map(args => [args[2], args[4]]), [
-      ["Lead", { eventID: "a0000000-0000-4000-8000-000000000017" }],
+      ["Lead", { eventID: oldEventId }],
+      ["Lead", { eventID: newEventId }],
       ["InitiateCheckout", { eventID: "account-1" }],
       ["Contact", { eventID: "whatsapp-1" }],
     ]);

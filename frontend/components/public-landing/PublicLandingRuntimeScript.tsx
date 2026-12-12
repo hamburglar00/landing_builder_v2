@@ -1254,7 +1254,15 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         return fetch(url, { method: "POST", cache: "no-store", redirect: "error",
           keepalive: payload.action === "milestone",
           headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({slug: cfg.slug}, payload))
-        }).then(function(response) {
+        }).then(async function(response) {
+          if (payload.action === "create" && response.status === 409) {
+            var error = await response.json().catch(function () { return null; });
+            if (error && ["assignment_expired", "destination_changed"].includes(error.error)) {
+              template11Warmup = null;
+              try { sessionStorage.removeItem("t11:assignment:" + cfg.landingId); } catch (_) {}
+              void warmTemplate11().catch(function () {});
+            }
+          }
           if (!response.ok) throw new Error("template11_unavailable");
           return response.json();
         });

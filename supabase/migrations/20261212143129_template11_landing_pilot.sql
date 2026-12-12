@@ -36,13 +36,16 @@ declare
   definition text := pg_get_functiondef('public.record_entry_funnel_events(uuid,uuid,integer,jsonb)'::regprocedure);
   templates constant text := 'p_template not in (1,2,3,4,5,6,7,8,9,10)';
   whatsapp_templates constant text := 'p_template not in (1,2,3,4,5,6,10)';
+  channel_guard constant text := '(p_template <> 10 and';
+  owner_guard constant text := 'if v_owner is null or';
 begin
-  if strpos(definition, templates) = 0 or strpos(definition, whatsapp_templates) = 0 then
+  if strpos(definition, templates) = 0 or strpos(definition, whatsapp_templates) = 0
+     or strpos(definition, channel_guard) = 0 or strpos(definition, owner_guard) = 0 then
     raise exception 'Unexpected entry funnel validation';
   end if;
   definition := replace(definition, templates, 'p_template not in (1,2,3,4,5,6,7,8,9,10,11)');
   definition := replace(definition, whatsapp_templates, 'p_template not in (1,2,3,4,5,6,10,11)');
-  definition := replace(definition, '(p_template <> 10 and', '(p_template not in (10,11) and');
-  definition := replace(definition, 'if v_owner is null or', 'if v_owner is null or (p_template = 11 and v_owner <> ''61f91ec8-9fe1-4831-9ab0-ba899f1fedec''::uuid) or');
+  definition := replace(definition, channel_guard, '(p_template not in (10,11) and');
+  definition := replace(definition, owner_guard, 'if v_owner is null or (p_template = 11 and v_owner <> ''61f91ec8-9fe1-4831-9ab0-ba899f1fedec''::uuid) or');
   execute definition;
 end $$;

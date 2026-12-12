@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { after } from "next/server";
 import { publishedLandingMetaMatrix, type LandingMetaRule } from "../../../../supabase/functions/_shared/landing-meta-matrix";
 import { WHATSAPP_LANDING_PILOT_OWNER } from "../../../../supabase/functions/_shared/whatsapp-landing-pilot";
-import { allowTemplate7Start, allowBootstrap } from "@/lib/reyDeAses/rateLimit.server";
+import { allowMktLandingCreate, allowMktLandingMilestone, allowBootstrap } from "@/lib/reyDeAses/rateLimit.server";
 import { configuredOrigin } from "@/lib/reyDeAses/integrations.server";
 import { recordConfirmedAccountRegistration } from "@/lib/reyDeAses/registrationStats.server";
 import { landingAccountEventId, reserveAtrioMetaJourney, type LandingAccountMilestone } from "@/lib/tracking/atrioMetaJourney.server";
@@ -101,13 +101,15 @@ export async function POST(request: Request) {
         assignment: seal(attempt, serviceKey), expires: attempt.expires });
     }
     const attempt = open(input.assignment, serviceKey);
-    if (!attempt || attempt.landingId !== landing.id) return failure(422);
+    if (!attempt || attempt.landingId !== landing.id)
+      return input.action === "create" ? failure(409, "assignment_expired") : failure(422);
     if (input.action === "milestone") {
       const milestone = accountMilestones.find(key => key === input.milestone);
       const rule = milestone && attempt.accountTracking?.rules[milestone];
       if (!milestone || !rule?.capi || !attempt.accountTracking) return failure(422);
       const eventTime = Number(input.eventTime);
       if (!Number.isSafeInteger(eventTime) || eventTime <= 0) return failure(422);
+      if (!await allowMktLandingMilestone(attempt.id)) return failure(429);
       const publicRequest = new Request(new URL(origin === classicOrigin ? "/" + landing.name : "/l/" + landing.name, origin),
         { headers: request.headers });
       after(async () => {
@@ -124,14 +126,18 @@ export async function POST(request: Request) {
     }
     const name = typeof input.name === "string" ? input.name.trim() : "";
     if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) return failure(422);
-    if (!await allowTemplate7Start(request, landing.id, attempt.id, true)) return failure(429);
+    if (!await allowMktLandingCreate(request, attempt.agencyId, attempt.id)) return failure(429);
     if (!process.env.API2_API_KEY || !process.env.API2_API_SECRET) return failure(503);
     const endpoint = new URL("/api/v1/bot/mkt/landing/managers/" + attempt.managerId + "/accounts", configuredOrigin(process.env.API2_ORIGIN));
     const result = await fetch(endpoint, { method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(26_000),
       headers: { "Content-Type": "application/json", apikey: process.env.API2_API_KEY, apisecret: process.env.API2_API_SECRET },
       body: JSON.stringify({ name, agency_id: attempt.agencyId, destination: attempt.phone, promo_code: attempt.promoCode, attempt_id: attempt.id }),
     });
-    if (!result.ok) return failure(result.status === 409 ? 409 : 503);
+    if (result.status === 409) {
+      const rejection = await result.json().catch(() => null);
+      if (rejection?.code === "landing_destination_unavailable") return failure(409, "destination_changed");
+    }
+    if (!result.ok) return failure(503);
     const account = await result.json();
     if (typeof account?.username !== "string" || typeof account?.password !== "string" || typeof account?.app_url !== "string") return failure(503);
     recordConfirmedAccountRegistration({ userId: landing.user_id, landingId: landing.id,

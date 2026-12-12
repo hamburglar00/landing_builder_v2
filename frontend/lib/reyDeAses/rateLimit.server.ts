@@ -92,3 +92,16 @@ export async function allowTemplate7Start(request: Request, landingId: string, d
   ]);
   return results.every(Boolean);
 }
+
+export async function allowMktLandingCreate(request: Request, agencyId: number, attemptId: string): Promise<boolean> {
+  const results = await Promise.all([
+    consume("t11-create-ip:" + clientIp(request), 18, 60),
+    consume("t11-create-agency:" + agencyId, 600, 3600),
+    consume("t11-create-attempt:" + attemptId, 4, 10),
+  ]);
+  return results.every(Boolean);
+}
+
+export function allowMktLandingMilestone(attemptId: string) {
+  return consume("t11-milestone:" + attemptId, 12, 60);
+}
