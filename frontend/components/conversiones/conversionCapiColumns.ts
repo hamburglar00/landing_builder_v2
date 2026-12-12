@@ -1,4 +1,4 @@
-import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
+import { capiTraceReason, type MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { ConversionRow } from "@/lib/conversionsDb";
 
 const events = {
@@ -51,9 +51,7 @@ function firstMessageWithoutLegacyLead(row: LeadEvidence) {
 }
 
 function skippedByOriginFilter(trace: MetaCapiTrace) {
-  const outcome = trace.response_payload;
-  return trace.delivery_status === "skipped" && outcome !== null && typeof outcome === "object" &&
-    !Array.isArray(outcome) && outcome.reason === "origin_filtered";
+  return trace.delivery_status === "skipped" && capiTraceReason(trace) === "origin_filtered";
 }
 
 export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiColumn) {
@@ -62,8 +60,10 @@ export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiC
   const legacyStatus = legacyPrefix && row[`${legacyPrefix}_status_capi`];
   const matching = row.capi_traces?.filter(trace => trace.event_name === name) ?? [];
   const attempts = matching.filter(trace => trace.delivery_status !== "skipped");
-  const omission = attempts.length === 0 && !legacyStatus ? matching.filter(skippedByOriginFilter).at(-1) : undefined;
-  const traces = omission ? [omission] : attempts;
+  const skipped = attempts.length === 0 && (!legacyStatus || legacyStatus === "skipped_not_meta_ads")
+    ? matching.filter(skippedByOriginFilter).at(-1)
+    : undefined;
+  const traces = skipped ? [skipped] : attempts;
   const latest = traces.at(-1);
   // Keep the original incoming JSON even when the first WhatsApp message was
   // mapped to another event and has no legacy Lead delivery.
@@ -74,8 +74,8 @@ export function readCapiColumn(row: ConversionRow, { name, part, prefix }: CapiC
   let value = "";
   if (part === "event_id") value = (hasNewerTrace ? latest.event_id : legacyPrefix && row[`${legacyPrefix}_event_id`]) || "";
   if (part === "event_time") value = String(time ?? "");
-  if (part === "status_capi") value = (hasNewerTrace ? (omission ? "skipped_not_meta_ads" : latest.delivery_status) : legacyStatus) || "";
-  return { value, incoming, traces, time };
+  if (part === "status_capi") value = (hasNewerTrace ? latest.delivery_status : legacyStatus) || "";
+  return { value, incoming, traces, time, omission: hasNewerTrace ? skipped : undefined };
 }
 
 type StageRow = LeadEvidence & Partial<Pick<ConversionRow,

@@ -21,6 +21,8 @@ El cambio local `Restore conversion stages for origin-filtered Meta events` usa 
 
 La verificación posterior confirmó en producción que `read_conversion_capi_traces` entrega las trazas por hora ascendente, con desempate por hito e ID del evento. La prueba local comprueba que un Lead omitido y guardado después de un CompleteRegistration enviado queda antes en la respuesta cuando ocurrió primero. La etapa sigue en CompleteRegistration. Pasaron 107 pruebas de conversiones.
 
+Los hitos con evento asignado avanzan cuando la omisión se debe al filtro de anuncios de Meta. Los hitos omitidos porque se desactivó CAPI o porque falta la configuración del píxel conservan el comportamiento anterior. El detalle técnico usa el motivo de la traza y deja disponible su JSON. La migración `20261211221500` restaura el estado histórico de CAPI del primer Lead si la traza lo acredita y no hay un envío registrado. Conserva la etapa, las fechas y las trazas.
+
 ## Builder — recuperación del alta adelantada de Template 9
 
 **10/12/2026, Argentina.** El lote local iniciado en `5d855516` dejaba de entregar la clave si el gateway llegaba más de 15 segundos después de terminar el alta. Un proceso interrumpido también podía conservar la reserva durante 50 segundos, por encima de los 34 segundos de espera del servidor. La migración original reprodujo ambos plazos en PGlite.

@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { ModalShell } from "@/components/ui/PanelPrimitives";
 import type { ConversionRow } from "@/lib/conversionsDb";
-import type { MetaCapiTrace } from "@/lib/conversionCapiTrace";
+import { capiTraceReason, type MetaCapiTrace } from "@/lib/conversionCapiTrace";
 import type { StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { getCapiColumn, type CapiColumn, readCapiColumn } from "./conversionCapiColumns";
-import { conversionMilestones, isMilestoneColumn, milestoneColumns, milestonePayloadColumns, readConversionMilestone, type MilestoneColumn } from "./conversionMilestones";
+import { conversionMilestones, isMilestoneColumn, milestoneColumns, milestonePayloadColumns, originFilterOmission, readConversionMilestone, traceOmission, type MilestoneColumn } from "./conversionMilestones";
 import { formatInternalConversionStage, internalColumnValue, truncateId, truncateText, type ConversionColumnKey, type ConversionTableView, type prepareConversionTableRow } from "./conversionPageShared";
 import { statusText } from "./ConversionPageUi";
 
@@ -147,6 +147,7 @@ function CapiDeliveryDetails({ traces }: { traces: MetaCapiTrace[] }) {
         <dt>Fecha del evento</dt><dd>{new Date(trace.event_time * 1000).toLocaleString("es-AR")}</dd>
         <dt>Hito de origen</dt><dd>{trace.source_milestone || "Sin registro"}</dd>
         <dt>Estado CAPI</dt><dd>{statusText(trace.delivery_status)}</dd>
+        {trace.delivery_status === "skipped" && <><dt>Motivo</dt><dd title={capiTraceReason(trace)}>{traceOmission(trace)}</dd></>}
         <dt>HTTP</dt><dd>{trace.http_status ?? "Sin registro"}</dd>
         <dt>Eventos recibidos por Meta</dt><dd>{trace.events_received ?? "Sin registro"}</dd>
       </dl>
@@ -203,12 +204,14 @@ export function ConversionRowIdCell({ id, row, enabledColumns, view, channel, jo
 
 export function ConversionCapiCell({ row, column }: { row: ConversionRow; column: CapiColumn }) {
   const [open, setOpen] = useState(false);
-  const { value, incoming, traces } = readCapiColumn(row, column);
+  const { value, incoming, traces, omission } = readCapiColumn(row, column);
   const cell = "px-2 py-1.5 whitespace-nowrap";
   if (column.part === "status_capi") {
     const unread = !value && !row.capi_traces && (column.prefix === "view_content" || column.prefix === "initiate_checkout");
-    const label = value === "skipped_not_meta_ads" ? <span className="text-zinc-400">omitido · origen no Meta Ads</span> : statusText(value);
-    return <td className={cell} title={unread ? "No se pudo consultar la trazabilidad" : value || undefined}>{label}</td>;
+    const message = omission ? traceOmission(omission) : value === "skipped_not_meta_ads" ? originFilterOmission : undefined;
+    const label = message ? <span className="text-zinc-400">omitido · {message}</span> : statusText(value);
+    const title = omission ? capiTraceReason(omission) : value || undefined;
+    return <td className={cell} title={unread ? "No se pudo consultar la trazabilidad" : title}>{label}</td>;
   }
   if (column.part !== "payload_raw") {
     return <td className={`${cell} font-mono text-zinc-400`} title={value || undefined}>

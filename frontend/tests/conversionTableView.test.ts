@@ -371,10 +371,14 @@ test("a mapped WhatsApp Lead omitted by the Meta Ads filter still advances the r
   const leadStatus = getCapiColumn("lead_status_capi")!;
   assert.equal(displayConversionStage(row), "lead");
   assert.equal(conversionRowColor(row), "bg-amber-950/18");
-  assert.equal(readCapiColumn(row, leadStatus).value, "skipped_not_meta_ads");
-  assert.match(renderToStaticMarkup(createElement(ConversionCapiCell, { row, column: leadStatus })), /omitido.*origen no Meta Ads/i);
+  assert.equal(readCapiColumn(row, leadStatus).value, "skipped");
+  for (const data of [row, { ...row, lead_status_capi: "skipped_not_meta_ads" }]) {
+    const html = renderToStaticMarkup(createElement(ConversionCapiCell, { row: data, column: leadStatus }));
+    assert.match(html, /title="origin_filtered"/);
+    assert.match(html, /omitido.*origen no Meta Ads/i);
+  }
   assert.deepEqual(readCapiColumn(row, getCapiColumn("lead_payload_raw")!), {
-    value: "", incoming: row.lead_payload_raw, traces: [omittedLead], time: omittedLead.event_time,
+    value: "", incoming: row.lead_payload_raw, traces: [omittedLead], time: omittedLead.event_time, omission: omittedLead,
   });
   assert.equal(readCapiColumn(row, getCapiColumn("lead_event_id")!).value, omittedLead.event_id);
   assert.equal(readCapiColumn(row, getCapiColumn("lead_event_time")!).value, "52");
@@ -382,6 +386,7 @@ test("a mapped WhatsApp Lead omitted by the Meta Ads filter still advances the r
   for (const trace of [
     { ...omittedLead, event_name: null, response_payload: { reason: "milestone_not_mapped" } },
     { ...omittedLead, response_payload: { reason: "workspace_capi_disabled" } },
+    { ...omittedLead, response_payload: { reason: "pixel_capi_not_configured" } },
   ]) {
     const otherOmission = { ...row, capi_traces: [trace] };
     assert.equal(displayConversionStage(otherOmission), "contact");
@@ -390,6 +395,38 @@ test("a mapped WhatsApp Lead omitted by the Meta Ads filter still advances the r
   const sent = { ...trace("Lead", 46, "first_message"), delivery_status: "sent" as const };
   assert.equal(readCapiColumn({ ...row, capi_traces: [sent, omittedLead] }, leadStatus).value, "sent");
   assert.equal(readCapiColumn({ ...row, lead_status_capi: "enviado" }, leadStatus).value, "enviado");
+});
+
+test("origin-filtered username milestones advance the Meta stage for current and historical rows", () => {
+  for (const [name, milestone, statusColumn, color] of [
+    ["InitiateCheckout", "username_requested", "initiate_checkout_status_capi", "bg-emerald-950/25"],
+    ["CompleteRegistration", "username_sent", "registration_status_capi", "bg-sky-950/25"],
+  ] as const) {
+    const omission: MetaCapiTrace = {
+      ...trace(name, 70, milestone), delivery_status: "skipped",
+      response_payload: { reason: "origin_filtered" },
+    };
+    for (const internal_events_version of [1, undefined]) {
+      const row = {
+        internal_events_version, estado: "lead", lead_event_id: "first-message", lead_event_time: 52,
+        lead_status_capi: "skipped_not_meta_ads", capi_traces: [omission],
+      } as ConversionRow;
+      assert.equal(displayConversionStage({ ...row, capi_traces: undefined }), "lead");
+      assert.equal(displayConversionStage(row), name);
+      assert.equal(conversionRowColor(row), color);
+      assert.equal(readCapiColumn(row, getCapiColumn(statusColumn)!).omission, omission);
+    }
+  }
+});
+
+test("historical origin skips show the same message in Contact, registration and Purchase", () => {
+  for (const prefix of ["contact", "registration", "purchase"] as const) {
+    const key = `${prefix}_status_capi` as const;
+    const row = { id: "historical", [key]: "skipped_not_meta_ads" } as ConversionRow;
+    const html = renderToStaticMarkup(createElement(ConversionCapiCell, { row, column: getCapiColumn(key)! }));
+    assert.match(html, /title="skipped_not_meta_ads"/);
+    assert.match(html, /omitido.*origen no Meta Ads/i);
+  }
 });
 
 test("event cells show the latest matching attempt, preserve all payloads and fall back to historical values", () => {
