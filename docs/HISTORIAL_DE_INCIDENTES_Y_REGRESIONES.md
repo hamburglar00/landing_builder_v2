@@ -19,7 +19,46 @@ Para errores entre servicios, guardar el código y el mensaje del cuerpo de la r
 
 La preparación conserva el origen público de Builder o Clásica en el pase cifrado y el trabajador lo restituye antes de confirmar el alta. La revisión de Claude detectó que también se perdían el agente del navegador y la IP para CAPI. Se conservan dentro del pase cifrado y la prueba verifica el JSON de envío. El evento sigue sujeto al píxel, al filtro publicitario y al registro único por cuenta. El flujo legado admite pases anteriores. Landing Clásica usa el emisor compartido. Los gateways siguen transportando el pase opaco. La prueba reproduce el fallo anterior y comprueba la reserva y el envío simulado con la URL pública de ambos motores. El escenario del alta adelantada verifica una sola medición al retomar el mismo intento.
 
-Pasaron 226 pruebas focalizadas de Builder, TypeScript y 242 pruebas de preparación entre los cuatro gateways. La corrida ampliada encontró seis fallos en las pruebas de instrumentación, restauración del formulario y comprobación de texto del código de alta. Los seis se reprodujeron antes del cambio en la rama de referencia.
+**Publicación.** Builder `51db56b0` y Landing Clásica `16b07c2` quedaron en producción. El lote aislado desde `main` pasó 95 pruebas focalizadas en preparación, el emisor de Clásica, seguimiento CAPI y la tabla de conversiones. También se verificaron TypeScript, la generación del bundle de Clásica y los 28 archivos compartidos con NexoBet. [Despliegue de Builder](https://vercel.com/juanclouds-projects/landing-builder-v2-k259/DrEqYP4zFnvMsCFHDLHaFpoUKpAN) · [Despliegue de Clásica](https://vercel.com/juanclouds-projects/public-landing-bl/FMPLHqVJjciJn1mgt4Y2hd55qrPt)
+
+**Recuperación histórica.** El backfill se limitó a #161410 y #161482. Para cada conversión se comprobó un único registro de alta con el mismo workspace, landing y código de promoción. Se verificaron el origen Meta Ads, el píxel original y la configuración vigente del envío. Se tomó `conversion_account_registrations.created_at` en segundos Unix y se calculó el ID igual que en el emisor normal, con SHA-256 de `user_id:InitiateCheckout::provider_account_id`. Antes del envío CAPI se reservó la traza por ese ID con inserción que ignora duplicados. Se envió solo si la reserva fue nueva. La solicitud usó la URL pública y los datos del navegador guardados en el CTA. No se incluyó la IP histórica porque faltaba evidencia para verificarla.
+
+| Conversión | Alta original en Argentina | `event_time` | `event_id` |
+| --- | --- | --- | --- |
+| #161410 | 11/12/2026 21:17:13 | `1797034633` | `c8e1020aff5346ce195917f7ce33276df35307eafa2d4b631eaf0d8bf82d2394` |
+| #161482 | 11/12/2026 21:58:29 | `1797037109` | `7764136dceb208e66842daaf89af3236d62c86460d3f6813eeb68dec5a786c90` |
+
+Meta respondió HTTP 200 y `events_received = 1` por cada alta. La verificación en producción encontró una sola traza canónica por cuenta, vinculada a su conversión, y confirmó el ID y la hora del cuerpo registrado. La consulta de Conversiones devuelve `InitiateCheckout` como último evento de ambas filas. Una segunda verificación previa al envío encontró las dos trazas en `sent` y descartó reenviarlas.
+
+<details>
+<summary>Consulta de verificación en producción (solo lectura)</summary>
+
+```sql
+with targets as (
+  select c.id as conversion_id, c.internal_id, c.user_id, c.landing_id,
+    r.created_at as registered_at,
+    encode(sha256(convert_to(c.user_id::text || ':InitiateCheckout::' || r.provider_account_id::text, 'UTF8')), 'hex') as canonical_event_id
+  from public.conversions c
+  join public.conversion_account_registrations r
+    on r.user_id = c.user_id and r.landing_id = c.landing_id and r.promo_code = c.promo_code
+  where c.internal_id in (161410, 161482)
+)
+select t.internal_id, t.canonical_event_id,
+  floor(extract(epoch from t.registered_at))::bigint as original_event_time,
+  to_char(t.registered_at at time zone 'America/Argentina/Buenos_Aires', 'DD/MM/YYYY HH24:MI:SS') as alta_argentina,
+  (select count(*) from targets other where other.internal_id = t.internal_id) as matching_registrations,
+  (select count(*) from public.atrio_meta_journey_events e where e.event_id = t.canonical_event_id) as canonical_rows,
+  (select count(*) from public.atrio_meta_journey_events e where e.conversion_id = t.conversion_id and e.event_name = 'InitiateCheckout') as linked_rows,
+  e.event_time as saved_event_time, (e.request_payload #>> '{data,0,event_id}') = t.canonical_event_id as request_id_matches,
+  (e.request_payload #>> '{data,0,event_time}') = e.event_time::text as request_time_matches,
+  e.source_milestone, e.delivery_status, e.http_status, e.events_received
+from targets t
+left join public.atrio_meta_journey_events e on e.event_id = t.canonical_event_id
+  and e.user_id = t.user_id and e.landing_id = t.landing_id and e.conversion_id = t.conversion_id
+order by t.internal_id;
+```
+
+</details>
 
 ## Builder — Lead de WhatsApp omitido por origen quedaba en Contact
 
