@@ -13,6 +13,12 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder — demora al consultar el historial de Purchase
+
+**11/12/2026, Argentina.** La conversión #161185 se procesó diez minutos después de la carga. En los primeros tres intentos venció la consulta `purchase_account_history` y el cuarto completó el registro. El plan de la búsqueda anterior podía recorrer las compras del workspace antes de aplicar los filtros de jugador y gerencia.
+
+La migración `20261212023526_optimize_purchase_account_history_lookup` separa la búsqueda por usuario del casino de la búsqueda por teléfono que recupera compras históricas. Ambas usan índices existentes. La clasificación por campaña, el alcance por workspace, moneda y gerencia y los permisos de ejecución se conservan. La prueba de PostgreSQL compara los resultados de la función anterior y la nueva, incluidas las coincidencias históricas sin usuario, y comprueba los dos índices con parámetros. La migración queda pendiente de publicación.
+
 ## Builder y Clásica — alta confirmada sin InitiateCheckout
 
 **11/12/2026, Argentina.** Las conversiones #161410 y #161482 tenían alta confirmada, origen Meta Ads y el envío de InitiateCheckout habilitado. El trabajador usaba el origen interno de la preparación y el despachador salía antes de reservar la traza. En #161410 Atrio recibió el saludo automático. En #161482 también registró el primer mensaje humano en su hito independiente.
