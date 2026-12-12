@@ -121,6 +121,8 @@ function decryptContinuation(
   return claims;
 }
 
+const fallbackStartOrigin = "https://template7.internal";
+
 function sameSecret(supplied: string, expected: string): boolean {
   const left = Buffer.from(supplied);
   const right = Buffer.from(expected);
@@ -145,12 +147,13 @@ export async function handleTemplate7PreparationComplete(
     const data = await readJson(request, MAX_TOKEN_LENGTH + 128) as { token?: unknown };
     if (!data || typeof data !== "object" || typeof data.token !== "string") return json({ error: "invalid_request" }, 400);
     const claims = decryptClaims(data.token, env, now);
-    const headers = new Headers({ "Content-Type": "application/json", Origin: "https://template7.internal" });
+    const startOrigin = claims.landing_origin ?? fallbackStartOrigin;
+    const headers = new Headers({ "Content-Type": "application/json", Origin: startOrigin });
     for (const [field, value] of Object.entries(entryRequestTrace(request))) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));
     if (claims.client_ip) headers.set("X-Vercel-Forwarded-For", claims.client_ip);
-    const internalRequest = new Request("https://template7.internal/api/template7/start", {
+    const internalRequest = new Request(new URL("/api/template7/start", startOrigin), {
       method: "POST",
       headers,
       body: JSON.stringify(claims.payload),
@@ -196,12 +199,13 @@ export async function handleTemplate7PreparationAccount(
       ...entryRequestTrace(request, attemptId ? diagnosticContext : undefined),
       ...(earlyProof ? { request_id: randomUUID() } : {}),
     };
-    const headers = new Headers({ "Content-Type": "application/json", Origin: "https://template7.internal" });
+    const startOrigin = claims.landing_origin ?? fallbackStartOrigin;
+    const headers = new Headers({ "Content-Type": "application/json", Origin: startOrigin });
     for (const [field, value] of Object.entries(trace)) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));
     if (claims.client_ip) headers.set("X-Vercel-Forwarded-For", claims.client_ip);
-    const internalRequest = new Request("https://template7.internal/api/template7/start", {
+    const internalRequest = new Request(new URL("/api/template7/start", startOrigin), {
       method: "POST",
       headers,
       body: JSON.stringify(claims.payload),

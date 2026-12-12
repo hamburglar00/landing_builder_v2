@@ -24,6 +24,7 @@ export type PreparationClaims = {
   payload: StartRequest;
   identity: ClientIdentity;
   client_ip: string | null;
+  landing_origin?: string;
   early_account_attempt?: string;
   password_return_url?: string;
 };
@@ -97,6 +98,10 @@ export function encryptClaims(claims: PreparationClaims, env: PreparationEnviron
   return [TOKEN_VERSION, iv.toString("base64url"), ciphertext.toString("base64url"), cipher.getAuthTag().toString("base64url")].join(".");
 }
 
+function isPublicLandingOrigin(value: unknown): value is string {
+  return value === "https://mkt.panelbotadmin.com" || value === "https://landing.panelbotadmin.com";
+}
+
 export function decryptClaims(token: string, env: PreparationEnvironment, now: number): PreparationClaims {
   if (!token || token.length > MAX_TOKEN_LENGTH) throw new Error("invalid token");
   const [version, encodedIv, encodedCiphertext, encodedTag, extra] = token.split(".");
@@ -117,6 +122,7 @@ export function decryptClaims(token: string, env: PreparationEnvironment, now: n
       claims.expires_at - claims.issued_at !== TOKEN_TTL_SECONDS ||
       !parseTemplate7StartPayload(claims.payload) ||
       !claims.identity || !isDeviceId(claims.identity.deviceId) || typeof claims.identity.needsCookie !== "boolean" ||
+      (claims.landing_origin !== undefined && !isPublicLandingOrigin(claims.landing_origin)) ||
       (claims.early_account_attempt !== undefined && !isDeviceId(claims.early_account_attempt)) ||
       Reflect.get(claims, "demo_requested") === true ||
       (claims.client_ip !== null && !isIP(claims.client_ip))) {
@@ -170,6 +176,9 @@ export async function handleTemplate7Prepare(
       ? candidate : undefined;
     const passwordReturnUrl = !payload.player_password && !payload.card_index
       ? passwordReturnLanding(request, payload.landing_slug, classic) : undefined;
+    // The serving URL is authenticated by the preparation. Ignore forwarded
+    // origins, Referer, and arbitrary fields in the browser payload.
+    const landingOrigin = new URL(request.url).origin;
     const issuedAt = Math.floor(now / 1000);
     const token = encryptClaims({
       version: 1,
@@ -178,6 +187,7 @@ export async function handleTemplate7Prepare(
       payload,
       identity,
       client_ip: clientIp(request),
+      ...(isPublicLandingOrigin(landingOrigin) ? { landing_origin: landingOrigin } : {}),
       ...(earlyAttempt ? { early_account_attempt: earlyAttempt } : {}),
       ...(passwordReturnUrl ? { password_return_url: passwordReturnUrl } : {}),
     }, env);
