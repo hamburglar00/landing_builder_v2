@@ -6,6 +6,8 @@ export const ENTRY_FUNNEL_EVENTS = [
   "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded",
   "iframe_loaded", "chat_bootstrap_ready", "welcome_ready", "wallet_ready",
   "chat_usable", "chat_ready", "entry_error", "visibility_hidden", "resumed", "stage_timing", "casino_account_ready", "entry_retry", "attempt_started", "cta_available", "outbound_requested", "credentials_visible", "continue_clicked", "access_ready",
+  "wa_cta_tapped", "wa_form_opened", "wa_form_submitted", "wa_form_skipped", "wa_form_invalid",
+  "wa_name_focus", "wa_name_valid", "wa_phone_focus", "wa_phone_valid", "wa_email_focus", "wa_email_valid",
 ] as const;
 export const ENTRY_FUNNEL_PHASES = [
   "phone_owner", "phone_plan", "phone_cache", "phone_select", "phone_total",

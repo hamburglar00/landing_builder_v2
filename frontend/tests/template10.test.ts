@@ -173,9 +173,11 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
       const browser = await browserType.launch();
       try {
         for (const classic of [false, true]) for (const pixelEnabled of [true, false]) {
+          const pilot = pixelEnabled;
           const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
           const config = {
             ...landingConfig,
+            whatsappPilotDiagnostics: pilot,
             // Previously published configs may still have the pre-WhatsApp modal enabled.
             leadCapture: { ...landingConfig.leadCapture!, enabled: true },
             tracking: { ...landingConfig.tracking, sendContactPixel: pixelEnabled },
@@ -185,6 +187,7 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
             : renderPublicLandingHtml({ slug: "fixture", config });
           const errors: string[] = [];
           const requests: string[] = [];
+          const diagnostics: string[] = [];
           const pixel: Array<{ pixel: string; event: string; eventId?: string }> = [];
           page.on("pageerror", error => errors.push(error.message));
           await page.exposeFunction("recordFixturePixel", (call: typeof pixel[number]) => { pixel.push(call); });
@@ -219,6 +222,8 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
               const batch = validateEntryFunnelBatch(route.request().postDataJSON());
               requests.push(`entry batch: ${batch?.events.map(event => event.name).join(", ") ?? "invalid"}`);
               if (!batch) return route.fulfill({ status: 400, json: { accepted: false, reason: "invalid_batch" } });
+              diagnostics.push(...batch.events.map(event => event.name));
+              assert.doesNotMatch(JSON.stringify(batch), /fixture-private@example\.invalid/);
               return route.fulfill({ json: { accepted: true, event_ids: batch.events.map(event => event.id) } });
             }
             if (url.pathname === "/public-assets/template9/bet30_logo.webp") {
@@ -247,6 +252,7 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
           const email = page.getByRole("textbox", { name: "Email (opcional)" });
           assert.equal(await email.isVisible(), true);
           assert.equal(await email.getAttribute("required"), null);
+          await email.fill("fixture-private@example.invalid");
           const [destination, contact, diagnostic] = await Promise.all([
             page.waitForRequest(request => new URL(request.url()).hostname === "wa.me", { timeout: 8000 }),
             page.waitForRequest(request => request.url().endsWith("/api/track") && request.postDataJSON()?.payload?.event_name === "Contact", { timeout: 8000 }),
@@ -270,6 +276,9 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
           const batch = validateEntryFunnelBatch(diagnostic.postDataJSON());
           assert.equal(batch?.template, 10);
           assert.equal(batch.events.find(event => event.name === "cta_clicked")?.engine, classic ? "classic" : "constructor");
+          for (const name of ["wa_email_focus", "wa_email_valid", "wa_cta_tapped"]) {
+            assert.equal(diagnostics.includes(name), pilot, name);
+          }
           assert.deepEqual(errors, []);
           await page.close();
         }

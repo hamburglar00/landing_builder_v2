@@ -6,6 +6,7 @@ export function installEntryFunnel(config: {
   navigationKind?: "preparation" | "gateway"; landingId?: string; template?: number; entryTemplate?: number; template8?: boolean; targetProvider?: string; skinCode?: string;
   telemetry?: EntryFunnelProvenance; componentRelease?: string; diagnosticProof?: () => string | undefined;
   apiBase?: string;
+  whatsappPilotDiagnostics?: boolean;
 }, suppliedContext?: EntryFunnelContext, endpoint = "/api/entry-funnel"): EntryFunnelClient | undefined {
   const browser = window as typeof window & { __entryFunnel?: EntryFunnelClient; __ENTRY_FUNNEL_NAVIGATION__?: { id: string; started_at: number }; __ENTRY_FUNNEL_METADATA__?: EntryFunnelProvenance; __ENTRY_FUNNEL_EARLY__?: { started_at?: number; context?: EntryFunnelContext; timings?: string[]; events?: Array<{ name: string; at: number; id?: string; error_code?: string; navigation_id?: string; navigation_started_at?: number; attempt_id?: string; attempt_number?: number }> } };
   if (browser.__entryFunnel) {
@@ -43,6 +44,10 @@ export function installEntryFunnel(config: {
   const allowed = ["navigation_started", "phone_at_click", "phone_wait_completed", "wallet_result", "welcome_visible", "wallet_visible", "wallet_copy_ready", "early_bank_visible", "early_bank_copied", "safari_open_attempt", "external_browser_arrived", "telemetry_loss", "page_visible", "form_visible", "name_focus", "name_started", "name_valid", "skin_selected", "cta_clicked", "destination_ready", "account_ready", "login_confirmed", "gateway_loaded", "iframe_loaded", "chat_bootstrap_ready", "welcome_ready", "wallet_ready", "chat_usable", "chat_ready", "entry_error", "visibility_hidden", "resumed", "stage_timing", "casino_account_ready", "entry_retry", "attempt_started", "cta_available", "outbound_requested", "credentials_visible", "continue_clicked", "access_ready"];
   const whatsappStages = ["whatsapp_field_visible", "whatsapp_field_focus", "whatsapp_field_started", "whatsapp_form_submitted"];
   if (!suppliedContext && [7, 9].includes(Number(template)) && (metadata.engine === "constructor" || metadata.engine === "classic")) allowed.push(...whatsappStages);
+  if (!suppliedContext && config.whatsappPilotDiagnostics === true && [1, 2, 3, 4, 5, 6, 10].includes(Number(template))) {
+    allowed.push("wa_cta_tapped", "wa_form_opened", "wa_form_submitted", "wa_form_skipped", "wa_form_invalid",
+      "wa_name_focus", "wa_name_valid", "wa_phone_focus", "wa_phone_valid", "wa_email_focus", "wa_email_valid");
+  }
   const provisionDetails = ["manager_lookup", "provider_configuration", "manager_authentication", "player_create"];
   const phases = [...provisionDetails, "phone_owner", "phone_plan", "phone_cache", "phone_select", "phone_total", "landing_dns", "landing_connect", "landing_tls", "landing_ttfb", "landing_download", "landing_navigation",
     "gateway_dns", "gateway_connect", "gateway_tls", "gateway_ttfb", "gateway_download", "gateway_navigation",

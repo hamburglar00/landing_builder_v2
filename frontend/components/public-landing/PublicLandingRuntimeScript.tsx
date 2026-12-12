@@ -83,6 +83,7 @@ export function buildRuntimeConfig({ slug, config, engine = 'constructor', apiBa
     automaticLandingSelection: engine === 'classic',
     landingId: config.id,
     landingName: config.name,
+    ...(config.whatsappPilotDiagnostics === true ? { whatsappPilotDiagnostics: true } : {}),
     pixelId: String(config.tracking?.pixelId || "").trim(),
     storageNamespace: `landing-builder:${String(config.tracking?.pixelId || "").replace(/\D+/g, "") || "no-pixel"}:${slug}`,
     postUrl: config.tracking?.postUrl || "",
@@ -449,6 +450,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       function initInlineEmail() {
         var input = document.querySelector("[data-inline-email-input]");
         if (!input) return;
+        observePilotField(input, "email");
         input.addEventListener("input", function () {
           var error = document.querySelector("[data-inline-email-error]");
           if (error) error.textContent = "";
@@ -1272,10 +1274,41 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         pendingLeadCaptureButton = null;
       }
 
+      function pilotStage(name, details) {
+        if (cfg.whatsappPilotDiagnostics === true && !isAtrioDestination()) {
+          window.__entryFunnel?.emit(name, details);
+        }
+      }
+
+      function validPilotField(kind, value) {
+        if (kind === "email") return value.length <= 254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(value);
+        if (kind === "phone") return Boolean(normalizePhone(value, cfg.phoneCountryCode));
+        return Boolean(value);
+      }
+
+      function observePilotField(input, kind) {
+        if (cfg.whatsappPilotDiagnostics !== true) return;
+        input.addEventListener("focus", function () { pilotStage("wa_" + kind + "_focus"); }, { once: true });
+        function recordValid() {
+          if (!validPilotField(kind, input.value.trim())) return;
+          pilotStage("wa_" + kind + "_valid");
+          input.removeEventListener("input", recordValid);
+          input.removeEventListener("blur", recordValid);
+        }
+        input.addEventListener("input", recordValid);
+        input.addEventListener("blur", recordValid);
+      }
+
       function continueAfterLeadCapture(capture) {
         var button = pendingLeadCaptureButton;
         closeLeadCaptureModal();
-        if (button) processCtaClick(button, capture || null);
+        if (!button) return;
+        pilotStage(capture ? "wa_form_submitted" : "wa_form_skipped");
+        if (capture && cfg.whatsappPilotDiagnostics === true &&
+            ["phone", "email"].some(function (kind) { return capture[kind] && !validPilotField(kind, capture[kind]); })) {
+          pilotStage("wa_form_invalid");
+        }
+        processCtaClick(button, capture || null);
       }
 
       function createLeadCaptureInput(name, label, type, autocomplete) {
@@ -1288,6 +1321,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         input.setAttribute("aria-label", label);
         input.placeholder = label;
         input.className = "public-lead-capture__input";
+        observePilotField(input, name === "firstName" || name === "lastName" ? "name" : name);
         wrapper.appendChild(input);
         return wrapper;
       }
@@ -1384,6 +1418,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         var modalEmail = leadCaptureModal.querySelector('input[name="email"]');
         if (modalEmail && cfg.emailCapture && cfg.emailCapture.enabled === true) modalEmail.value = inlineEmail;
         leadCaptureModal.hidden = false;
+        pilotStage("wa_form_opened");
         document.body.classList.add("public-lead-capture-open");
         window.setTimeout(function () {
           var first = leadCaptureModal.querySelector("input, button");
@@ -1393,6 +1428,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
       function handleCtaClick(button) {
         if (clickLocked || button.disabled) return;
+        pilotStage("wa_cta_tapped");
         if (cfg.template === 7) {
           var nameInput = document.querySelector("[data-template7-name]");
           var whatsappInput = document.querySelector("[data-template7-whatsapp]");
@@ -1423,6 +1459,10 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
       function processCtaClick(button, leadCaptureValues) {
         if (clickLocked || button.disabled) return;
+        if (cfg.whatsappPilotDiagnostics === true && !isAtrioDestination()) {
+          window.__entryFunnel?.beginAttempt();
+          pilotStage("cta_clicked");
+        }
         if (cfg.template === 7 && !String(leadCaptureValues && leadCaptureValues.firstName || "").trim()) return;
         if (cfg.template === 7 && window.__entryFunnel) {
           if (!window.__T7_EARLY_CTA_RECORDED__) window.__entryFunnel.emit("cta_clicked");
