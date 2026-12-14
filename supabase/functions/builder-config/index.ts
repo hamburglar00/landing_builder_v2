@@ -4,8 +4,8 @@ import { targetProviderForTemplate7 } from "./provider.ts";
 import { publicSkinCode } from "./skin.ts";
 import { resolveEffectiveLandingConfig } from "../_shared/effective-landing-config.ts";
 import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../_shared/landing-template.ts";
-import { normalizeLandingMetaMatrix } from "../_shared/landing-meta-matrix.ts";
-import { usesWhatsAppLandingPilot, WHATSAPP_LANDING_PILOT_OWNER } from "../_shared/whatsapp-landing-pilot.ts";
+import { normalizeLandingMetaMatrix, publicLandingMetaRules } from "../_shared/landing-meta-matrix.ts";
+import { template11CredentialsCopy, usesWhatsAppLandingPilot, WHATSAPP_LANDING_PILOT_OWNER } from "../_shared/whatsapp-landing-pilot.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -282,14 +282,14 @@ Deno.serve(async (req) => {
         whatsappPilotDiagnostics: usesWhatsAppLandingPilot(data.user_id, publishedTemplate, storedConfig),
         ...(isTemplate11 ? { content: {
           ...(isRecord(cfg.content) ? cfg.content : {}),
-          template11WhatsappCta: typeof storedConfig.template11WhatsappCta === "string" ? storedConfig.template11WhatsappCta.trim().slice(0, 64) : "",
+          ...template11CredentialsCopy(storedConfig),
         } } : {}),
         entryExperimentMask: publishedTemplate === 9 ? cfg.entryExperimentMask ?? 0 : 0,
         workspaceCurrency,
         tracking: {
           ...tracking,
           metaMatrix: usesWhatsAppLandingPilot(data.user_id, publishedTemplate, storedConfig)
-            ? normalizeLandingMetaMatrix(storedConfig.metaMatrix ?? tracking.metaMatrix, publishedTemplate) : undefined,
+            ? publicLandingMetaRules(normalizeLandingMetaMatrix(storedConfig.metaMatrix ?? tracking.metaMatrix, publishedTemplate)) : undefined,
           ctaDestination: usesAtrio ? "atrio" : [10, 11].includes(publishedTemplate) ? "whatsapp" : tracking.ctaDestination,
           ...brandTrackingForTemplate(publishedTemplate, rawConfig, tracking.skin_code),
           postUrl: effectivePostUrl,
@@ -420,7 +420,7 @@ Deno.serve(async (req) => {
       tracking: {
         pixelId: data.pixel_id ?? "",
         metaMatrix: usesWhatsAppLandingPilot(data.user_id, templateNumber, storedConfig)
-          ? normalizeLandingMetaMatrix(storedConfig.metaMatrix, templateNumber) : undefined,
+          ? publicLandingMetaRules(normalizeLandingMetaMatrix(storedConfig.metaMatrix, templateNumber)) : undefined,
         postUrl: effectivePostUrl,
         landingTag: data.landing_tag ?? "",
         ctaDestination: usesAtrio || (templateNumber !== 10 && themeWithHex.ctaDestination === "atrio") ? "atrio" : "whatsapp",

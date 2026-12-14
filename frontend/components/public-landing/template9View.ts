@@ -1,6 +1,7 @@
 import { getTemplate9Brand, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE, TEMPLATE9_DEFAULTS, template9Style } from "../../lib/landing/template9";
 import type { PublicLandingConfig } from "./types";
 import { template9LegalLinks } from "./template9Legal";
+import { template11CredentialsCopy } from "../../../supabase/functions/_shared/whatsapp-landing-pilot";
 
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -25,11 +26,13 @@ export function renderTemplate9View(config: PublicLandingConfig, preview: boolea
   const continuity = !isWhatsapp && preview !== "gallery";
   const phone = config.template7Capture?.whatsapp ? '<label class="template9__phone-label" for="template9-whatsapp">WhatsApp (opcional)</label><input id="template9-whatsapp" data-template7-whatsapp type="tel" name="phone" autocomplete="tel-national" inputmode="tel" enterkeyhint="go" maxlength="32" placeholder="Ej.: 11 0000-0000">' : "";
   const phoneWarning = phone ? '<p data-template7-phone-warning role="status" hidden></p>' : "";
-  const account = isTemplate11 ? `<section data-template11-credentials hidden aria-labelledby="template11-ready">
-    <h2 id="template11-ready" tabindex="-1">¡Cuenta creada!</h2>
+  const credentials = isTemplate11 ? template11CredentialsCopy(config.content) : null;
+  const account = credentials ? `<section data-template11-credentials hidden aria-labelledby="template11-ready">
+    <h2 id="template11-ready" tabindex="-1">${escape(credentials.template11CredentialsTitle)}</h2>
     <div class="template11__credential"><label for="template11-user">Usuario</label><input id="template11-user" readonly autocapitalize="off"><button type="button" data-template11-copy="template11-user" aria-label="Copiar usuario">Copiar</button></div>
     <div class="template11__credential"><label for="template11-password">Clave</label><input id="template11-password" readonly autocomplete="off"><button type="button" data-template11-copy="template11-password" aria-label="Copiar clave">Copiar</button></div>
-    <a class="template9__cta" data-template11-whatsapp rel="noreferrer noopener" referrerpolicy="no-referrer" target="_blank">${escape(config.content?.template11WhatsappCta?.trim() || "Ir a WhatsApp")}</a>
+    <a class="template9__cta" data-template11-whatsapp rel="noreferrer noopener" referrerpolicy="no-referrer" target="_blank">${escape(credentials.template11WhatsappCta)}</a>
+    <p class="template9__subtitle template11__help">${escape(credentials.template11CredentialsHelp)}</p>
   </section>` : "";
   const action = isWhatsapp
     ? `${email}<button type="button" class="template9__cta" data-public-landing-cta data-public-landing-rest-label="${escape(cta)}" data-public-landing-loading-label="Abriendo WhatsApp…" data-public-landing-disabled-label="Sin número disponible"${preview ? " disabled" : ""}><span data-public-landing-cta-label>${escape(cta)}</span></button>`

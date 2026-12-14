@@ -103,6 +103,7 @@ export const TEMPLATE9_CSS = `
 /* The form and the gateway use the same geometry, including the optional row. */
 .template9--continuity{--t9-field-size:54px;--t9-row-gap:32px;--t9-action-size:60px}
 .template9--continuity .template9__card{animation:none}
+.template9 [data-template11-credentials] .template11__help{margin:10px 0 0;font-size:13px}
 .template9--continuity .template9__subtitle{min-block-size:1.4em}
 .template9--continuity .template9__phone-slot{display:flex;flex-direction:column;justify-content:flex-end;min-height:calc(var(--t9-field-size) + var(--t9-row-gap))}
 .template9--continuity .template9__phone-label{margin:0 0 6px}

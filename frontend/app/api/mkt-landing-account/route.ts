@@ -12,10 +12,13 @@ export const runtime = "nodejs";
 
 type Attempt = {
   id: string; landingId: string; phone: string; phoneId: number; managerId: number;
-  agencyId: number; promoCode: string; expires: number;
+  agencyId: number; promoCode: string; expires: number; renewUntil: number;
   accountTracking?: { pixel: string; rules: Partial<Record<LandingAccountMilestone, LandingMetaRule>> };
 };
 const accountMilestones = ["account_created", "whatsapp_click"] as const;
+const assignmentTtlMs = 12 * 60 * 60_000;
+// Keep the original 24-hour lifetime, within the WhatsApp binding window.
+const attemptTtlMs = 24 * 60 * 60_000;
 const classicOrigin = "https://landing.panelbotadmin.com";
 const pilotOrigin = "https://mkt.panelbotadmin.com";
 const digits = (value: unknown) => String(value ?? "").replace(/\D+/g, "");
@@ -55,7 +58,7 @@ function open(token: unknown, secret: string): Attempt | null {
   const bytes = Buffer.from(signature, "base64url");
   if (bytes.length !== expected.length || !timingSafeEqual(bytes, expected)) return null;
   const attempt = JSON.parse(Buffer.from(value, "base64url").toString()) as Attempt;
-  return attempt.expires > Date.now() ? attempt : null;
+  return { ...attempt, renewUntil: attempt.renewUntil ?? attempt.expires };
 }
 
 export async function POST(request: Request) {
@@ -74,13 +77,29 @@ export async function POST(request: Request) {
     if (warmup && !await allowBootstrap(request)) return failure(429);
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SERVICE_ROLE_KEY;
     const supabaseOrigin = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (!serviceKey || !supabaseOrigin) return failure(503);
+    const assignmentSecret = process.env.TEMPLATE11_ASSIGNMENT_HMAC_KEY;
+    if (!serviceKey || !supabaseOrigin || !assignmentSecret || assignmentSecret.length < 32 || assignmentSecret === serviceKey) return failure(503);
     const db = createClient(supabaseOrigin, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: landing, error } = await db.from("landings").select("id,name,landing_tag,config,landing_config,user_id,pixel_id,workspace_currency")
       .eq("name", input.slug).eq("user_id", WHATSAPP_LANDING_PILOT_OWNER).maybeSingle();
     if (error) return failure(503);
     if (!landing || landing.config?.template !== "template11" || Number(landing.landing_config?.layout?.template) !== 11) return failure(404);
+    const now = Date.now();
+    // Existing pre-pilot proofs may be exchanged within their original lifetime.
+    // They cannot authorize creation or milestones until re-signed.
+    const currentAttempt = open(input.assignment, assignmentSecret);
+    const attempt = currentAttempt ?? (warmup ? open(input.assignment, serviceKey) : null);
     if (warmup) {
+      if (input.assignment !== undefined && (!attempt || attempt.landingId !== landing.id ||
+          attempt.accountTracking || attempt.renewUntil <= now)) return failure(409, "assignment_invalid");
+      // Expiration alone says nothing about the previous provider attempt.
+      // Renew its proof for the same destination. Only a definitive rejection
+      // from API2 causes the browser to ask for a different destination.
+      if (attempt && (!currentAttempt || input.refresh !== "destination_changed")) {
+        const renewed = { ...attempt, expires: Math.min(now + assignmentTtlMs, attempt.renewUntil) };
+        return reply(origin, { phone: renewed.phone, phoneId: renewed.phoneId, promoCode: renewed.promoCode, eventId: renewed.id,
+          assignment: seal(renewed, assignmentSecret), expires: renewed.expires });
+      }
       const { data: destination, error: selectionError } = await db.rpc("get_phone_for_landing", {
         p_landing_name: landing.name, p_create_reservation: false,
       });
@@ -95,14 +114,19 @@ export async function POST(request: Request) {
       if (lineError) return failure(503);
       if (!line || digits(line.phone) !== phone || !positive(line.pbadmin_manager_id)) return failure(409);
       const tag = String(landing.landing_tag || "lp").toLowerCase().replace(/[^a-z\d]/g, "").slice(0, 40) || "lp";
-      const attempt = { id: randomUUID(), landingId: landing.id, phone, phoneId, managerId: Number(line.pbadmin_manager_id),
-        agencyId, promoCode: tag + "-" + randomBytes(6).toString("hex"), expires: Date.now() + 86_400_000 };
-      return reply(origin, { phone, phoneId, gerencia: destination.gerencia, promoCode: attempt.promoCode, eventId: attempt.id,
-        assignment: seal(attempt, serviceKey), expires: attempt.expires });
+      const renewUntil = attempt?.renewUntil ?? now + attemptTtlMs;
+      const selected: Attempt = {
+        id: attempt?.id ?? randomUUID(), landingId: landing.id, phone, phoneId, managerId: Number(line.pbadmin_manager_id),
+        agencyId, promoCode: attempt?.promoCode ?? tag + "-" + randomBytes(6).toString("hex"),
+        expires: Math.min(now + assignmentTtlMs, renewUntil), renewUntil,
+      };
+      return reply(origin, { phone, phoneId, gerencia: destination.gerencia, promoCode: selected.promoCode, eventId: selected.id,
+        assignment: seal(selected, assignmentSecret), expires: selected.expires });
     }
-    const attempt = open(input.assignment, serviceKey);
-    if (!attempt || attempt.landingId !== landing.id)
+    if (!attempt || attempt.landingId !== landing.id) return failure(422, "assignment_invalid");
+    if (attempt.expires <= now)
       return input.action === "create" ? failure(409, "assignment_expired") : failure(422);
+    if (input.action === "create" && attempt.accountTracking) return failure(422, "assignment_invalid");
     if (input.action === "milestone") {
       const milestone = accountMilestones.find(key => key === input.milestone);
       const rule = milestone && attempt.accountTracking?.rules[milestone];
@@ -128,10 +152,12 @@ export async function POST(request: Request) {
     if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) return failure(422);
     if (!await allowMktLandingCreate(request, attempt.agencyId, attempt.id)) return failure(429);
     if (!process.env.API2_API_KEY || !process.env.API2_API_SECRET) return failure(503);
+    const formPhone = landing.landing_config?.template7Capture?.whatsapp === true &&
+      typeof input.phone === "string" && /^\+?[1-9]\d{6,14}$/.test(input.phone) ? digits(input.phone) : undefined;
     const endpoint = new URL("/api/v1/bot/mkt/landing/managers/" + attempt.managerId + "/accounts", configuredOrigin(process.env.API2_ORIGIN));
     const result = await fetch(endpoint, { method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(26_000),
       headers: { "Content-Type": "application/json", apikey: process.env.API2_API_KEY, apisecret: process.env.API2_API_SECRET },
-      body: JSON.stringify({ name, agency_id: attempt.agencyId, destination: attempt.phone, promo_code: attempt.promoCode, attempt_id: attempt.id }),
+      body: JSON.stringify({ name, agency_id: attempt.agencyId, destination: attempt.phone, promo_code: attempt.promoCode, attempt_id: attempt.id, form_phone: formPhone }),
     });
     if (result.status === 409) {
       const rejection = await result.json().catch(() => null);
@@ -151,7 +177,7 @@ export async function POST(request: Request) {
       if (settings?.send_atrio_initiate_checkout) rules.account_created = { event: "InitiateCheckout", pixel: false, capi: true };
     }
     const tracking = /^\d{5,25}$/.test(pixel) && (rules.account_created || rules.whatsapp_click) ? {
-      assignment: seal({ ...attempt, accountTracking: { pixel, rules } }, serviceKey),
+      assignment: seal({ ...attempt, expires: attempt.renewUntil, accountTracking: { pixel, rules } }, assignmentSecret),
       pixel,
       events: Object.fromEntries(accountMilestones.flatMap(key => {
         const rule = rules[key];

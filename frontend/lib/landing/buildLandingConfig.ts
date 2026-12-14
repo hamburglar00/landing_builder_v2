@@ -7,6 +7,7 @@ import { buildOptimizedImageUrl, buildResponsiveImageSet } from "./imageUrl";
 import { normalizeTemplate6Cover, TEMPLATE6_CARD_COUNT, template6Lines } from "./template6";
 import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../../../supabase/functions/_shared/landing-template";
 import { normalizeLandingMetaMatrix } from "../../../supabase/functions/_shared/landing-meta-matrix";
+import { template11CredentialsCopy } from "../../../supabase/functions/_shared/whatsapp-landing-pilot";
 
 function phoneCountryCodeForWorkspace(
   workspaceCurrency: LandingWorkspaceCurrency,
@@ -254,7 +255,7 @@ export function buildLandingConfig({
         ? { skin_code: config.multiSkinCode }
         : {}),
       atrioRedirectUrl: config.atrioRedirectUrl.trim(),
-      metaMatrix: normalizeLandingMetaMatrix(config.metaMatrix, templateNumber),
+      metaMatrix: normalizeLandingMetaMatrix(config.metaMatrix, templateNumber, pixelId.trim()),
       atrioClientId: (config.atrioClientId ?? "").trim(),
       atrioId: (config.atrioId ?? "").trim(),
       atrioSlug: (config.atrioSlug ?? "").trim(),
@@ -290,7 +291,7 @@ export function buildLandingConfig({
         themeWithHex.footerBadgeLine3,
       ],
       ctaText: effectiveCtaText,
-      ...(templateNumber === 11 ? { template11WhatsappCta: config.template11WhatsappCta?.trim().slice(0, 64) || "Ir a WhatsApp" } : {}),
+      ...(templateNumber === 11 ? template11CredentialsCopy({ ...config }) : {}),
       template4: {
         profileImageUrl: themeWithHex.template4Chat?.profileImageUrl || "",
         backgroundImageUrl: themeWithHex.template4Chat?.backgroundImageUrl || "",

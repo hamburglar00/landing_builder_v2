@@ -143,6 +143,8 @@ export interface LandingTemplate8CoverConfig extends Omit<LandingTemplate6CoverC
  */
 export interface LandingThemeConfig {
   template11WhatsappCta?: string;
+  template11CredentialsTitle?: string;
+  template11CredentialsHelp?: string;
   metaMatrix?: import("../../../supabase/functions/_shared/landing-meta-matrix").LandingMetaMatrix;
   marketCountry: LandingMarketCountry;
   backgroundMode: BackgroundMode;

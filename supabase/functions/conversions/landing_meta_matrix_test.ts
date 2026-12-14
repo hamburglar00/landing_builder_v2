@@ -1,10 +1,14 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { WHATSAPP_LANDING_PILOT_OWNER } from "../_shared/whatsapp-landing-pilot.ts";
 import {
-  landingMetaPurchaseRule, normalizeLandingMetaMatrix, publishedLandingMetaMatrix, type LandingMetaMatrix,
+  landingMetaPurchaseRule, normalizeLandingMetaMatrix, publishedLandingMetaMatrix, publicLandingMetaRules,
+  scopedLandingPurchaseOptions, snapshotLandingMetaMatrix, type LandingMetaMatrix,
 } from "../_shared/landing-meta-matrix.ts";
 import { capiEventStorage, freezeLandingCtaEvent, landingCtaCapiEnabled, landingCtaStoragePatch, serializeLandingCtaCapture } from "./landing_cta_event.ts";
-import { buildFakeConversionRow, buildMetaRequest } from "./shared.ts";
+import {
+  buildFakeConversionRow, buildMetaRequest, resolvePurchaseCapiMinimumDecision, resolvePurchaseMilestoneDelivery,
+  resolveRepeatPurchaseCapiWindowDecision,
+} from "./shared.ts";
 
 const owner = WHATSAPP_LANDING_PILOT_OWNER;
 const pixel = "10000000000";
@@ -63,4 +67,56 @@ Deno.test("purchase overrides preserve the commercial classification and legacy 
   });
   assertEquals(capiEventStorage("Purchase", { purchase_type: "repeat" }).eventName, "Purchase");
   assertEquals(capiEventStorage("Contact", {}).eventName, "Contact");
+});
+
+Deno.test("landing Purchase options are frozen server-side and bound to the pilot, template and pixel", () => {
+  const purchaseOptions = {
+    pixelId: pixel, currency: "ARS", include_purchase_type_capi: true,
+    send_first_purchase_capi: false, send_repeat_purchase_capi: true,
+    repeat_purchase_capi_window_days: null, repeat_purchase_capi_calendar_timezone: "America/Argentina/Buenos_Aires",
+    purchase_capi_min_amount_enabled: true, purchase_capi_min_amount: 1200.5,
+  };
+  const published = { ...landing, tracking: { ...landing.tracking, metaMatrix: { purchaseOptions } } };
+  const frozen = publishedLandingMetaMatrix(owner, published);
+  assertEquals(frozen?.purchaseOptions, { ...purchaseOptions, send_first_purchase_capi: true });
+  const row = { user_id: owner, landing_meta_matrix: frozen };
+  const snapshot = snapshotLandingMetaMatrix(row);
+  assertEquals(snapshot?.purchaseOptions, frozen?.purchaseOptions);
+  assertEquals(scopedLandingPurchaseOptions({ ...row, landing_meta_matrix: snapshot }, pixel), frozen?.purchaseOptions);
+  assertEquals(publicLandingMetaRules(frozen), undefined);
+  assertEquals(scopedLandingPurchaseOptions({ ...row, user_id: "other" }, pixel), undefined);
+  assertEquals(scopedLandingPurchaseOptions(row, "20000000000"), undefined);
+  assertEquals(publishedLandingMetaMatrix(owner, { ...published, tracking: { ...published.tracking, pixelId: "20000000000" } }), undefined);
+  assertEquals(publishedLandingMetaMatrix(owner, { ...published, layout: { template: 9 } }), undefined);
+  for (const invalid of [
+    { repeat_purchase_capi_calendar_timezone: "invalid/zone" },
+    { repeat_purchase_capi_window_days: 7 },
+    { purchase_capi_min_amount: -1 },
+  ]) {
+    assertEquals(normalizeLandingMetaMatrix({ purchaseOptions: { ...purchaseOptions, ...invalid } }, 11, pixel), undefined);
+  }
+});
+
+Deno.test("Purchase master, milestone switch, first/repeat, window and currency are honored together", () => {
+  const config = {
+    send_purchase_capi: false, include_purchase_type_capi: true,
+    send_first_purchase_capi: true, send_repeat_purchase_capi: false,
+  };
+  assertEquals(resolvePurchaseMilestoneDelivery(config, "repeat", true, false).enabled, true);
+  assertEquals(resolvePurchaseMilestoneDelivery(config, "repeat", true, true).enabled, false);
+  assertEquals(resolvePurchaseMilestoneDelivery(config, "first", true, true).enabled, true);
+  assertEquals(resolvePurchaseMilestoneDelivery(config, "first", undefined, true).enabled, false);
+  assertEquals(resolvePurchaseMilestoneDelivery({ ...config, send_purchase_capi: true }, "first", false, true).enabled, false);
+  const standard = resolvePurchaseMilestoneDelivery({ ...config, include_purchase_type_capi: false }, "repeat", true, true);
+  assertEquals([standard.enabled, standard.includePurchaseType], [true, false]);
+
+  const first = Date.parse("2026-12-13T18:00:00Z") / 1000;
+  const midnight = Date.parse("2026-12-14T03:00:00Z") / 1000;
+  const zone = "America/Argentina/Buenos_Aires";
+  assertEquals(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight - 1, zone).enabled, true);
+  assertEquals(resolveRepeatPurchaseCapiWindowDecision(null, first, midnight, zone).enabled, false);
+  const minimum = { meta_currency: "ARS", purchase_capi_min_amount_enabled: true, purchase_capi_min_amount: 1200.50 };
+  assertEquals(resolvePurchaseCapiMinimumDecision(minimum, 1200, "ARS").enabled, false);
+  assertEquals(resolvePurchaseCapiMinimumDecision(minimum, 1200.50, "ARS").enabled, true);
+  assertEquals(resolvePurchaseCapiMinimumDecision(minimum, 100, "PYG").enabled, true);
 });

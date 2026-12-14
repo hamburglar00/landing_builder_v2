@@ -19,8 +19,8 @@ import {
   normalizeCurrencyCode,
   normalizePurchaseAmount,
   preparePurchaseCustomDataForMeta,
-  resolvePurchaseCapiDecision,
-  resolvePurchaseCapiMinimumDecision,
+  resolvePurchaseMilestoneDelivery,
+  resolveLandingPurchaseMinimum,
   resolvePurchaseCapiRoute,
   resolveRepeatPurchaseCapiWindowDecision,
   repeatWindowRejection,
@@ -33,7 +33,7 @@ import {
 import { workspaceCapiEnabled, WORKSPACE_CAPI_DISABLED_STATUS } from "../conversions/workspace_capi.ts";
 import { resolvePurchaseEventSourceUrl, sourceUrlFromPayload } from "../conversions/purchase_source_url.ts";
 import { landingCtaCapiEnabled, capiEventStorage, frozenLandingCtaEvent } from "../conversions/landing_cta_event.ts";
-import { landingMetaPurchaseRule } from "../_shared/landing-meta-matrix.ts";
+import { landingMetaPurchaseRule, scopedLandingPurchaseOptions } from "../_shared/landing-meta-matrix.ts";
 import { hasActivePurchaseIngestEvent } from "../conversions/purchase_ingest.ts";
 import { pbadminReplayTenantHeader } from "../conversions/commercial_context.ts";
 import { logRetryQueueSelectionFailure } from "./queue_diagnostics.ts";
@@ -508,11 +508,15 @@ Deno.serve(async (req) => {
       const selected = useBusinessMessaging
         ? matchedPixelCfg ?? defaultPixelCfg ?? null
         : matchedPixelCfg ?? null;
+      const pixelId = selected
+        ? String(selected.pixel_id ?? "")
+        : String(cfg.pixel_id ?? "");
       const configuredCurrency = selected
         ? String(selected.meta_currency ?? "ARS")
         : String(cfg.meta_currency ?? "ARS");
       const currency = normalizeCurrencyCode(row.currency, configuredCurrency);
-      const minimumDecision = resolvePurchaseCapiMinimumDecision(
+      const landingPurchase = !useBusinessMessaging && selected ? scopedLandingPurchaseOptions(row, pixelId) : undefined;
+      const { decision: minimumDecision, currencyChange } = resolveLandingPurchaseMinimum(
         selected
           ? {
             meta_currency: String(selected.meta_currency ?? "ARS"),
@@ -529,9 +533,15 @@ Deno.serve(async (req) => {
             purchase_capi_min_amounts:
               cfg.purchase_capi_min_amounts as Record<string, number>,
           },
+        landingPurchase,
         row.valor,
         currency,
       );
+      if (currencyChange) {
+        await writeConversionLog(db, row.user_id, row.id, "WARN",
+          "Meta CAPI retry Purchase usa el mínimo del píxel por cambio de moneda",
+          JSON.stringify({ pixel_id: pixelId, ...currencyChange }), "", "");
+      }
       if (!minimumDecision.enabled) {
         const skippedMsg = "PURCHASE CAPI OMITIDO POR MONTO MINIMO";
         await db.from("conversions").update({
@@ -584,9 +594,6 @@ Deno.serve(async (req) => {
       const accessToken = selected
         ? String(selected.meta_access_token ?? "")
         : String(cfg.meta_access_token ?? "");
-      const pixelId = selected
-        ? String(selected.pixel_id ?? "")
-        : String(cfg.pixel_id ?? "");
       const apiVersion = selected
         ? String(selected.meta_api_version ?? "v26.0")
         : String(cfg.meta_api_version ?? "v26.0");
@@ -617,8 +624,9 @@ Deno.serve(async (req) => {
         purchaseType = previousPurchase ? "repeat" : "first";
       }
 
-      const purchaseSettings = resolvePurchaseCapiSettings(selected, cfg);
-      const purchaseDecision = resolvePurchaseCapiDecision(
+      const purchaseSettings = resolvePurchaseCapiSettings(landingPurchase ? { ...selected, ...landingPurchase } : selected, cfg);
+      const purchaseRule = !useBusinessMessaging ? landingMetaPurchaseRule(row, purchaseType) : undefined;
+      const purchaseDecision = resolvePurchaseMilestoneDelivery(
         {
           send_purchase_capi: purchaseSettings.enabled,
           include_purchase_type_capi: useBusinessMessaging
@@ -628,16 +636,16 @@ Deno.serve(async (req) => {
           send_repeat_purchase_capi: purchaseSettings.repeat,
         },
         purchaseType,
+        purchaseRule?.capi,
+        !!landingPurchase,
       );
-      const purchaseRule = !useBusinessMessaging ? landingMetaPurchaseRule(row, purchaseType) : undefined;
 
-      const repeatWindowDays = selected?.repeat_purchase_capi_window_days == null
-        ? null
-        : Number(selected.repeat_purchase_capi_window_days);
-      const repeatCalendarTimezone = typeof selected?.repeat_purchase_capi_calendar_timezone === "string"
-        ? selected.repeat_purchase_capi_calendar_timezone : null;
+      const windowDays = landingPurchase ? landingPurchase.repeat_purchase_capi_window_days : selected?.repeat_purchase_capi_window_days;
+      const calendarTimezone = landingPurchase ? landingPurchase.repeat_purchase_capi_calendar_timezone : selected?.repeat_purchase_capi_calendar_timezone;
+      const repeatWindowDays = windowDays == null ? null : Number(windowDays);
+      const repeatCalendarTimezone = typeof calendarTimezone === "string" ? calendarTimezone : null;
       if (
-        (purchaseRule?.capi ?? purchaseDecision.enabled) && purchaseDecision.includePurchaseType &&
+        purchaseDecision.enabled && purchaseDecision.includePurchaseType &&
         purchaseSettings.includePurchaseType &&
         purchaseType === "repeat" && (repeatWindowDays !== null || repeatCalendarTimezone !== null)
       ) {
@@ -686,7 +694,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (!(purchaseRule?.capi ?? purchaseDecision.enabled)) {
+      if (!purchaseDecision.enabled) {
         const masterDisabled = purchaseDecision.reason === "purchase_disabled";
         const typeLabel = purchaseType === "repeat" ? "REPEAT" : "FIRST";
         const skippedStatus = masterDisabled

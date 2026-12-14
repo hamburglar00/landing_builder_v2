@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
 import { useActionMessage, ActionNotice } from "@/components/ui/ActionNotice";
 import { useId, useState } from "react";
+import { template11CredentialsFields } from "../../../supabase/functions/_shared/whatsapp-landing-pilot";
 import type {
   LandingTemplate4ChatConfig,
   LandingTemplate5LiveConfig,
@@ -448,15 +449,21 @@ export function LandingEditorForm({
 
       {isTemplate9 && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-300">El logo y los colores se adaptan a la plataforma seleccionada. La tarjeta conserva el diseño de registro de Plantilla 9.</div>}
       {isTemplate11 && (
-        <label className="block rounded-xl border border-zinc-800 p-4 text-sm font-medium">
-          Botón de WhatsApp después del alta
-          <input className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2"
-            maxLength={64} value={config.template11WhatsappCta ?? ""}
-            placeholder="Ir a WhatsApp" onChange={event => {
-              const template11WhatsappCta = event.target.value;
-              setConfig(previous => ({ ...previous, template11WhatsappCta }));
-            }} />
-        </label>
+        <section className="space-y-3 rounded-xl border border-zinc-800 p-4">
+          <h3 className="text-sm font-semibold">Pantalla de credenciales</h3>
+          {Object.entries(template11CredentialsFields).map(([key, { label, max, fallback }]) => {
+            const field = key as keyof typeof template11CredentialsFields;
+            return (
+              <label key={field} className="block text-sm font-medium">
+                {label}
+                <input className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2"
+                  maxLength={max} value={config[field] ?? ""}
+                  placeholder={fallback}
+                  onChange={event => updateConfig(setConfig, { [field]: event.target.value })} />
+              </label>
+            );
+          })}
+        </section>
       )}
       {templateChannel(config.template) === "atrio" && <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
         <label htmlFor={fieldId("cta-meta-event")} className="block text-sm font-semibold">Evento de Meta al tocar el CTA</label>
@@ -1391,7 +1398,9 @@ export function LandingEditorForm({
                 Pedir WhatsApp
               </h3>
               <p className="mt-1 text-xs text-zinc-500">
-                Agrega un campo opcional. Si el número argentino es válido, se completa el teléfono del contacto en Atrio.
+                {isTemplate11
+                  ? "Agrega un campo opcional para cotejar el número ingresado con el que envía el mensaje."
+                  : "Agrega un campo opcional. Si el número argentino es válido, se completa el teléfono del contacto en Atrio."}
               </p>
             </div>
             <div className="flex items-center gap-3">

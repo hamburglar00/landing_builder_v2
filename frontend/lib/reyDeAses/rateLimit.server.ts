@@ -53,15 +53,19 @@ export function template7StartRateLimitKeys(
   };
 }
 
-async function consume(value: string, maxHits: number, windowSeconds: number): Promise<boolean> {
+async function consumeLimit(functionName: string, args: Record<string, string | number>): Promise<boolean> {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url) throw new Error("rate limit database unavailable");
   const db = createClient(url, serviceKey(), { auth: { autoRefreshToken: false, persistSession: false } });
-  const { data, error } = await db.rpc("consume_template7_rate_limit", {
-    p_bucket_key: bucketKey(value), p_max_hits: maxHits, p_window_seconds: windowSeconds,
-  });
+  const { data, error } = await db.rpc(functionName, args);
   if (error || typeof data !== "boolean") throw new Error("rate limit database unavailable");
   return data;
+}
+
+function consume(value: string, maxHits: number, windowSeconds: number) {
+  return consumeLimit("consume_template7_rate_limit", {
+    p_bucket_key: bucketKey(value), p_max_hits: maxHits, p_window_seconds: windowSeconds,
+  });
 }
 
 export async function allowBootstrap(request: Request): Promise<boolean> {
@@ -96,10 +100,13 @@ export async function allowTemplate7Start(request: Request, landingId: string, d
 export async function allowMktLandingCreate(request: Request, agencyId: number, attemptId: string): Promise<boolean> {
   const results = await Promise.all([
     consume("t11-create-ip:" + clientIp(request), 18, 60),
-    consume("t11-create-agency:" + agencyId, 600, 3600),
     consume("t11-create-attempt:" + attemptId, 4, 10),
   ]);
-  return results.every(Boolean);
+  if (!results.every(Boolean)) return false;
+  return consumeLimit("consume_t11_agency_slot", {
+    p_agency_key: bucketKey("t11-create-agency:" + agencyId),
+    p_attempt_key: bucketKey("t11-agency-attempt:" + agencyId + ":" + attemptId),
+  });
 }
 
 export function allowMktLandingMilestone(attemptId: string) {

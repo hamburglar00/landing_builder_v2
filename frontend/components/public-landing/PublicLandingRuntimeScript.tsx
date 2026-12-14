@@ -1,3 +1,4 @@
+import { publicLandingMetaRules } from "../../../supabase/functions/_shared/landing-meta-matrix";
 import type { PublicLandingConfig } from "./types";
 import { buildPhoneNormalizerScript } from "./trackingScriptHelpers";
 import { buildTemplate7HandoffRuntimeScript } from "./template7HandoffScript";
@@ -84,7 +85,7 @@ export function buildRuntimeConfig({ slug, config, engine = 'constructor', apiBa
     landingId: config.id,
     landingName: config.name,
     ...(config.whatsappPilotDiagnostics === true ? { whatsappPilotDiagnostics: true } : {}),
-    ...(config.whatsappPilotDiagnostics === true && config.tracking?.metaMatrix ? { metaMatrix: config.tracking.metaMatrix } : {}),
+    ...(config.whatsappPilotDiagnostics === true ? { metaMatrix: publicLandingMetaRules(config.tracking?.metaMatrix) } : {}),
     pixelId: String(config.tracking?.pixelId || "").trim(),
     storageNamespace: `landing-builder:${String(config.tracking?.pixelId || "").replace(/\D+/g, "") || "no-pixel"}:${slug}`,
     postUrl: config.tracking?.postUrl || "",
@@ -152,6 +153,8 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       var clickLocked = false;
       var template11Warmup = null;
       var template11ContactEventId = "";
+      var template11Refresh = null;
+      var template11SupportPhone = "";
       var landingResolution = (${captureLandingResolution.toString()})(cfg.slug, cfg.automaticLandingSelection === true);
       var template7ContactSent = false;
       var template7AttemptContext = null;
@@ -1045,8 +1048,8 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         );
         sendJourneyStartBestEffort(immediateBody).then(function (sent) {
           if (sent) markJourneyStartSent(cfg.slug, identity.externalId);
-          if (isAtrioDestination()) return sent;
-          return (cfg.template === 11 ? warmTemplate11() : ensurePhonePromise()).then(function (phoneData) {
+          if (isAtrioDestination() || cfg.template === 11) return sent;
+          return ensurePhonePromise().then(function (phoneData) {
             if (!phoneData || !phoneData.phone) return sent;
             return sendJourneyStartBestEffort(JSON.stringify(
               buildLandingJourneyStartPayload(params, identity, tracking, phoneData)
@@ -1255,39 +1258,56 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           keepalive: payload.action === "milestone",
           headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({slug: cfg.slug}, payload))
         }).then(async function(response) {
-          if (payload.action === "create" && response.status === 409) {
+          if (!response.ok) {
             var error = await response.json().catch(function () { return null; });
-            if (error && ["assignment_expired", "destination_changed"].includes(error.error)) {
-              template11Warmup = null;
-              try { sessionStorage.removeItem("t11:assignment:" + cfg.landingId); } catch (_) {}
-              void warmTemplate11().catch(function () {});
-            }
+            throw new Error(error && error.error || "template11_unavailable");
           }
-          if (!response.ok) throw new Error("template11_unavailable");
           return response.json();
         });
       }
 
+      function previouslyRequestedTemplate11(destination) {
+        if (template11ContactEventId === destination.eventId) return true;
+        try { return sessionStorage.getItem("t11:contact:" + cfg.landingId) === destination.eventId; }
+        catch (_) { return true; }
+      }
+
       function warmTemplate11() {
-        if (template11Warmup) {
-          var pending = template11Warmup;
-          return pending.then(function (value) {
-            if (value.expires > Date.now()) return value;
-            if (template11Warmup === pending) template11Warmup = null;
-            return warmTemplate11();
-          });
-        }
+        if (template11Warmup) return template11Warmup;
         var key = "t11:assignment:" + cfg.landingId;
-        try {
-          var saved = JSON.parse(sessionStorage.getItem(key) || "null");
-          if (saved && saved.expires > Date.now() && saved.assignment && saved.phone)
-            return template11Warmup = Promise.resolve(saved);
-        } catch (_) {}
-        template11Warmup = requestTemplate11({ action: "prewarm" }).then(function (data) {
+        var refresh = template11Refresh;
+        if (!refresh) {
+          try {
+            var saved = JSON.parse(sessionStorage.getItem(key) || "null");
+            if (saved && saved.assignment && saved.phone && saved.promoCode && saved.eventId)
+              refresh = { destination: saved, reason: "restore", requested: previouslyRequestedTemplate11(saved) };
+          } catch (_) {}
+        }
+        var payload = refresh ? { action: "prewarm", assignment: refresh.destination.assignment, refresh: refresh.reason } : { action: "prewarm" };
+        template11Warmup = requestTemplate11(payload).catch(function (error) {
+          if (!refresh || error.message !== "assignment_invalid") throw error;
+          if (refresh.requested) {
+            // An unrenewable proof is not evidence that API2 never created the account.
+            template11SupportPhone = refresh.destination.phone;
+            throw new Error("template11_recovery_needs_help");
+          }
+          template11Refresh = null;
+          template11ContactEventId = "";
+          try {
+            sessionStorage.removeItem(key);
+            sessionStorage.removeItem("t11:contact:" + cfg.landingId);
+          } catch (_) {}
+          return requestTemplate11({ action: "prewarm" });
+        }).then(function (data) {
           if (!data.assignment || !data.phone || !data.promoCode || !data.eventId) throw new Error("template11_destination_missing");
+          template11Refresh = null;
+          template11SupportPhone = "";
           try { sessionStorage.setItem(key, JSON.stringify(data)); } catch (_) {}
           return data;
-        }).catch(function (error) { template11Warmup = null; throw error; });
+        }).catch(function (error) {
+          if (error.message !== "template11_recovery_needs_help") template11Warmup = null;
+          throw error;
+        });
         return template11Warmup;
       }
 
@@ -1351,6 +1371,16 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         var error = button.closest("form").querySelector("[data-template7-error]");
         error.hidden = false;
         error.textContent = "No pudimos completar el alta. Volvé a intentarlo.";
+        var canAskForHelp = /^\\d{7,15}$/.test(template11SupportPhone);
+        if (canAskForHelp) {
+          error.textContent = "Podés pedir ayuda con tu cuenta. ";
+          var link = document.createElement("a");
+          link.href = "https://wa.me/" + template11SupportPhone;
+          link.target = "_blank";
+          link.rel = "noreferrer noopener";
+          link.textContent = "Hablar por WhatsApp";
+          error.appendChild(link);
+        }
         setButtonText(button, getRestButtonText(button));
         clickLocked = false;
         button.disabled = false;
@@ -1588,7 +1618,6 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         if (cfg.template === 11) {
           var template11Error = button.closest("form").querySelector("[data-template7-error]");
           if (template11Error) template11Error.hidden = true;
-          window.__entryFunnel?.emit("cta_clicked");
         }
         clickLocked = true;
         button.disabled = true;
@@ -1688,7 +1717,11 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
               if (cfg.template === 11) {
                 promoCode = phoneData.promoCode;
                 eventId = phoneData.eventId;
+                window.__entryFunnel?.emit("cta_clicked", {
+                  occurred_at_ms: tapStartedAt, replay_attempt_id: eventId, replay_attempt_number: 1
+                });
                 shouldSkipContact = template11ContactEventId === eventId;
+                try { shouldSkipContact = shouldSkipContact || sessionStorage.getItem("t11:contact:" + cfg.landingId) === eventId; } catch (_) {}
               }
               var phone = atrioMode ? "" : normalizePhone(
                 (phoneData && phoneData.phone) || "",
@@ -1723,7 +1756,9 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
                 notifyAtrioClick(atrioData);
               }
 
-              var assignedGerenciaSnapshot = atrioMode ? {} : extractAssignedGerenciaSnapshot(phoneData);
+              // A prewarmed T11 destination is provisional. The linked WhatsApp
+              // message can attribute the conversion to the final gerencia.
+              var assignedGerenciaSnapshot = atrioMode || cfg.template === 11 ? {} : extractAssignedGerenciaSnapshot(phoneData);
               var ctaRule = cfg.metaMatrix && cfg.metaMatrix.landing_cta;
               var payload = {
                 event_name: "Contact",
@@ -1771,7 +1806,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
                 client_ip_issued_at: tracking.clientIpIssuedAt || undefined,
                 client_ip_proof: tracking.clientIpProof || undefined,
                 client_user_agent: navigator.userAgent || undefined,
-                telefono_asignado: atrioMode ? "" : phone,
+                telefono_asignado: atrioMode || cfg.template === 11 ? "" : phone,
                 assigned_gerencia_id: assignedGerenciaSnapshot.assigned_gerencia_id,
                 assigned_gerencia_external_id: assignedGerenciaSnapshot.assigned_gerencia_external_id,
                 assigned_gerencia_name: assignedGerenciaSnapshot.assigned_gerencia_name,
@@ -1822,11 +1857,23 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
               if (!shouldSkipContact) markContactSent(cfg.slug, identity.externalId);
               if (gatewayMode && !shouldSkipContact) template7ContactSent = true;
-              if (cfg.template === 11) template11ContactEventId = eventId;
+              if (cfg.template === 11 && !shouldSkipContact) {
+                template11ContactEventId = eventId;
+                try { sessionStorage.setItem("t11:contact:" + cfg.landingId, eventId); } catch (_) {}
+              }
 
               if (cfg.template === 11) {
-                return requestTemplate11({ action: "create", assignment: phoneData.assignment, name: formFn })
-                  .then(function (result) { showTemplate11Account(button, result, phoneData, tracking); });
+                return requestTemplate11({ action: "create", assignment: phoneData.assignment, name: formFn, phone: formPhone || undefined })
+                  .then(function (result) { showTemplate11Account(button, result, phoneData, tracking); })
+                  .catch(function (error) {
+                    if (["assignment_expired", "assignment_invalid", "destination_changed"].includes(error.message)) {
+                      template11Warmup = null;
+                      template11Refresh = { destination: phoneData, reason: error.message,
+                        requested: error.message !== "destination_changed" && shouldSkipContact };
+                      return warmTemplate11().then(function () { throw error; });
+                    }
+                    throw error;
+                  });
               } else if (gatewayMode) {
                 startTemplate7Gateway(formFn, formPhone, promoCode, atrioData, tracking, params)
                   .then(function (handoffUrl) { navigateTemplate7Handoff(handoffUrl); })
@@ -1900,19 +1947,22 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         }
         input.addEventListener("input", sync);
         if (whatsappInput && whatsappWarning) {
-          whatsappInput.addEventListener("input", function () {
-            if (!String(whatsappInput.value || "").trim() || normalizeArgentinaWhatsapp(whatsappInput.value)) {
-              whatsappWarning.textContent = "";
-              whatsappWarning.hidden = true;
-            }
-          });
-          whatsappInput.addEventListener("blur", function () {
+          function updateWhatsappWarning() {
             var raw = String(whatsappInput.value || "").trim();
             whatsappWarning.textContent = raw && !normalizeArgentinaWhatsapp(raw)
               ? "No parece un WhatsApp argentino válido. Continuaremos sin guardarlo."
               : "";
             whatsappWarning.hidden = !whatsappWarning.textContent;
+          }
+          whatsappInput.addEventListener("input", function () {
+            if (cfg.template === 11) {
+              updateWhatsappWarning();
+            } else if (!String(whatsappInput.value || "").trim() || normalizeArgentinaWhatsapp(whatsappInput.value)) {
+              whatsappWarning.textContent = "";
+              whatsappWarning.hidden = true;
+            }
           });
+          whatsappInput.addEventListener("blur", updateWhatsappWarning);
         }
         form.addEventListener("submit", function (event) {
           event.preventDefault();

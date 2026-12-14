@@ -1,3 +1,8 @@
+"use client";
+
+import { useState } from "react";
+import { LandingPurchaseModal } from "./LandingPurchaseModal";
+import type { LandingPixelOption } from "@/lib/landing/landingPixelOptions";
 import type { LandingThemeConfig } from "@/lib/landing/types";
 import { templateChannel } from "@/lib/landing/channels";
 import { templateNumberForOption } from "../../../supabase/functions/_shared/landing-template";
@@ -9,15 +14,18 @@ import {
 
 type PixelFlag = "sendViewContentPixel" | "sendContactPixel";
 
-export function LandingPixelSwitches({ config, onChange, onMatrixChange }: {
+export function LandingPixelSwitches({ config, onChange, onMatrixChange, selectedPixel }: {
   config: LandingThemeConfig;
   onChange: (flag: PixelFlag, checked: boolean) => void;
   onMatrixChange?: (matrix: LandingMetaMatrix) => void;
+  selectedPixel?: LandingPixelOption;
 }) {
   const isAtrio = templateChannel(config.template) === "atrio";
   const template = templateNumberForOption(config.template);
   const rows = isAtrio || !onMatrixChange ? [] : landingMetaRows(template);
   const matrix = config.metaMatrix ?? {};
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const purchaseOptions = selectedPixel?.pixel_id === matrix.purchaseOptions?.pixelId ? matrix.purchaseOptions : undefined;
   const switches: Array<{ flag: PixelFlag; label: string; checked: boolean }> = [
     { flag: "sendViewContentPixel", label: "Enviar ViewContent por Pixel", checked: config.sendViewContentPixel === true },
     {
@@ -71,6 +79,24 @@ export function LandingPixelSwitches({ config, onChange, onMatrixChange }: {
             );
           })}
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-3">
+          <button type="button" disabled={!selectedPixel}
+            className="ui-button ui-button-secondary disabled:opacity-50" onClick={() => setAdvancedOpen(true)}>
+            Configuración avanzada de Purchase
+          </button>
+          <span className="text-xs text-zinc-400">
+            {selectedPixel ? (purchaseOptions ? "Personalizada para esta landing" : "Heredada del píxel") : "Seleccioná un píxel"}
+          </span>
+        </div>
+        {advancedOpen && selectedPixel && <LandingPurchaseModal key={selectedPixel.pixel_id}
+          pixel={selectedPixel} value={purchaseOptions} onClose={() => setAdvancedOpen(false)}
+          onApply={purchase => {
+            const next = { ...matrix };
+            if (purchase) next.purchaseOptions = purchase;
+            else if (purchaseOptions) delete next.purchaseOptions;
+            onMatrixChange?.(next);
+            setAdvancedOpen(false);
+          }} />}
       </div>
     )}
     {inheritedSwitches.map(({ flag, label, checked }) => (

@@ -159,7 +159,7 @@ test("conserva Contact con eventID y deduplicación local", () => {
     ),
     1,
   );
-  assert.match(source, /var eventName = cfg\.ctaMetaEvent \|\| "Contact"/);
+  assert.match(source, /var eventName = rule \? rule\.event : cfg\.ctaMetaEvent \|\| "Contact"/);
   assert.match(source, /CONTACT_DEDUP_TTL_MS = 5 \* 60 \* 1000/);
   assert.match(source, /contact_sent:/);
   assert.match(source, /scheduleMetaClientIpCollection/);

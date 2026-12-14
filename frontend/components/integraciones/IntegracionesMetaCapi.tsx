@@ -1,11 +1,13 @@
 ﻿"use client";
 
+import { HelpTooltip, SettingsSwitch } from "./MetaSettingsSwitch";
+import { PurchaseCapiSettingsFields } from "./PurchaseCapiSettingsFields";
+import { parsePurchaseMinimumAmount } from "../../../supabase/functions/_shared/landing-purchase-options";
 import { MetaPurchaseDeliveryHistory } from "./MetaPurchaseDeliveryHistory";
 import { PixelConnectionActions } from "./PixelConnectionActions";
 import { TrashIcon } from "@/components/ui/TrashIcon";
 import { useActionMessage, ActionNotice, useActionResult } from "@/components/ui/ActionNotice";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { supabase } from "@/lib/supabaseClient";
 import {
   deletePixelConfig,
@@ -61,12 +63,6 @@ const PHONE_KIND_OPTIONS: Array<{ value: PhoneKind; label: string }> = [
   { value: "ads", label: "Ads" },
   { value: "mkt", label: "Mkt" },
 ];
-
-const DEFAULT_PURCHASE_TIME_ZONE = "America/Argentina/Buenos_Aires";
-const PURCHASE_TIME_ZONES = ["UTC", ...(Intl.supportedValuesOf?.("timeZone") ?? [
-  "America/Asuncion", "America/Bogota", "America/La_Paz", "America/Lima",
-  "America/Mexico_City", "America/Montevideo", "America/Santiago", "America/Sao_Paulo",
-])];
 
 const CHATRACE_TEMPLATE_URL = "https://chatrace.com/store/template?id=154796&key=elKSlGmNFCeIZbYwvr7z7z";
 const CHATRACE_INTERMEDIARY_URL = "https://chatraceinbox.mkt.panelbotadmin.com/api/intermediario-chatrace";
@@ -192,124 +188,6 @@ function ConstructorEndpointLogo() {
       </svg>
     </span>
   );
-}
-
-function HelpTooltip({ label, text }: { label: string; text: string }) {
-  const tooltipId = useId();
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const tipRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ top: 0, left: 0, above: false });
-
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!buttonRef.current?.contains(event.target as Node) && !tipRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    const closeOnScroll = () => setOpen(false);
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    window.addEventListener("scroll", closeOnScroll, true);
-    window.addEventListener("resize", closeOnScroll);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-      window.removeEventListener("scroll", closeOnScroll, true);
-      window.removeEventListener("resize", closeOnScroll);
-    };
-  }, [open]);
-
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-label={`Ayuda: ${label}`}
-        aria-expanded={open}
-        aria-describedby={open ? tooltipId : undefined}
-        onClick={() => {
-          if (!open && buttonRef.current) {
-            const rect = buttonRef.current.getBoundingClientRect();
-            setPosition({
-              top: rect.top > 180 ? rect.top - 8 : rect.bottom + 8,
-              left: Math.max(12, Math.min(rect.left, window.innerWidth - 308)),
-              above: rect.top > 180,
-            });
-          }
-          setOpen((value) => !value);
-        }}
-        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-zinc-600 text-[11px] font-semibold text-zinc-400 transition hover:border-cyan-500 hover:text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400"
-      >
-        ?
-      </button>
-      {open && createPortal(
-        <div
-          id={tooltipId}
-          ref={tipRef}
-          role="tooltip"
-          style={{ top: position.top, left: position.left, transform: position.above ? "translateY(-100%)" : undefined }}
-          className="fixed z-[100] w-[min(296px,calc(100vw-24px))] rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-2 text-xs leading-relaxed text-zinc-100 shadow-2xl"
-        >
-          {text}
-        </div>,
-        document.body,
-      )}
-    </>
-  );
-}
-
-function SettingsSwitch({
-  checked,
-  label,
-  help,
-  disabled,
-  onChange,
-}: {
-  checked: boolean;
-  label: string;
-  help?: string;
-  disabled?: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <div className="flex min-h-11 items-center justify-between gap-3 border-b border-zinc-800/60 py-2 last:border-b-0">
-      <span className="min-w-0">
-        <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-          <span>{label}</span>
-          {help ? <HelpTooltip label={label} text={help} /> : null}
-        </span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-label={label}
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={onChange}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-60 ${
-          checked
-            ? "border-emerald-500/60 bg-emerald-500/30"
-            : "border-zinc-700 bg-zinc-800"
-        }`}
-      >
-        <span
-          className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${
-            checked ? "translate-x-5" : "translate-x-0.5"
-          }`}
-        />
-      </button>
-    </div>
-  );
-}
-
-function parsePurchaseMinimumAmount(value: string): number | null {
-  const normalized = value.trim().replace(",", ".");
-  if (!/^\d{1,18}(?:\.\d{1,2})?$/.test(normalized)) return null;
-  const amount = Number(normalized);
-  return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
 export default function IntegracionesMetaCapi() {
@@ -2279,119 +2157,8 @@ export default function IntegracionesMetaCapi() {
               <section className="py-4">
                 <h4 className="text-sm font-semibold text-zinc-100">Opciones de Purchase</h4>
                 {draft.send_purchase_capi ? (
-                  <div className="mt-3 space-y-3">
-                    <div className="pixel-settings-group">
-                    <SettingsSwitch
-                      checked={draft.include_purchase_type_capi}
-                      label="Clasificar Purchase (first/repeat)"
-                      help="Distingue primeras cargas de recargas y habilita el límite del mismo día. Apagado: envía todas las compras una sola vez, sin clasificación ni límite de recargas."
-                      onChange={() => setDraft((p) => (p ? { ...p, include_purchase_type_capi: !p.include_purchase_type_capi } : p))}
-                    />
-                    {draft.include_purchase_type_capi ? (
-                      <div>
-                        <SettingsSwitch
-                          checked={draft.send_first_purchase_capi}
-                          disabled={draft.send_repeat_purchase_capi && draft.repeat_purchase_capi_calendar_timezone !== null}
-                          label="First Purchase"
-                          help="Envía a Meta las primeras cargas clasificadas como first."
-                          onChange={() => setDraft((p) => (p ? { ...p, send_first_purchase_capi: !p.send_first_purchase_capi } : p))}
-                        />
-                        <SettingsSwitch
-                          checked={draft.send_repeat_purchase_capi}
-                          label="Repeat Purchase"
-                          help="Envía a Meta las recargas clasificadas como repeat."
-                          onChange={() => setDraft((p) => (p ? {
-                            ...p,
-                            send_repeat_purchase_capi: !p.send_repeat_purchase_capi,
-                            send_first_purchase_capi: p.repeat_purchase_capi_calendar_timezone !== null || p.send_first_purchase_capi,
-                          } : p))}
-                        />
-                      </div>
-                    ) : null}
-                    </div>
-                    {draft.include_purchase_type_capi && draft.send_repeat_purchase_capi ? (
-                      <div className="pixel-settings-group">
-                        <SettingsSwitch
-                          checked={draft.repeat_purchase_capi_window_days !== null || draft.repeat_purchase_capi_calendar_timezone !== null}
-                          label="Limitar envío de Repeat Purchase"
-                          help="Elegí una ventana de 24 horas por día o la fecha calendario de la primera carga. Apagado: las recargas se envían siempre. Las conversiones internas se siguen registrando."
-                          onChange={() => setDraft((p) => (p ? {
-                            ...p,
-                            repeat_purchase_capi_window_days:
-                              p.repeat_purchase_capi_window_days === null && p.repeat_purchase_capi_calendar_timezone === null ? 7 : null,
-                            repeat_purchase_capi_calendar_timezone: null,
-                          } : p))}
-                        />
-                        {draft.repeat_purchase_capi_window_days !== null || draft.repeat_purchase_capi_calendar_timezone !== null ? (
-                          <div className="mt-2 max-w-sm space-y-3">
-                            <CustomSelect
-                              label="Plazo desde la primera carga"
-                              id={`${pixelSettingsId}-purchase-window`}
-                              value={draft.repeat_purchase_capi_calendar_timezone !== null ? "calendar" : String(draft.repeat_purchase_capi_window_days)}
-                              options={[{ value: "calendar", label: "Primera carga y recargas del mismo día" }, ...Array.from({ length: 30 }, (_, index) => ({
-                                value: String(index + 1),
-                                label: `${index + 1} ${index === 0 ? "día" : "días"}`,
-                              }))]}
-                              onChange={(value) => setDraft((p) => (p ? {
-                                ...p,
-                                repeat_purchase_capi_window_days: value === "calendar" ? null : Number(value),
-                                repeat_purchase_capi_calendar_timezone: value === "calendar"
-                                  ? p.repeat_purchase_capi_calendar_timezone ?? DEFAULT_PURCHASE_TIME_ZONE
-                                  : null,
-                                send_first_purchase_capi: value === "calendar" || p.send_first_purchase_capi,
-                              } : p))}
-                              labelClassName="text-[11px] font-semibold text-zinc-400"
-                              buttonClassName="h-9 px-3 text-sm"
-                            />
-                            {draft.repeat_purchase_capi_calendar_timezone !== null && <div>
-                              <CustomSelect
-                                id={`${pixelSettingsId}-purchase-time-zone`}
-                                label="Zona horaria de la cuenta de anuncios"
-                                labelClassName="text-[11px] font-semibold text-zinc-400"
-                                buttonClassName="h-9 px-3 text-sm"
-                                value={draft.repeat_purchase_capi_calendar_timezone}
-                                options={Array.from(new Set([
-                                  DEFAULT_PURCHASE_TIME_ZONE, draft.repeat_purchase_capi_calendar_timezone, ...PURCHASE_TIME_ZONES,
-                                ])).map((zone) => ({
-                                  value: zone,
-                                  label: zone === DEFAULT_PURCHASE_TIME_ZONE ? "Buenos Aires (Argentina)" : zone.replaceAll("_", " "),
-                                }))}
-                                onChange={(zone) => setDraft((p) => p && { ...p, repeat_purchase_capi_calendar_timezone: zone })}
-                                portal
-                              />
-                              <p className="mt-1 text-[11px] text-zinc-400">Las recargas se envían hasta la medianoche de esa zona horaria.</p>
-                            </div>}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    <div className="pixel-settings-group">
-                      <SettingsSwitch
-                        checked={draft.purchase_capi_min_amount_enabled}
-                        label="Filtrar Purchase por monto mínimo"
-                        help={`Aplica sólo a este píxel y a compras en ${draft.meta_currency}. No convierte monedas; las compras en otra moneda no usan el umbral. No modifica Conversiones.`}
-                        onChange={() => setDraft((p) => (p ? {
-                          ...p,
-                          purchase_capi_min_amount_enabled: !p.purchase_capi_min_amount_enabled,
-                        } : p))}
-                      />
-                      {draft.purchase_capi_min_amount_enabled ? (
-                        <label className="mt-2 block max-w-[220px] text-[11px] font-semibold text-zinc-400">
-                          Monto mínimo {draft.meta_currency}
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={draft.purchase_capi_min_amount}
-                            onChange={(event) => setDraft((p) => (p ? {
-                              ...p,
-                              purchase_capi_min_amount: event.target.value,
-                            } : p))}
-                            className="mt-1 h-9 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 text-sm font-normal text-zinc-100"
-                          />
-                        </label>
-                      ) : null}
-                    </div>
-                  </div>
+                  <PurchaseCapiSettingsFields draft={draft} id={pixelSettingsId}
+                    setDraft={update => setDraft(previous => previous ? { ...previous, ...update(previous) } : previous)} />
                 ) : <div className="mt-3 space-y-3">
                   <p className="text-xs leading-5 text-zinc-400">Activá Purchase en Eventos para configurar el envío de compras.</p>
                   <button type="button" onClick={() => selectEditTab("events")} className="ui-button ui-button-secondary">Ir a Eventos</button>

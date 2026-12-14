@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { LandingPurchaseOptions } from "../_shared/landing-purchase-options.ts";
 import { capiEventStorage } from "./landing_cta_event.ts";
 import { normalizeMetaFbc, normalizeMetaFbp } from "./meta_cookies.ts";
 import { resolveMetaActionSource } from "./meta_action_source.ts";
@@ -144,18 +145,20 @@ export type PurchaseCapiMinimumDecision = {
     | "below_threshold";
 };
 
+type PurchaseMinimumConfig = Partial<Pick<
+  ConversionsConfig,
+  | "purchase_capi_min_amount_enabled"
+  | "purchase_capi_min_amount"
+  | "purchase_capi_min_amounts"
+  | "meta_currency"
+>>;
+
 /**
  * Applies the destination pixel's monetary gate only to Meta CAPI delivery.
  * Legacy configurations without a pixel row retain their currency map.
  */
 export function resolvePurchaseCapiMinimumDecision(
-  config: Partial<Pick<
-    ConversionsConfig,
-    | "purchase_capi_min_amount_enabled"
-    | "purchase_capi_min_amount"
-    | "purchase_capi_min_amounts"
-    | "meta_currency"
-  >>,
+  config: PurchaseMinimumConfig,
   amountInput: unknown,
   currencyInput: unknown,
 ): PurchaseCapiMinimumDecision {
@@ -200,6 +203,24 @@ export function resolvePurchaseCapiMinimumDecision(
     threshold,
     reason: enabled ? "meets_threshold" : "below_threshold",
   };
+}
+
+export function resolveLandingPurchaseMinimum(
+  config: PurchaseMinimumConfig,
+  landing: LandingPurchaseOptions | undefined,
+  amount: unknown,
+  currency: unknown,
+) {
+  const pixelCurrency = String(config.meta_currency ?? "").trim().toUpperCase();
+  const currencyChange = landing && landing.currency !== pixelCurrency
+    ? { saved_currency: landing.currency, pixel_currency: pixelCurrency }
+    : undefined;
+  const minimumConfig = landing && !currencyChange ? {
+    meta_currency: pixelCurrency,
+    purchase_capi_min_amount_enabled: landing.purchase_capi_min_amount_enabled,
+    purchase_capi_min_amount: landing.purchase_capi_min_amount,
+  } : config;
+  return { decision: resolvePurchaseCapiMinimumDecision(minimumConfig, amount, currency), currencyChange };
 }
 
 export type RepeatPurchaseCapiWindowDecision = {
@@ -472,6 +493,20 @@ export function resolvePurchaseCapiDecision(
       ? (purchaseType === "repeat" ? "enabled_repeat" : "enabled_first")
       : (purchaseType === "repeat" ? "repeat_disabled" : "first_disabled"),
   };
+}
+
+/** Landing settings constrain the mapped CAPI switch for the same purchase milestone. */
+export function resolvePurchaseMilestoneDelivery(
+  config: Parameters<typeof resolvePurchaseCapiDecision>[0],
+  purchaseType: PurchaseType,
+  mappedCapi: boolean | undefined,
+  customLandingOptions: boolean,
+): PurchaseCapiDecision {
+  const decision = resolvePurchaseCapiDecision(
+    customLandingOptions ? { ...config, send_purchase_capi: mappedCapi ?? config.send_purchase_capi } : config,
+    purchaseType,
+  );
+  return customLandingOptions ? decision : { ...decision, enabled: mappedCapi ?? decision.enabled };
 }
 
 export function preparePurchaseCustomDataForMeta(

@@ -2130,8 +2130,20 @@ La importación reutiliza el inventario guardado en el primer pedido. Si la oper
 
 Golden Cajeros puede editar T11 y elegir eventos por hito en sus landings de WhatsApp. Cada fila puede heredar la configuración del píxel o elegir un evento y activar Pixel y CAPI según dónde ocurre el hito. La visita, el CTA, la pantalla de credenciales y la salida a WhatsApp pueden usar Pixel. El primer mensaje, los hitos de usuario por WhatsApp y las cargas se confirman en el servidor. La clasificación de primera carga y recarga usa el recorrido comercial. Los controles de workspace, origen y reglas de compra siguen aplicando.
 
+En la matriz de Golden Cajeros, Configuración avanzada de Purchase permite heredar las opciones de Integraciones o personalizar clasificación, First Purchase, Repeat Purchase, ventana y monto mínimo. El ajuste se guarda para la landing y su píxel seleccionado. La captura del CTA conserva esas opciones para el envío y sus reintentos. El navegador recibe las reglas que necesita para medir los hitos y el servidor aplica los filtros de compra. Los hitos internos y la clasificación comercial conservan sus reglas.
+
 T11 comparte el formulario de T9. Antes de pedir el alta, Builder fija el número y la gerencia. API2 reserva la cuenta y devuelve las mismas credenciales en un reintento válido. La pantalla muestra las credenciales con un CTA editable. El mensaje de WhatsApp lleva usuario, clave, enlace de ingreso y el código de promoción existente. El bot verifica la cuenta y vincula el número del remitente una sola vez. Cuando hay una app confirmada para esa gerencia, el mensaje usa su enlace. En los demás casos usa el acceso del proveedor configurado para la gerencia.
 
 Las reglas del navegador vienen en la configuración publicada. La captura del CTA guarda las reglas para los mensajes y las cargas posteriores. Cada envío doble comparte píxel, nombre e ID. La medición interna conserva el clic del CTA, el alta confirmada, las credenciales visibles, la salida a WhatsApp y los hitos posteriores aunque CAPI esté desactivado. La telemetría de interacción guarda tiempos sin guardar valores del formulario.
 
 Antes de habilitar el piloto, aplicar la migración de cuentas en API2 y la migración de T11 en Supabase, desplegar API2 y verificar el alta y el primer mensaje con una gerencia de prueba. Publicar los cambios de Builder y Clásica después de verificar esa dependencia.
+
+## 13 de diciembre de 2026 · Credenciales y vinculación en Plantilla 11
+
+El piloto de Golden Cajeros configura el título, la ayuda y el botón de WhatsApp desde el editor. El número opcional del formulario sirve para cotejar el contacto. API2 vincula la cuenta ya creada con credenciales verificadas y con el remitente de WhatsApp. La gerencia original, el intento y el código de promoción se conservan durante la recuperación.
+
+El clic de alta, las credenciales visibles y la salida a WhatsApp reutilizan los mismos hitos internos y comparten el identificador del intento con API2. El registro operativo guarda el primer mensaje identificado y la hora de la vinculación si se concreta. El hito de conversación conserva la hora original del mensaje del remitente vinculado, aunque el operador termine la vinculación más tarde.
+
+El jugador sigue su conversación con el asesor. Una incidencia identificada se deriva al Telegram privado del operador asignado, si está vinculado. La resolución recupera las credenciales de la cuenta existente después de comprobar el tándem, la gerencia y la identidad del operador. El conflicto con un teléfono ya asociado se informa al operador.
+
+Antes de publicar, configurar `TEMPLATE11_ASSIGNMENT_HMAC_KEY` en el servidor de Builder y aplicar `20261212143129_template11_landing_pilot.sql`. En API2 aplicar `20261212000001_mkt_landing_accounts.sql` si aún falta y luego `20261213000001_mkt_landing_link_review.sql`. La política RLS del piloto trata una matriz JSON nula como ausente. La evaluación de varios dominios queda pospuesta. La referencia de Chateamos se compara con T9.

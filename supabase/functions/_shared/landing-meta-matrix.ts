@@ -1,4 +1,5 @@
 import { WHATSAPP_LANDING_PILOT_OWNER } from "./whatsapp-landing-pilot.ts";
+import { normalizeLandingPurchaseOptions, type LandingPurchaseOptions } from "./landing-purchase-options.ts";
 
 export const LANDING_META_EVENTS = [
   "ViewContent", "Contact", "Lead", "CompleteRegistration", "InitiateCheckout", "Purchase",
@@ -18,7 +19,9 @@ export const LANDING_META_MILESTONES = [
 ] as const;
 export type LandingMetaMilestone = typeof LANDING_META_MILESTONES[number]["key"];
 export type LandingMetaRule = { event: LandingMetaEvent; pixel: boolean; capi: boolean };
-export type LandingMetaMatrix = Partial<Record<LandingMetaMilestone, LandingMetaRule>>;
+export type LandingMetaMatrix = Partial<Record<LandingMetaMilestone, LandingMetaRule>> & {
+  purchaseOptions?: LandingPurchaseOptions;
+};
 
 export function landingMetaRows(template: number) {
   if (![1, 2, 3, 4, 5, 6, 10, 11].includes(template)) return [];
@@ -31,7 +34,7 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-export function normalizeLandingMetaMatrix(value: unknown, template?: number): LandingMetaMatrix | undefined {
+export function normalizeLandingMetaMatrix(value: unknown, template?: number, pixelId?: string): LandingMetaMatrix | undefined {
   const source = record(value);
   const result: LandingMetaMatrix = {};
   for (const { key, browser } of template === undefined ? LANDING_META_MILESTONES : landingMetaRows(template)) {
@@ -40,18 +43,35 @@ export function normalizeLandingMetaMatrix(value: unknown, template?: number): L
         typeof rule.pixel !== "boolean" || typeof rule.capi !== "boolean") continue;
     result[key] = { event: rule.event as LandingMetaEvent, pixel: browser && rule.pixel, capi: rule.capi };
   }
+  if (template === undefined || landingMetaRows(template).length > 0) {
+    const purchase = normalizeLandingPurchaseOptions(source.purchaseOptions);
+    if (purchase && (pixelId === undefined || purchase.pixelId === pixelId)) result.purchaseOptions = purchase;
+  }
   return Object.keys(result).length ? result : undefined;
 }
 
 export function publishedLandingMetaMatrix(owner: unknown, value: unknown): LandingMetaMatrix | undefined {
   if (owner !== WHATSAPP_LANDING_PILOT_OWNER) return;
   const published = record(value);
-  return normalizeLandingMetaMatrix(record(published.tracking).metaMatrix, Number(record(published.layout).template));
+  const tracking = record(published.tracking);
+  return normalizeLandingMetaMatrix(tracking.metaMatrix, Number(record(published.layout).template), String(tracking.pixelId ?? "").trim());
 }
 
 export function snapshotLandingMetaMatrix(row: { user_id?: unknown; landing_meta_matrix?: unknown }) {
   return row.user_id === WHATSAPP_LANDING_PILOT_OWNER
     ? normalizeLandingMetaMatrix(row.landing_meta_matrix) : undefined;
+}
+
+export function publicLandingMetaRules(value: LandingMetaMatrix | undefined) {
+  if (!value?.purchaseOptions) return value;
+  const { purchaseOptions: _purchaseOptions, ...rules } = value;
+  return Object.keys(rules).length ? rules : undefined;
+}
+
+export function scopedLandingPurchaseOptions(row: { user_id?: unknown; landing_meta_matrix?: unknown }, pixelId: string) {
+  if (row.user_id !== WHATSAPP_LANDING_PILOT_OWNER || !pixelId) return;
+  const policy = normalizeLandingPurchaseOptions(record(row.landing_meta_matrix).purchaseOptions);
+  return policy?.pixelId === pixelId ? policy : undefined;
 }
 
 export function landingMetaPurchaseRule(row: { user_id?: unknown; landing_meta_matrix?: unknown }, kind: "first" | "repeat") {

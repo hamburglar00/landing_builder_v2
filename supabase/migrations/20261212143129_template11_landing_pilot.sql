@@ -5,8 +5,8 @@ with check (
   user_id = '61f91ec8-9fe1-4831-9ab0-ba899f1fedec'::uuid
   or (coalesce(config ->> 'template', '') <> 'template11'
       and coalesce(landing_config #>> '{layout,template}', '') <> '11'
-      and not coalesce(config ? 'metaMatrix', false)
-      and landing_config #> '{tracking,metaMatrix}' is null)
+      and coalesce(jsonb_typeof(config -> 'metaMatrix'), 'null') = 'null'
+      and coalesce(jsonb_typeof(landing_config #> '{tracking,metaMatrix}'), 'null') = 'null')
 );
 
 create policy "Template 11 pilot on landing update"
@@ -15,8 +15,8 @@ with check (
   user_id = '61f91ec8-9fe1-4831-9ab0-ba899f1fedec'::uuid
   or (coalesce(config ->> 'template', '') <> 'template11'
       and coalesce(landing_config #>> '{layout,template}', '') <> '11'
-      and not coalesce(config ? 'metaMatrix', false)
-      and landing_config #> '{tracking,metaMatrix}' is null)
+      and coalesce(jsonb_typeof(config -> 'metaMatrix'), 'null') = 'null'
+      and coalesce(jsonb_typeof(landing_config #> '{tracking,metaMatrix}'), 'null') = 'null')
 );
 
 set local lock_timeout = '3s';
@@ -49,3 +49,43 @@ begin
   definition := replace(definition, owner_guard, 'if v_owner is null or (p_template = 11 and v_owner <> ''61f91ec8-9fe1-4831-9ab0-ba899f1fedec''::uuid) or');
   execute definition;
 end $$;
+
+-- The per-agency allowance counts accepted attempts, not individual retries.
+-- A marker serializes concurrent grants for the same attempt before the agency bucket is touched.
+create function public.consume_t11_agency_slot(p_agency_key text, p_attempt_key text)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_now timestamptz := clock_timestamp();
+begin
+  if p_agency_key is null or p_attempt_key is null or p_agency_key = p_attempt_key
+    or p_agency_key !~ '^[0-9a-f]{64}$' or p_attempt_key !~ '^[0-9a-f]{64}$' then
+    raise exception 'invalid rate limit arguments';
+  end if;
+
+  insert into public.template7_rate_limit_buckets as b (bucket_key, hits, expires_at, updated_at)
+  values (p_attempt_key, 1, v_now + interval '24 hours', v_now)
+  on conflict (bucket_key) do update set expires_at = excluded.expires_at, updated_at = excluded.updated_at
+  where b.expires_at <= v_now;
+
+  if not found then return true; end if;
+
+  insert into public.template7_rate_limit_buckets as b (bucket_key, hits, expires_at, updated_at)
+  values (p_agency_key, 1, v_now + interval '1 hour', v_now)
+  on conflict (bucket_key) do update set
+    hits = case when b.expires_at <= v_now then 1 else b.hits + 1 end,
+    expires_at = case when b.expires_at <= v_now then excluded.expires_at else b.expires_at end,
+    updated_at = v_now
+  where b.expires_at <= v_now or b.hits < 600;
+
+  if found then return true; end if;
+  delete from public.template7_rate_limit_buckets where bucket_key = p_attempt_key;
+  return false;
+end;
+$$;
+
+revoke all on function public.consume_t11_agency_slot(text, text) from public, anon, authenticated;
+grant execute on function public.consume_t11_agency_slot(text, text) to service_role;

@@ -50,6 +50,8 @@ export type PublicLandingConfig = {
     footerBadge?: string[];
     ctaText: string;
     template11WhatsappCta?: string;
+    template11CredentialsTitle?: string;
+    template11CredentialsHelp?: string;
     template4?: {
       profileImageUrl?: string;
       backgroundImageUrl?: string;
