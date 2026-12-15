@@ -2122,6 +2122,8 @@ El pase al navegador externo conserva ese recorrido en entradas de gerencia. Se 
 
 La tarjeta bancaria de Atrio y NexoBet alinea la ayuda de comprobantes con la hora. La cabecera muestra «Mi perfil» junto al icono. El perfil y el cierre usan iconos más gruesos con foco visible y conservan su área táctil.
 
+Al volver después de copiar los datos bancarios, Atrio y NexoBet muestran «Ya transferí · Enviar comprobante». El botón se conserva durante 30 minutos desde el regreso, incluso al recargar la pestaña. Si la recarga deja el chat minimizado, aparece al reabrir la misma conversación. Cancelar el selector conserva el acceso y el envío confirmado lo retira. Los cuatro gateways aceptan la confirmación del chat actual y la apertura de la guía en versiones anteriores durante el despliegue. La guía que el jugador abre desde la tarjeta conserva su comportamiento.
+
 En el editor de Builder, edición y vista previa desplazan por separado en escritorio bajo la cabecera del panel. En móvil comparten un solo desplazamiento. El resumen muestra los números elegibles y permite desplegar los adicionales. Los destinos de Atrio seleccionados aparecen en una línea por bot con gerencia, asesor, plataforma y tipo. Las columnas existentes de conversiones se ordenan por recorrido.
 
 La importación reutiliza el inventario guardado en el primer pedido. Si la operación guarda WhatsApp para una sola gerencia, sincroniza sus teléfonos por ID local. La importación de varias gerencias usa la sincronización general una vez. La sincronización manual mantiene su alcance y actualización de inventario.
