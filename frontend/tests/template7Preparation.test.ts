@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { readEarlyWallet, TargetIntegrationError } from "../lib/reyDeAses/integrations.server";
 import { EARLY_ACCOUNT_HEADER } from "../lib/reyDeAses/preparation-issue.server";
@@ -40,12 +40,22 @@ const payload = {
   attribution: { target_provider: "rey_de_ases" },
 };
 
+function enablePasswordForTest(t: TestContext) {
+  const original = process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+  t.after(() => {
+    if (original === undefined) delete process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+    else process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED = original;
+  });
+  process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED = "true";
+}
+
 for (const engine of ["constructor", "classic"] as const) {
-  test(`${engine} prepares a chosen password privately and only for a saved T9 opt-in`, async () => {
+  test(`${engine} requires the server rollout and the saved T9 opt-in to use a chosen password`, async t => {
+    enablePasswordForTest(t);
     const ds = deps();
     const baseLanding = (await ds.db.landing(landingId))!;
     let template = "template9";
-    let enabled = true;
+    let enabled = true, rollout = false;
     ds.db.landing = async () => ({
       ...baseLanding,
       config: { ...baseLanding.config as object, template, template9PlayerPasswordEnabled: enabled },
@@ -54,7 +64,7 @@ for (const engine of ["constructor", "classic"] as const) {
     const captured: (string | undefined)[] = [];
     ds.resolveAccount = async input => {
       captured.push(input.playerPassword?.value);
-      assert.equal(Boolean(input.playerPassword), template === "template9" && enabled);
+      assert.equal(Boolean(input.playerPassword), rollout && template === "template9" && enabled);
       return { username: "player", password: input.playerPassword?.value ?? "Existing12", platform: "rey_de_ases", created: false };
     };
     const secret = "Ch0senABC";
@@ -71,8 +81,15 @@ for (const engine of ["constructor", "classic"] as const) {
         : handleTemplate7Prepare(request, issuerEnvironment, now);
     };
     assert.equal((await issue("abc+123")).status, 400);
-    for (const settings of [{ template: "template9", enabled: true }, { template: "template9", enabled: false }, { template: "template7", enabled: true }]) {
-      ({ template, enabled } = settings);
+    for (const settings of [
+      { template: "template9", enabled: true, rollout: false },
+      { template: "template9", enabled: true, rollout: true },
+      { template: "template9", enabled: false, rollout: true },
+      { template: "template7", enabled: true, rollout: true },
+    ]) {
+      ({ template, enabled, rollout } = settings);
+      if (rollout) process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED = "true";
+      else delete process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
       const response = await issue(secret);
       assert.equal(response.status, 200);
       const { handoff_url } = await response.json();
@@ -86,7 +103,7 @@ for (const engine of ["constructor", "classic"] as const) {
       assert.equal(completed.status, 200);
       assert.equal((await completed.json()).password, undefined, "a returning player does not receive a new credential");
     }
-    assert.deepEqual(captured, [secret, undefined, undefined]);
+    assert.deepEqual(captured, [undefined, secret, undefined, undefined]);
     template = "template9";
     enabled = true;
     ds.resolveAccount = async input => {
@@ -274,6 +291,7 @@ async function prepareToken(): Promise<string> {
 }
 
 test("T9 issuer starts once before the gateway arrives and only delivers the encrypted result to one gateway request", { timeout: 25_000 }, async t => {
+  enablePasswordForTest(t);
   const at = Date.now();
   const earlyEnv = { ...env, TEMPLATE9_EARLY_ACCOUNT_ENABLED: "1" };
   const attempt = "99999999-9999-4999-8999-999999999999";

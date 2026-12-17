@@ -276,7 +276,8 @@ async function handleTemplate7StartInner(
     const account = await timedServerStage("template7_start", "account_resolve", () => deps.resolveAccount({
       external_user_id: player.player_id, ...("request_id" in trace ? { request_id: String(trace.request_id) } : {}), manager_id: player.manager_id, agency_id: player.agency_id,
       name: payload.name, target_provider: provider, advisor_id: resolvedAdvisor.advisorId,
-      ...(effectiveConfig.template === "template9" && effectiveConfig.template9PlayerPasswordEnabled === true
+      ...(process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED === "true" &&
+          effectiveConfig.template === "template9" && effectiveConfig.template9PlayerPasswordEnabled === true
         ? { playerPassword: { value: payload.player_password } } : {}),
       advisor_slug: resolvedAdvisor.advisorSlug, ...(skinCode ? { skin_code: skinCode } : {}),
     }), undefined, trace);

@@ -236,6 +236,7 @@ Deno.serve(async (req) => {
       phone_mode?: "random" | "fair" | null;
     };
 
+    const playerPasswordEnabled = Deno.env.get("TEMPLATE9_PLAYER_PASSWORD_ENABLED") === "true";
     const rawConfig = resolveEffectiveLandingConfig(data.config, asAny.landing_config);
     const storedConfig = isRecord(data.config) ? data.config : {};
     // The private template is enabled only by the exact value guarded by RLS in config.
@@ -363,7 +364,7 @@ Deno.serve(async (req) => {
         ...(usesAtrio ? {
           template7Capture: {
             whatsapp: rawConfig.template7WhatsappEnabled === true,
-            ...(publishedTemplate === 9 && rawConfig.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
+            ...(publishedTemplate === 9 && playerPasswordEnabled && rawConfig.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
           },
         } : {}),
         emailCapture: {
@@ -527,7 +528,7 @@ Deno.serve(async (req) => {
       ...(usesAtrio ? {
         template7Capture: {
           whatsapp: themeWithHex.template7WhatsappEnabled === true,
-          ...(templateNumber === 9 && rawConfig.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
+          ...(templateNumber === 9 && playerPasswordEnabled && rawConfig.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
         },
       } : {}),
       emailCapture: {

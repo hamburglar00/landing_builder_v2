@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { buildLandingConfig, template9PasswordEditorEnabled } from "../lib/landing/buildLandingConfig";
 import { DEFAULT_CONFIG } from "../lib/landing/mocks";
 import {
   switchLandingTemplate,
@@ -79,4 +81,29 @@ test("el snapshot de guardado incluye la plantilla activa actual", () => {
     saved.templateConfigs?.template5?.template5Live?.titleText,
     "Live actualizado",
   );
+});
+
+test("ambos editores usan el permiso de compilación de T9, incluso al restaurar una variante", t => {
+  for (const page of ["admin/landings", "dashboard/landing"]) {
+    const source = readFileSync(new URL("../app/(panel)/" + page + "/[id]/editar/page.tsx", import.meta.url), "utf8");
+    assert.equal(source.match(/\ballowTemplate9PlayerPassword\b/g)?.length, 1, page);
+    assert.match(source, /<LandingEditorForm\s+allowTemplate9PlayerPassword=\{template9PasswordEditorEnabled\(\)\}/, page);
+  }
+  const original = process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+  t.after(() => {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+    else process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED = original;
+  });
+  const saved = withCurrentTemplateSnapshot(baseConfig({ template: "template9", template9PlayerPasswordEnabled: true }));
+  const t7 = switchLandingTemplate(saved, "template7");
+  const restored = switchLandingTemplate(t7, "template9");
+  for (const value of [undefined, "false", "1", "true"]) {
+    if (value === undefined) delete process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+    else process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED = value;
+    assert.equal(template9PasswordEditorEnabled(), value === "true");
+    for (const config of [t7, restored]) {
+      const payload = buildLandingConfig({ id: "", name: "test", comment: "", pixelId: "", postUrl: "", landingTag: "", config });
+      assert.equal(Boolean(payload.template7Capture?.playerPassword), config === restored && value === "true");
+    }
+  }
 });

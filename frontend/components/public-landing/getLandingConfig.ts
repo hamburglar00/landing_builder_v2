@@ -35,5 +35,9 @@ export async function getPublicLandingConfig(
   }
 
   const data = (await response.json()) as PublicLandingConfig;
+  // A force-cached response may predate a rollout change.
+  if (data?.template7Capture?.playerPassword && process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED !== "true") {
+    delete data.template7Capture.playerPassword;
+  }
   return data?.name ? data : null;
 }

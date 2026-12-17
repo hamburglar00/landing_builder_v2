@@ -16,7 +16,7 @@ const published = (template = 7): PublicLandingConfig => ({
   content: { logoUrl: "https://example.invalid/bet30.webp", title: ["Bet30"], subtitle: [], ctaText: "Continuar" },
 });
 
-async function requestConfig(raw: Record<string, unknown>, saved: unknown = null) {
+async function requestConfig(raw: Record<string, unknown>, saved: unknown = null, passwordRollout?: string) {
   let serve!: (request: Request) => Promise<Response>;
   const row = {
     id: published().id, name, user_id: "fixture-owner", workspace_currency: "ARS",
@@ -48,7 +48,7 @@ async function requestConfig(raw: Record<string, unknown>, saved: unknown = null
         assert.ok(specifier.startsWith("."), "Only local function dependencies are loaded");
         return load(new URL(specifier, url));
       },
-      Deno: { env: { get: () => "fixture" }, serve: (handler: typeof serve) => { serve = handler; } },
+      Deno: { env: { get: (key: string) => key === "TEMPLATE9_PLAYER_PASSWORD_ENABLED" ? passwordRollout : "fixture" }, serve: (handler: typeof serve) => { serve = handler; } },
       URL, Request, Response, console: { error() {} },
     });
     return exports;
@@ -234,10 +234,22 @@ test("non Multi Skin providers keep their existing route without requiring a ski
   }
 });
 
+test("a saved T9 preference cannot enable the field without the Edge rollout", async () => {
+  for (const saved of [null, { ...published(9), template7Capture: { playerPassword: true } }]) {
+    for (const rollout of [undefined, "false", "1"]) {
+      const response = await requestConfig({ template: "template9", template9PlayerPasswordEnabled: true }, saved, rollout);
+      assert.equal(response.status, 200);
+      const config = await response.json() as PublicLandingConfig;
+      assert.equal(config.template7Capture?.playerPassword, undefined);
+      for (const html of renderBoth(config)) assert.doesNotMatch(html, /<input[^>]*data-template9-password/);
+    }
+  }
+});
+
 test("both Edge payload paths expose the password field only for the saved T9 opt-in", async () => {
   for (const saved of [null, published(9)]) {
     for (const template of ["template7", "template9", "template10"]) {
-      const response = await requestConfig({ template, template9PlayerPasswordEnabled: true }, saved);
+      const response = await requestConfig({ template, template9PlayerPasswordEnabled: true }, saved, "true");
       assert.equal(response.status, 200);
       const payload = await response.json() as PublicLandingConfig;
       assert.equal(Boolean(payload.template7Capture?.playerPassword), template === "template9");

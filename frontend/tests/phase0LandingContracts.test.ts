@@ -46,6 +46,18 @@ test("Phase 0: landing transport preserves cache, empty/error and network contra
     };
     assert.deepEqual(await getPublicLandingConfig("synthetic"), { name: "synthetic", currency: "PYG" });
   });
+  await t.test("configuration: cached T9 password capture requires the server rollout", async t => {
+    const saved = process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+    t.after(() => {
+      if (saved === undefined) delete process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+      else process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED = saved;
+    });
+    globalThis.fetch = async () => Response.json({ name: "synthetic", template7Capture: { whatsapp: true, playerPassword: true } });
+    delete process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED;
+    assert.deepEqual((await getPublicLandingConfig("synthetic"))?.template7Capture, { whatsapp: true });
+    process.env.TEMPLATE9_PLAYER_PASSWORD_ENABLED = "true";
+    assert.deepEqual((await getPublicLandingConfig("synthetic"))?.template7Capture, { whatsapp: true, playerPassword: true });
+  });
   await t.test("configuration: 404/missing name null, other failures throw", async () => {
     for (const status of [200, 404]) {
       globalThis.fetch = async () => Response.json({}, { status });

@@ -143,6 +143,10 @@ interface BuildArgs {
   updatedAt?: string;
 }
 
+export function template9PasswordEditorEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED === "true";
+}
+
 export function buildLandingConfig({
   id,
   name,
@@ -399,7 +403,7 @@ export function buildLandingConfig({
       ...(themeWithHex.template === "template9" && themeWithHex.entryExperimentMask ? { entryExperimentMask: themeWithHex.entryExperimentMask } : {}),
       template7Capture: {
         whatsapp: themeWithHex.template7WhatsappEnabled === true,
-        ...(templateNumber === 9 && themeWithHex.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
+        ...(templateNumber === 9 && template9PasswordEditorEnabled() && themeWithHex.template9PlayerPasswordEnabled === true ? { playerPassword: true } : {}),
       },
     } : {}),
     emailCapture: {

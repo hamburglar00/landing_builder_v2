@@ -36,7 +36,7 @@ import {
   isAtrioUrlValidForSave,
 } from "@/components/landing/CtaDestinationSection";
 import { LandingPixelSwitches } from "@/components/landing/LandingPixelSwitches";
-import { buildLandingConfig } from "@/lib/landing/buildLandingConfig";
+import { buildLandingConfig, template9PasswordEditorEnabled } from "@/lib/landing/buildLandingConfig";
 import { withCurrentTemplateSnapshot } from "@/lib/landing/templateVariants";
 import { publishLandingChanges } from "@/lib/landing/publishLanding";
 import type { Gerencia } from "@/lib/gerencias/types";
@@ -832,7 +832,7 @@ export default function AdminLandingEditarPage() {
 
         {landing.landingType !== "external" && (
           <LandingEditorForm
-            allowTemplate9PlayerPassword={process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED === "true"}
+            allowTemplate9PlayerPassword={template9PasswordEditorEnabled()}
             showTemplateSection={false}
             config={landing.config}
             setConfig={setConfig}

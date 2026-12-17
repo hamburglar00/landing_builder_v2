@@ -10,6 +10,7 @@ import {switchLandingTemplate} from '../lib/landing/templateVariants';
 import {buildLandingConfig} from '../lib/landing/buildLandingConfig';
 import type {TargetProvider} from '../lib/landing/types';
 
+process.env.NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED = "true";
 Object.assign(process.env,{NEXT_PUBLIC_SUPABASE_URL:'https://events.invalid',NEXT_PUBLIC_SUPABASE_ANON_KEY:'public-fixture',INTERNAL_CHAT_ORIGIN:'https://chat.invalid',REY_GATEWAY_ORIGIN:'https://rey.invalid',ASES_DEL_NORTE_GATEWAY_ORIGIN:'https://ases.invalid',GANAMOS_NET_GATEWAY_ORIGIN:'https://net.invalid',MULTI_SKIN_GATEWAY_ORIGIN:'https://skins.invalid',GANAMOS_PLUS_GATEWAY_ORIGIN:'https://skins.invalid',TEMPLATE7_LANDING_ORIGINS:'https://classic.entry.invalid,https://builder.entry.invalid'});
 const id=(n:number)=>`a0000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const chosenPassword = 'Ch0senABC';

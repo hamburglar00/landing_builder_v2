@@ -2136,4 +2136,6 @@ Constructor y Clásica pueden pedir la clave en el alta mediante un ajuste por l
 
 Los cuatro gateways reservan el espacio del formulario cuando la landing pide clave y WhatsApp. NexoBet comparte el renderizador y conserva su alta nativa. Para publicar, actualizar API2 y los cuatro gateways, incluido el Worker de Ganamos+, antes de habilitar el ajuste en Builder o Clásica. Este cambio usa la configuración y los trabajos de alta existentes.
 
-La integración en `main` conserva la clave automática. El editor de Builder mantiene oculto el ajuste hasta que se verifiquen API2, los cuatro gateways y la publicación de `builder-config`. Entonces se puede compilar Builder con `NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED=true` para mostrar el interruptor en ambos editores. Cada landing sigue requiriendo activación individual.
+La integración en `main` conserva la clave automática. Antes de habilitar la elección de clave, verificar API2 y los cuatro gateways. Publicar `builder-config` con el mismo control de activación que los servidores de Builder y Clásica. Los tres requieren `TEMPLATE9_PLAYER_PASSWORD_ENABLED=true` para aceptar la opción guardada. Cuando falta ese permiso, una configuración anterior se conserva, pero no se pide la clave ni se usa para crear la cuenta.
+
+Para mostrar el interruptor en ambos editores, compilar Builder con `NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED=true`. Cambiar esta variable requiere recompilar. El ajuste de cada landing se activa por separado.
