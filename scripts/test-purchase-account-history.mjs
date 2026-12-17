@@ -21,6 +21,7 @@ export async function verifyAccountPurchaseScope(db) {
   await db.sql(read('supabase/migrations/20261205010809_scope_purchase_to_player_agency.sql'));
   await db.sql(read('supabase/migrations/20261205012707_serialize_phone_purchase_fallback.sql'));
   await db.sql(read('supabase/migrations/20261205043657_classify_purchases_by_promotion_journey.sql'));
+  await db.sql(read('supabase/migrations/20261212023526_optimize_purchase_account_history_lookup.sql'));
   // Separate PostgreSQL sessions promote different leads for one account.
   const writers = await Promise.all(Array.from({length: 6}, (_, i) => db.concurrentSql(`
     begin;
