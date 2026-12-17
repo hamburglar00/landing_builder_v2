@@ -36,7 +36,7 @@ test("bootstrap and full runtime retain one gateway flow and send only through i
   const context: any = {
     crypto: { randomUUID, getRandomValues: webcrypto.getRandomValues.bind(webcrypto) },
     performance: { timeOrigin: Date.now()-50, now: () => 50, getEntriesByType: () => [] },
-    location: { origin }, navigator: { sendBeacon: (url: string,blob: Blob) => { sent.push({url,blob}); return true; } },
+    location: { origin, href: origin + "/l/diana" }, navigator: { sendBeacon: (url: string,blob: Blob) => { sent.push({url,blob}); return true; } },
     sessionStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string,value: string) => storage.set(key,value) },
     document: { readyState: "loading", visibilityState: "visible", addEventListener() {}, querySelector: () => null },
     addEventListener: (name: string, fn: Function) => listeners.set(name,[...(listeners.get(name)||[]),fn]),

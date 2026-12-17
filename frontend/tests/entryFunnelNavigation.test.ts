@@ -16,7 +16,7 @@ function fixture(storage = new Map<string, string>(), gateway = false) {
     crypto: { randomUUID, getRandomValues: webcrypto.getRandomValues.bind(webcrypto) },
     performance: { timeOrigin: clock - 100, now: () => 100, getEntriesByType: () => [] },
     document: { readyState: "loading", visibilityState: "visible", addEventListener() {}, querySelector: () => null },
-    location: { origin: "https://mkt.panelbotadmin.com" }, navigator: { sendBeacon: (_: string, blob: Blob) => { sent.push(blob); return true; } },
+    location: { origin: "https://mkt.panelbotadmin.com", href: "https://mkt.panelbotadmin.com/l/diana" }, navigator: { sendBeacon: (_: string, blob: Blob) => { sent.push(blob); return true; } },
     sessionStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },
     addEventListener: (name: string, fn: (e: any) => void) => listeners.set(name, [...(listeners.get(name) || []), fn]),
     setTimeout: () => 1, clearTimeout() {}, Blob, URL,

@@ -85,10 +85,10 @@ test("la plantilla 7 publica un formulario de nombre con asesor de Atrio", () =>
   assert.doesNotMatch(main, /data-public-landing-social-proof/);
   assert.match(html, /sizes="100vw"/);
   assert.doesNotMatch(html, /rel="preload"[^>]+fondo\.jpg/);
-  assert.match(source, /processCtaClick\(button, \{ firstName: firstName, phone: normalizedWhatsapp \}\)/);
+  assert.match(source, /processCtaClick\(button, \{ firstName: firstName, phone: normalizedWhatsapp \}, playerPassword\)/);
   assert.match(source, /formFn = hasLeadCaptureForm && \(cfg.template === 7 \|\| captureFields.firstName\)/);
   assert.match(source, /var redirectUrl = gatewayMode \? "" : atrioMode/);
-  assert.match(source, /startTemplate7Gateway\(formFn, formPhone, promoCode, atrioData, tracking, params\)/);
+  assert.match(source, /startTemplate7Gateway\(formFn, formPhone, promoCode, atrioData, tracking, params, playerPassword\)/);
   assert.match(source, /navigateTemplate7Handoff\(handoffUrl\)/);
   assert.match(html, /window\.__T7_FETCH_JSON__\("\/api\/client-identity\/bootstrap"/);
   assert.match(html, /credentials: "same-origin", cache: "no-store"/);

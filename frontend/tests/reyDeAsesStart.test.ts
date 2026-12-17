@@ -570,6 +570,21 @@ test("adaptador API2 crea o recupera la cuenta por advisor_id y valida la plataf
         created: provider === "rey_de_ases",
         externalAccountId: playerId,
       });
+
+      const chosen = "Prueba789";
+      globalThis.fetch = async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.creation_mode, provider === "ganamos_net" || provider === "multi_skin"
+          ? "create_only_with_player_password" : "complete_with_player_password");
+        assert.equal(body.player_password, chosen);
+        return Response.json({ success: true, username: "test-user", password: chosen, platform: platformCodes[provider], is_new: true });
+      };
+      const withPassword = await resolveTargetAccount({
+        manager_id: 1035, agency_id: 272, external_user_id: playerId, name: "Martín",
+        target_provider: provider, advisor_id: advisorId, advisor_slug: "gera", playerPassword: { value: chosen },
+        ...(provider === "multi_skin" ? { skin_code: "ganamos_plus" } : {}),
+      });
+      assert.equal(withPassword.password, chosen);
     }
 
     globalThis.fetch = async () => Response.json({success:true,username:'wrong-provider',password:'secret',platform:2,is_new:true});

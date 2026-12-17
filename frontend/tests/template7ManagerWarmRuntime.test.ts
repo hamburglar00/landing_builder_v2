@@ -6,6 +6,15 @@ import { buildTemplate7HandoffRuntimeScript } from "../components/public-landing
 import { buildTemplate7BoundedRequestScript } from '../components/public-landing/template7BoundedRequest';
 import { TEMPLATE7_RETURN_HINT_SCRIPT } from "../components/public-landing/template7ReturnHint";
 
+// Include the real response and failure handlers used by the recovery slice.
+function recoveryRuntime(source: string) {
+  const start = source.indexOf("      function showTemplate9PasswordRequired(");
+  const retry = source.indexOf("      function accountRetryMessage(", start);
+  const end = source.indexOf("\n      }", retry);
+  assert.ok(start >= 0 && retry > start && end > retry);
+  return source.slice(start, end + "\n      }".length) + "\n";
+}
+
 test("a previous preparation only hides its own form, releases on lookup failure and tolerates a missing asset", async () => {
   const storage = new Map<string, string>();
   const localStorage = { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) };
@@ -51,7 +60,7 @@ test("a previous preparation only hides its own form, releases on lookup failure
     returning.window.__T7_REMEMBER_RETURN_VIEW__();
     const failedPage = visit();
     failedPage.window.__T7_RETURN_CHECK__!.paint();
-    new Script(warm.slice(begin, end) + "\nwarmTemplate7Entry();").runInNewContext({
+    new Script(recoveryRuntime(warm) + warm.slice(begin, end) + "\nwarmTemplate7Entry();").runInNewContext({
       window: failedPage.window, cfg, template7EntryGeneration: 0, template7DestinationKey: () => cfg.slug,
       ensureAtrioPromise: async () => failed, fetchWithEntryRecovery: async () => { throw Error("offline"); },
       collectMetaTrackingParams: () => ({}), queryParams: () => new URLSearchParams(), landingResolution: "",
@@ -129,7 +138,7 @@ async function runWarm(value: object, classic = false, warmResult: object = {rea
     if (supersede && !url.includes('/warm')) state.template7EntryGeneration++;
     return { ok: true, json: async () => url.includes('/warm') ? warmResult : {handoff_url:`https://casino.test/${classic ? 'start' : 'prepare'}?t=opaque`} };
   };
-  new Script(buildTemplate7HandoffRuntimeScript() + source.slice(transitionStart, transitionEnd) + source.slice(start, end) + "\nwarmTemplate7Entry();").runInNewContext({
+  new Script(recoveryRuntime(source) + buildTemplate7HandoffRuntimeScript() + source.slice(transitionStart, transitionEnd) + source.slice(start, end) + "\nwarmTemplate7Entry();").runInNewContext({
     Promise, URL, cfg: { landingId: "landing", slug: "test", targetProvider: "ganamos_net" },
     window: { __T9_ENTRY_COHORT__: cohort, location: { assign: (url: string) => redirects.push(url) } },
     ensureAtrioPromise: async () => ({...value}), getOrCreateDeviceId: () => "device",

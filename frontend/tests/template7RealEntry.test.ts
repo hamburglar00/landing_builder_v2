@@ -35,5 +35,7 @@ test("the real entry modules have no shared-account configuration, demo renderer
   const integration = await readFile(new URL("../lib/reyDeAses/integrations.server.ts", import.meta.url), "utf8");
   assert.doesNotMatch(start, /demoConfig|TEMPLATE7_DEMO_|readDemo|testingBypass/);
   assert.doesNotMatch(integration, /TESTING_API_KEY|\/api\/testing\/|TEMPLATE7_DEMO_/);
-  assert.match(integration, /creation_mode: "create_only"/);
+  // reyDeAsesStart also checks the serialized request for each provider.
+  assert.match(integration, /creation_mode: creationMode/);
+  assert.match(integration, /creationOnly \? "create_only" : undefined/);
 });
