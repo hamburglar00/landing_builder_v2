@@ -86,7 +86,12 @@ test("la plantilla 7 publica un formulario de nombre con asesor de Atrio", () =>
   assert.match(html, /sizes="100vw"/);
   assert.doesNotMatch(html, /rel="preload"[^>]+fondo\.jpg/);
   assert.match(source, /processCtaClick\(button, \{ firstName: firstName, phone: normalizedWhatsapp \}\)/);
-  assert.match(source, /formFn = hasLeadCaptureForm && \(cfg.template === 7 \|\| captureFields.firstName\)/);
+  const formName = publicRuntime.match(/var formFn = [^;]+;/);
+  assert.ok(formName);
+  const readName = new Script(formName[0] + "\nformFn;");
+  const context = { cfg: { template: 7 }, captureFields: {}, leadCaptureValues: { firstName: " Ana " } };
+  assert.equal(readName.runInNewContext({ ...context, hasLeadCaptureForm: true }), "Ana");
+  assert.equal(readName.runInNewContext({ ...context, hasLeadCaptureForm: false }), "");
   assert.match(source, /var redirectUrl = gatewayMode \? "" : atrioMode/);
   assert.match(source, /startTemplate7Gateway\(formFn, formPhone, promoCode, atrioData, tracking, params\)/);
   assert.match(source, /navigateTemplate7Handoff\(handoffUrl\)/);

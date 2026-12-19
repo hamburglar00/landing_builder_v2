@@ -108,13 +108,14 @@ test("Purchase delivery uses the published pilot policy for website and inherits
 
   async function exercise({ source = "landing", owner = pilot, currency = "ARS",
     targetPixel = pixelId, threshold = 400, amount = 700, expected = skippedMinimum,
+    policy = snapshot, kind = "first", pixelRepeat = true, pixelEnabled = true,
     business = false, disabled = false, currencyChange = false, retry = true }) {
     logs.length = 0;
     app.sent.length = 0;
     pixel = {
       user_id: owner, pixel_id: targetPixel, meta_currency: currency, meta_access_token: "fixture",
-      meta_api_version: "v25.0", send_purchase_capi: true, include_purchase_type_capi: true,
-      send_first_purchase_capi: true, send_repeat_purchase_capi: true, send_geo_capi: false,
+      meta_api_version: "v25.0", send_purchase_capi: pixelEnabled, include_purchase_type_capi: true,
+      send_first_purchase_capi: true, send_repeat_purchase_capi: pixelRepeat, send_geo_capi: false,
       purchase_capi_min_amount_enabled: true, purchase_capi_min_amount: threshold,
     };
     chatrace = source === "chatrace" ? {
@@ -128,7 +129,7 @@ test("Purchase delivery uses the published pilot policy for website and inherits
       ...buildFakeConversionRow("Purchase"), id: "fixture-purchase", user_id: owner,
       landing_id: null, promo_code: "", pixel_id: targetPixel, source_platform: source,
       meta_origin_evidence: { version: 1 }, currency, valor: amount,
-      landing_meta_matrix: snapshot, observaciones: "", estado: "purchase", purchase_type: "first",
+      landing_meta_matrix: policy, observaciones: "", estado: "purchase", purchase_type: kind,
       purchase_event_id: eventId, purchase_event_time: eventTime,
       purchase_capi_route: null, purchase_capi_route_reason: null, ctwa_clid: business ? "synthetic-ctwa" : "",
       purchase_status_capi: "error", event_source_url: "https://fixture.invalid/landing",
@@ -148,8 +149,10 @@ test("Purchase delivery uses the published pilot policy for website and inherits
       const details = JSON.stringify({ phase, rowStatus: row.purchase_status_capi, logs, errors, runtimeLogs: app.logs });
       assert.equal(row.purchase_status_capi, expected, details);
       assert.equal(row.estado, "purchase");
+      assert.equal(row.purchase_type, kind);
       assert.equal(row.valor, amount);
       assert.equal(app.sent.length - before, expected === "enviado" ? 1 : 0, details);
+      if (expected === "enviado") assert.equal(app.sent.at(-1).events[0].event_name, "Purchase");
       if (business) assert.equal(app.sent.at(-1).events[0].action_source, "business_messaging");
       const change = logs.find(log => log.message.includes("por cambio de moneda"));
       assert.equal(Boolean(change), currencyChange, details);
@@ -159,6 +162,25 @@ test("Purchase delivery uses the published pilot policy for website and inherits
     }
   }
 
+  for (const template of [7, 8, 9]) {
+    await t.test(`Atrio T${template} applies first-only and all purchases to sending and retries`, async () => {
+      const policyFor = repeat => publishedLandingMetaMatrix(pilot, {
+        layout: { template }, tracking: { pixelId, metaMatrix: {
+          repeat_purchase: { event: "Lead", pixel: false, capi: true },
+          purchaseOptions: { ...purchaseOptions, send_repeat_purchase_capi: repeat },
+        } },
+      });
+      const firstOnly = policyFor(false);
+      const all = policyFor(true);
+      const skippedRepeat = "skipped_repeat_purchase_capi_disabled";
+      await exercise({ policy: firstOnly, amount: 1200, expected: "enviado" });
+      await exercise({ policy: firstOnly, kind: "repeat", amount: 1200, expected: skippedRepeat });
+      await exercise({ policy: all, kind: "repeat", amount: 1200, pixelRepeat: false, expected: "enviado" });
+      await exercise({ policy: all, kind: "repeat", expected: skippedMinimum });
+      await exercise({ policy: all, pixelEnabled: false, amount: 1200, expected: "skipped_purchase_capi_disabled" });
+      await exercise({ policy: null, kind: "repeat", pixelRepeat: false, expected: skippedRepeat });
+    });
+  }
   await t.test("a landing minimum blocks both attempts when the pixel minimum would allow them", () => exercise({}));
   await t.test("a different currency uses the pixel minimum and records the fallback", () =>
     exercise({ currency: "PYG", threshold: 2000, currencyChange: true }));

@@ -37,6 +37,28 @@ export function LandingPixelSwitches({ config, onChange, onMatrixChange, selecte
 
   const inheritedSwitches = switches.filter(({ flag }) => !rows.length ||
     !matrix[flag === "sendViewContentPixel" ? "landing_view" : "landing_cta"]);
+  const purchaseControls = onMatrixChange && (isAtrio || rows.length > 0) && (
+    <div className={isAtrio
+      ? "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 px-3 py-3"
+      : "flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-3"}>
+      <button type="button" disabled={!selectedPixel}
+        className="ui-button ui-button-secondary disabled:opacity-50" onClick={() => setAdvancedOpen(true)}>
+        Configuración avanzada de Purchase
+      </button>
+      <span className="text-xs text-zinc-400">
+        {selectedPixel ? (purchaseOptions ? "Personalizada para esta landing" : "Heredada del píxel") : "Seleccioná un píxel"}
+      </span>
+      {advancedOpen && selectedPixel && <LandingPurchaseModal key={selectedPixel.pixel_id}
+        pixel={selectedPixel} value={purchaseOptions} onClose={() => setAdvancedOpen(false)}
+        onApply={purchase => {
+          const next = { ...matrix };
+          if (purchase) next.purchaseOptions = purchase;
+          else if (purchaseOptions) delete next.purchaseOptions;
+          onMatrixChange(next);
+          setAdvancedOpen(false);
+        }} />}
+    </div>
+  );
   return <>
     {rows.length > 0 && (
       <div className="space-y-2 rounded-lg border border-zinc-800 px-3 py-3">
@@ -79,24 +101,7 @@ export function LandingPixelSwitches({ config, onChange, onMatrixChange, selecte
             );
           })}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-3">
-          <button type="button" disabled={!selectedPixel}
-            className="ui-button ui-button-secondary disabled:opacity-50" onClick={() => setAdvancedOpen(true)}>
-            Configuración avanzada de Purchase
-          </button>
-          <span className="text-xs text-zinc-400">
-            {selectedPixel ? (purchaseOptions ? "Personalizada para esta landing" : "Heredada del píxel") : "Seleccioná un píxel"}
-          </span>
-        </div>
-        {advancedOpen && selectedPixel && <LandingPurchaseModal key={selectedPixel.pixel_id}
-          pixel={selectedPixel} value={purchaseOptions} onClose={() => setAdvancedOpen(false)}
-          onApply={purchase => {
-            const next = { ...matrix };
-            if (purchase) next.purchaseOptions = purchase;
-            else if (purchaseOptions) delete next.purchaseOptions;
-            onMatrixChange?.(next);
-            setAdvancedOpen(false);
-          }} />}
+        {purchaseControls}
       </div>
     )}
     {inheritedSwitches.map(({ flag, label, checked }) => (
@@ -116,5 +121,6 @@ export function LandingPixelSwitches({ config, onChange, onMatrixChange, selecte
       </button>
     </label>
     ))}
+    {isAtrio && purchaseControls}
   </>;
 }

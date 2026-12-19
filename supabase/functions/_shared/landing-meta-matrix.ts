@@ -1,4 +1,5 @@
 import { WHATSAPP_LANDING_PILOT_OWNER } from "./whatsapp-landing-pilot.ts";
+import { usesAtrioTemplate } from "./landing-template.ts";
 import { normalizeLandingPurchaseOptions, type LandingPurchaseOptions } from "./landing-purchase-options.ts";
 
 export const LANDING_META_EVENTS = [
@@ -37,13 +38,15 @@ function record(value: unknown): Record<string, unknown> {
 export function normalizeLandingMetaMatrix(value: unknown, template?: number, pixelId?: string): LandingMetaMatrix | undefined {
   const source = record(value);
   const result: LandingMetaMatrix = {};
-  for (const { key, browser } of template === undefined ? LANDING_META_MILESTONES : landingMetaRows(template)) {
+  const rows = template === undefined ? LANDING_META_MILESTONES : landingMetaRows(template);
+  for (const { key, browser } of rows) {
     const rule = record(source[key]);
     if (!LANDING_META_EVENTS.includes(rule.event as LandingMetaEvent) ||
         typeof rule.pixel !== "boolean" || typeof rule.capi !== "boolean") continue;
     result[key] = { event: rule.event as LandingMetaEvent, pixel: browser && rule.pixel, capi: rule.capi };
   }
-  if (template === undefined || landingMetaRows(template).length > 0) {
+  // Atrio keeps its fixed events. Only Purchase delivery settings can be customized.
+  if (rows.length > 0 || (template !== undefined && usesAtrioTemplate(template))) {
     const purchase = normalizeLandingPurchaseOptions(source.purchaseOptions);
     if (purchase && (pixelId === undefined || purchase.pixelId === pixelId)) result.purchaseOptions = purchase;
   }

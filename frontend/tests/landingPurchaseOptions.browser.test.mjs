@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-test("the pilot editor scopes Purchase options to the selected landing pixel", async t => {
+async function editor(t) {
   const bundle = await build({
     absWorkingDir: root, bundle: true, write: false, tsconfig: "tsconfig.json",
     define: { "process.env.NODE_ENV": '"production"' },
@@ -19,6 +19,8 @@ test("the pilot editor scopes Purchase options to the selected landing pixel", a
       import { buildLandingConfig } from "./lib/landing/buildLandingConfig";
       import { withCurrentTemplateSnapshot } from "./lib/landing/templateVariants";
       const enabled = location.pathname !== "/other";
+      const template = new URLSearchParams(location.search).get("template") || "template11";
+      const configKey = "editor-config-" + template;
       const pixels = [
         landingPixelOption({ pixel_id: "12345001", comment: "Principal", meta_currency: "ARS",
           repeat_purchase_capi_calendar_timezone: "America/Argentina/Buenos_Aires" }),
@@ -26,14 +28,14 @@ test("the pilot editor scopes Purchase options to the selected landing pixel", a
       ];
       function Fixture() {
         const [pixel, setPixel] = useState(() => pixels.find(item => item.pixel_id === sessionStorage.getItem("pixel")) ?? pixels[0]);
-        const [config, setConfig] = useState(() => JSON.parse(sessionStorage.getItem("editor-config") ?? "null")
-          ?? { ...DEFAULT_CONFIG, template: "template11" });
+        const [config, setConfig] = useState(() => JSON.parse(sessionStorage.getItem(configKey) ?? "null")
+          ?? { ...DEFAULT_CONFIG, template, ctaMetaEvent: "CompleteRegistration", sendViewContentPixel: false, sendContactPixel: true });
         const published = buildLandingConfig({
           id: "fixture", name: "purchase-test", comment: "", postUrl: "", landingTag: "test", pixelId: pixel.pixel_id, config,
         });
         return <>
           <button type="button" onClick={() => {
-            sessionStorage.setItem("editor-config", JSON.stringify(withCurrentTemplateSnapshot(config)));
+            sessionStorage.setItem(configKey, JSON.stringify(withCurrentTemplateSnapshot(config)));
             sessionStorage.setItem("pixel", pixel.pixel_id);
           }}>Guardar configuración</button>
           <button type="button" onClick={() => setPixel(pixels[0])}>Píxel Principal</button>
@@ -41,9 +43,10 @@ test("the pilot editor scopes Purchase options to the selected landing pixel", a
           <button type="button" onClick={() => setPixel(landingPixelOption({
             pixel_id: "12345001", meta_currency: "PYG", purchase_capi_min_amount_enabled: true, purchase_capi_min_amount: 2200,
           }))}>Cambiar moneda del píxel principal</button>
-          <LandingPixelSwitches config={config} selectedPixel={pixel} onChange={() => {}}
+          <LandingPixelSwitches config={config} selectedPixel={pixel} onChange={(flag, checked) => setConfig({ ...config, [flag]: checked })}
             onMatrixChange={enabled ? metaMatrix => setConfig({ ...config, metaMatrix }) : undefined} />
           <output data-testid="saved">{JSON.stringify(published.tracking.metaMatrix ?? {})}</output>
+          <output data-testid="cta">{published.tracking.ctaMetaEvent}</output>
         </>;
       }
       createRoot(document.querySelector("main")).render(<Fixture />);
@@ -61,11 +64,17 @@ test("the pilot editor scopes Purchase options to the selected landing pixel", a
   const mount = async path => {
     await page.goto("https://fixture.invalid" + path);
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.getByTestId("saved").waitFor({ state: "attached" });
   };
-  await mount("/pilot");
   const advanced = page.getByRole("button", { name: "Configuración avanzada de Purchase" });
   const dialog = page.getByRole("dialog");
   const saved = async () => JSON.parse(await page.getByTestId("saved").textContent());
+  return { page, errors, mount, advanced, dialog, saved };
+}
+
+test("the pilot editor scopes Purchase options to the selected landing pixel", async t => {
+  const { page, errors, mount, advanced, dialog, saved } = await editor(t);
+  await mount("/pilot");
   await advanced.click();
   assert.equal(await dialog.getByText("Píxel 12345001 · Principal").isVisible(), true);
   const customize = dialog.getByRole("switch", { name: "Personalizar Purchase para esta landing" });
@@ -115,5 +124,64 @@ test("the pilot editor scopes Purchase options to the selected landing pixel", a
   assert.equal((await saved()).purchaseOptions, undefined);
   await mount("/other");
   assert.equal(await advanced.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("Atrio pilot customizes Purchase without changing the landing's Meta milestones", async t => {
+  const { page, errors, mount, advanced, dialog, saved } = await editor(t);
+  const view = page.getByRole("switch", { name: "Enviar ViewContent por Pixel" });
+  const cta = page.getByRole("switch", { name: "Enviar evento del CTA por Pixel" });
+  const customize = dialog.getByRole("switch", { name: "Personalizar Purchase para esta landing" });
+  const repeat = dialog.getByRole("switch", { name: "Repeat Purchase", exact: true });
+  for (const template of ["template7", "template8", "template9"]) {
+    await t.test(template, async () => {
+      const path = "/pilot?template=" + template;
+      const saveAndReload = async () => {
+        await dialog.getByRole("button", { name: "Aplicar a la landing" }).click();
+        await page.getByRole("button", { name: "Guardar configuración" }).click();
+        await mount(path);
+        assert.equal(await view.isChecked(), true);
+        assert.equal(await cta.isChecked(), false);
+        assert.equal(await page.getByTestId("cta").textContent(), "CompleteRegistration");
+        assert.equal(await page.getByRole("combobox").count(), 0);
+        assert.equal(await page.getByText("Hito y evento").count(), 0);
+        return saved();
+      };
+      await mount(path);
+      assert.deepEqual(await saved(), {});
+      assert.equal(await view.isChecked(), false);
+      assert.equal(await cta.isChecked(), true);
+      await view.click();
+      await cta.click();
+      await advanced.click();
+      assert.equal(await customize.isChecked(), false);
+      await customize.click();
+      await repeat.click();
+      const firstOnly = await saveAndReload();
+      assert.deepEqual(Object.keys(firstOnly), ["purchaseOptions"]);
+      assert.equal(firstOnly.purchaseOptions.include_purchase_type_capi, true);
+      assert.equal(firstOnly.purchaseOptions.send_first_purchase_capi, true);
+      assert.equal(firstOnly.purchaseOptions.send_repeat_purchase_capi, false);
+
+      await advanced.click();
+      assert.equal(await customize.isChecked(), true);
+      assert.equal(await repeat.isChecked(), false);
+      await repeat.click();
+      await dialog.getByRole("switch", { name: "Limitar envío de Repeat Purchase" }).click();
+      const all = await saveAndReload();
+      assert.equal(all.purchaseOptions.send_first_purchase_capi, true);
+      assert.equal(all.purchaseOptions.send_repeat_purchase_capi, true);
+      assert.equal(all.purchaseOptions.repeat_purchase_capi_window_days, null);
+      assert.equal(all.purchaseOptions.repeat_purchase_capi_calendar_timezone, null);
+
+      await advanced.click();
+      await customize.click();
+      assert.deepEqual(await saveAndReload(), {});
+      await mount("/other?template=" + template);
+      assert.equal(await advanced.count(), 0);
+      assert.equal(await view.isVisible(), true);
+      assert.equal(await cta.isVisible(), true);
+    });
+  }
   assert.deepEqual(errors, []);
 });

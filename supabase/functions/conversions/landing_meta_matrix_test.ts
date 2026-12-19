@@ -87,7 +87,22 @@ Deno.test("landing Purchase options are frozen server-side and bound to the pilo
   assertEquals(scopedLandingPurchaseOptions({ ...row, user_id: "other" }, pixel), undefined);
   assertEquals(scopedLandingPurchaseOptions(row, "20000000000"), undefined);
   assertEquals(publishedLandingMetaMatrix(owner, { ...published, tracking: { ...published.tracking, pixelId: "20000000000" } }), undefined);
-  assertEquals(publishedLandingMetaMatrix(owner, { ...published, layout: { template: 9 } }), undefined);
+  assertEquals(publishedLandingMetaMatrix(owner, { ...published, layout: { template: 12 } }), undefined);
+  for (const template of [7, 8, 9]) {
+    // A saved WhatsApp mapping must never change Atrio's fixed milestones.
+    const atrio = {
+      layout: { template },
+      tracking: { pixelId: pixel, metaMatrix: { ...matrix, purchaseOptions } },
+    };
+    const policy = publishedLandingMetaMatrix(owner, atrio);
+    assertEquals(policy, { purchaseOptions: frozen?.purchaseOptions });
+    assertEquals(publicLandingMetaRules(policy), undefined);
+    assertEquals(publishedLandingMetaMatrix("other-user", atrio), undefined);
+    assertEquals(publishedLandingMetaMatrix(owner, { ...landing, layout: { template } }), undefined);
+    assertEquals(publishedLandingMetaMatrix(owner, {
+      ...atrio, tracking: { ...atrio.tracking, pixelId: "20000000000" },
+    }), undefined);
+  }
   for (const invalid of [
     { repeat_purchase_capi_calendar_timezone: "invalid/zone" },
     { repeat_purchase_capi_window_days: 7 },
