@@ -2139,3 +2139,11 @@ Los cuatro gateways reservan el espacio del formulario cuando la landing pide cl
 La integración en `main` conserva la clave automática. Antes de habilitar la elección de clave, verificar API2 y los cuatro gateways. Publicar `builder-config` con el mismo control de activación que los servidores de Builder y Clásica. Los tres requieren `TEMPLATE9_PLAYER_PASSWORD_ENABLED=true` para aceptar la opción guardada. Cuando falta ese permiso, una configuración anterior se conserva, pero no se pide la clave ni se usa para crear la cuenta.
 
 Para mostrar el interruptor en ambos editores, compilar Builder con `NEXT_PUBLIC_TEMPLATE9_PLAYER_PASSWORD_ENABLED=true`. Cambiar esta variable requiere recompilar. El ajuste de cada landing se activa por separado.
+
+## 18 de diciembre de 2026 · Configuración avanzada de Purchase en Atrio
+
+En Golden Cajeros, los editores de cliente y administración permiten personalizar Purchase en Tracking para T7, T8 y T9. Por defecto se hereda la configuración del píxel. Cada landing puede ajustar clasificación, primera carga, recargas, ventana y monto mínimo. Se mantienen el interruptor general de Purchase, los hitos de Atrio, el evento seleccionado del CTA y la clasificación interna de las compras.
+
+La captura del CTA guarda las opciones de la landing publicada para las nuevas conversiones y sus reintentos. Si cambia el píxel se usan las opciones del nuevo píxel. Si cambia su moneda, se usa el mínimo del píxel. El navegador del jugador no recibe estas opciones. WhatsApp y Business Messaging conservan sus reglas.
+
+La migración `20261212143129` del piloto ya está aplicada en producción. Esta entrega incorpora su archivo al historial de main sin ejecutarla nuevamente. Publicar primero `builder-config`, `retry-failed-conversions` y `conversions`, luego el editor de Builder. La plantilla 11 y la matriz de hitos de WhatsApp siguen fuera de esta entrega.

@@ -6,6 +6,7 @@ import { COLOR_MAP } from "./constants";
 import { buildOptimizedImageUrl, buildResponsiveImageSet } from "./imageUrl";
 import { normalizeTemplate6Cover, TEMPLATE6_CARD_COUNT, template6Lines } from "./template6";
 import { templateNumberForOption, usesAtrioTemplate, usesBrandedPage } from "../../../supabase/functions/_shared/landing-template";
+import { normalizeLandingMetaMatrix } from "../../../supabase/functions/_shared/landing-meta-matrix";
 
 function phoneCountryCodeForWorkspace(
   workspaceCurrency: LandingWorkspaceCurrency,
@@ -29,6 +30,7 @@ export interface LandingConfigPayload {
     postUrl: string;
     landingTag: string;
     sendContactPixel: boolean;
+    metaMatrix?: LandingThemeConfig["metaMatrix"];
     ctaMetaEvent?: "Lead" | "CompleteRegistration";
     ctaDestination?: "whatsapp" | "atrio";
     target_provider?: TargetProvider;
@@ -249,6 +251,7 @@ export function buildLandingConfig({
       postUrl,
       landingTag,
       sendContactPixel: config.sendContactPixel,
+      metaMatrix: normalizeLandingMetaMatrix(config.metaMatrix, templateNumber, pixelId.trim()),
       ...(usesAtrio
         ? { ctaMetaEvent: config.ctaMetaEvent === "CompleteRegistration" ? "CompleteRegistration" as const : "Lead" as const } : {}),
       ctaDestination: usesAtrio ? "atrio" : "whatsapp",

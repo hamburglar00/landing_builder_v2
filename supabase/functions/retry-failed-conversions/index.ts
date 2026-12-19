@@ -20,7 +20,7 @@ import {
   normalizePurchaseAmount,
   preparePurchaseCustomDataForMeta,
   resolvePurchaseCapiDecision,
-  resolvePurchaseCapiMinimumDecision,
+  resolveLandingPurchaseMinimum,
   resolvePurchaseCapiRoute,
   resolveRepeatPurchaseCapiWindowDecision,
   repeatWindowRejection,
@@ -33,6 +33,7 @@ import {
 import { workspaceCapiEnabled, WORKSPACE_CAPI_DISABLED_STATUS } from "../conversions/workspace_capi.ts";
 import { resolvePurchaseEventSourceUrl, sourceUrlFromPayload } from "../conversions/purchase_source_url.ts";
 import { landingCtaCapiEnabled, capiEventStorage, frozenLandingCtaEvent } from "../conversions/landing_cta_event.ts";
+import { scopedLandingPurchaseOptions } from "../_shared/landing-meta-matrix.ts";
 import { hasActivePurchaseIngestEvent } from "../conversions/purchase_ingest.ts";
 import { pbadminReplayTenantHeader } from "../conversions/commercial_context.ts";
 import { logRetryQueueSelectionFailure } from "./queue_diagnostics.ts";
@@ -179,7 +180,7 @@ Deno.serve(async (req) => {
     const { data: rows, error } = await db
       .from("conversions")
       .select(
-        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
+        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
       )
       .eq("estado", "purchase")
       .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES)
@@ -507,11 +508,15 @@ Deno.serve(async (req) => {
       const selected = useBusinessMessaging
         ? matchedPixelCfg ?? defaultPixelCfg ?? null
         : matchedPixelCfg ?? null;
+      const pixelId = selected
+        ? String(selected.pixel_id ?? "")
+        : String(cfg.pixel_id ?? "");
       const configuredCurrency = selected
         ? String(selected.meta_currency ?? "ARS")
         : String(cfg.meta_currency ?? "ARS");
       const currency = normalizeCurrencyCode(row.currency, configuredCurrency);
-      const minimumDecision = resolvePurchaseCapiMinimumDecision(
+      const landingPurchase = !useBusinessMessaging && selected ? scopedLandingPurchaseOptions(row, pixelId) : undefined;
+      const { decision: minimumDecision, currencyChange } = resolveLandingPurchaseMinimum(
         selected
           ? {
             meta_currency: String(selected.meta_currency ?? "ARS"),
@@ -528,9 +533,15 @@ Deno.serve(async (req) => {
             purchase_capi_min_amounts:
               cfg.purchase_capi_min_amounts as Record<string, number>,
           },
+        landingPurchase,
         row.valor,
         currency,
       );
+      if (currencyChange) {
+        await writeConversionLog(db, row.user_id, row.id, "WARN",
+          "Meta CAPI retry Purchase usa el mínimo del píxel por cambio de moneda",
+          JSON.stringify({ pixel_id: pixelId, ...currencyChange }), "", "");
+      }
       if (!minimumDecision.enabled) {
         const skippedMsg = "PURCHASE CAPI OMITIDO POR MONTO MINIMO";
         await db.from("conversions").update({
@@ -583,9 +594,6 @@ Deno.serve(async (req) => {
       const accessToken = selected
         ? String(selected.meta_access_token ?? "")
         : String(cfg.meta_access_token ?? "");
-      const pixelId = selected
-        ? String(selected.pixel_id ?? "")
-        : String(cfg.pixel_id ?? "");
       const apiVersion = selected
         ? String(selected.meta_api_version ?? "v26.0")
         : String(cfg.meta_api_version ?? "v26.0");
@@ -616,7 +624,7 @@ Deno.serve(async (req) => {
         purchaseType = previousPurchase ? "repeat" : "first";
       }
 
-      const purchaseSettings = resolvePurchaseCapiSettings(selected, cfg);
+      const purchaseSettings = resolvePurchaseCapiSettings(landingPurchase ? { ...selected, ...landingPurchase } : selected, cfg);
       const purchaseDecision = resolvePurchaseCapiDecision(
         {
           send_purchase_capi: purchaseSettings.enabled,
@@ -629,11 +637,10 @@ Deno.serve(async (req) => {
         purchaseType,
       );
 
-      const repeatWindowDays = selected?.repeat_purchase_capi_window_days == null
-        ? null
-        : Number(selected.repeat_purchase_capi_window_days);
-      const repeatCalendarTimezone = typeof selected?.repeat_purchase_capi_calendar_timezone === "string"
-        ? selected.repeat_purchase_capi_calendar_timezone : null;
+      const windowDays = landingPurchase ? landingPurchase.repeat_purchase_capi_window_days : selected?.repeat_purchase_capi_window_days;
+      const calendarTimezone = landingPurchase ? landingPurchase.repeat_purchase_capi_calendar_timezone : selected?.repeat_purchase_capi_calendar_timezone;
+      const repeatWindowDays = windowDays == null ? null : Number(windowDays);
+      const repeatCalendarTimezone = typeof calendarTimezone === "string" ? calendarTimezone : null;
       if (
         purchaseDecision.enabled && purchaseDecision.includePurchaseType &&
         purchaseSettings.includePurchaseType &&

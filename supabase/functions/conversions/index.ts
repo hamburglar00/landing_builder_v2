@@ -23,7 +23,7 @@ import {
   normalizePurchaseAmount,
   preparePurchaseCustomDataForMeta,
   resolvePurchaseCapiDecision,
-  resolvePurchaseCapiMinimumDecision,
+  resolveLandingPurchaseMinimum,
   resolvePurchaseCapiRoute,
   resolveRepeatPurchaseCapiWindowDecision,
   repeatWindowRejection,
@@ -58,6 +58,8 @@ import {
 
 import { urlAttribution } from "./url_attribution.ts";
 import { freezeLandingCtaEvent, landingCtaCapiEnabled, serializeLandingCtaCapture, landingCtaStoragePatch, capiEventStorage } from "./landing_cta_event.ts";
+import { publishedLandingMetaMatrix, scopedLandingPurchaseOptions } from "../_shared/landing-meta-matrix.ts";
+import { WHATSAPP_LANDING_PILOT_OWNER } from "../_shared/whatsapp-landing-pilot.ts";
 import { withOriginalEventTime } from "./event_time.ts";
 import { bindVerifiedPbadminContext, pbadminReplayTenantHeader, verifiedPbadminContext, verifyPbadminTrackingSignature } from "./commercial_context.ts";
 import { resolvePurchaseEventSourceUrl } from "./purchase_source_url.ts";
@@ -175,6 +177,7 @@ interface ConversionRow {
   created_at?: string;
   landing_id: string | null;
   user_id: string;
+  landing_meta_matrix?: SharedConversionRow["landing_meta_matrix"];
   landing_name: string;
   phone: string;
   email: string;
@@ -3180,7 +3183,8 @@ async function resolveLandingForInbound(
   const landingId = norm(params.landing_id || params.landingId);
   const action = canonicalInboundAction(params.action) ||
     canonicalInboundAction(params.event_name) || "CONTACT";
-  const loadAttributionScope = action === "CONTACT" && hasLandingAttributionV2(params);
+  const loadAttributionScope = action === "CONTACT" &&
+    (hasLandingAttributionV2(params) || userId === WHATSAPP_LANDING_PILOT_OWNER);
   const select = "id, name, user_id, workspace_currency" +
     (loadAttributionScope ? ", pixel_id, landing_config" : "");
 
@@ -3537,12 +3541,18 @@ async function sendToMetaCAPI(
     ? "ERROR COMPLETEREGISTRATION"
     : "ERROR PURCHASE";
 
-  if (eventName === "Purchase") {
-    const minimumDecision = resolvePurchaseCapiMinimumDecision(
-      effectiveConfig,
-      row.valor,
-      row.currency,
+  const landingPurchaseCandidate = purchaseType && preferredPixelId === norm(effectiveConfig.pixel_id)
+    ? scopedLandingPurchaseOptions(row, preferredPixelId) : undefined;
+
+  async function skipPurchaseBelowMinimum(landingPurchase?: typeof landingPurchaseCandidate): Promise<boolean> {
+    const { decision: minimumDecision, currencyChange } = resolveLandingPurchaseMinimum(
+      effectiveConfig, landingPurchase, row.valor, row.currency,
     );
+    if (currencyChange) {
+      await writeLog(db, row.user_id, "sendToMetaCAPI", "WARN",
+        "Meta CAPI Purchase usa el mínimo del píxel por cambio de moneda",
+        JSON.stringify({ pixel_id: preferredPixelId, ...currencyChange }), rowId);
+    }
     if (!minimumDecision.enabled) {
       const skippedMsg = "PURCHASE CAPI OMITIDO POR MONTO MINIMO";
       const { data: current } = await db.from("conversions").select(
@@ -3579,7 +3589,11 @@ async function sendToMetaCAPI(
       );
       return true;
     }
+    return false;
   }
+
+  // Keep the historical skip order when no landing policy can apply.
+  if (eventName === "Purchase" && !landingPurchaseCandidate && await skipPurchaseBelowMinimum()) return true;
 
   if (eventName === "Contact") {
     const metaCrawlerMatch = detectMetaCrawlerContact(row);
@@ -3723,10 +3737,8 @@ async function sendToMetaCAPI(
       purchaseCapiRouteReason === "source_not_click_to_whatsapp"
     );
 
-  if (
-    eventName === "Purchase" &&
-    (!purchaseCapiRoute || shouldReevaluateLegacyWhatsappCloudApiRoute)
-  ) {
+  const purchaseRouteResolved = eventName === "Purchase" && (!purchaseCapiRoute || shouldReevaluateLegacyWhatsappCloudApiRoute);
+  if (purchaseRouteResolved) {
     const decision = resolvePurchaseCapiRoute({
       source_platform: sourcePlatform,
       business_messaging_enabled: businessMessagingConfig.enabled,
@@ -3735,7 +3747,12 @@ async function sendToMetaCAPI(
     });
     purchaseCapiRoute = decision.route;
     purchaseCapiRouteReason = decision.reason;
+  }
+  const landingPurchase = purchaseCapiRoute === "business_messaging" ? undefined : landingPurchaseCandidate;
+  const purchaseConfig = landingPurchase ? { ...effectiveConfig, ...landingPurchase } : effectiveConfig;
+  if (landingPurchaseCandidate && await skipPurchaseBelowMinimum(landingPurchase)) return true;
 
+  if (purchaseRouteResolved) {
     await db.from("conversions").update({
       purchase_capi_route: purchaseCapiRoute,
       purchase_capi_route_reason: purchaseCapiRouteReason,
@@ -3935,17 +3952,17 @@ async function sendToMetaCAPI(
   const purchaseCapiDecision = eventName === "Purchase" && purchaseType !== null
     ? resolvePurchaseCapiDecision(
       useBusinessMessaging
-        ? { ...effectiveConfig, include_purchase_type_capi: true }
-        : effectiveConfig,
+        ? { ...purchaseConfig, include_purchase_type_capi: true }
+        : purchaseConfig,
       purchaseType,
     )
     : null;
   if (
     purchaseCapiDecision?.enabled &&
     purchaseCapiDecision.includePurchaseType &&
-    effectiveConfig.include_purchase_type_capi !== false &&
+    purchaseConfig.include_purchase_type_capi !== false &&
     purchaseType === "repeat" &&
-    (effectiveConfig.repeat_purchase_capi_window_days != null || effectiveConfig.repeat_purchase_capi_calendar_timezone != null)
+    (purchaseConfig.repeat_purchase_capi_window_days != null || purchaseConfig.repeat_purchase_capi_calendar_timezone != null)
   ) {
     let firstPurchaseEventTime: number | null = null;
     try {
@@ -3966,10 +3983,10 @@ async function sendToMetaCAPI(
       return false;
     }
     const windowDecision = resolveRepeatPurchaseCapiWindowDecision(
-      effectiveConfig.repeat_purchase_capi_window_days,
+      purchaseConfig.repeat_purchase_capi_window_days,
       firstPurchaseEventTime,
       eventTime,
-      effectiveConfig.repeat_purchase_capi_calendar_timezone,
+      purchaseConfig.repeat_purchase_capi_calendar_timezone,
     );
     if (!windowDecision.enabled) {
       const rejection = repeatWindowRejection(windowDecision.reason);
@@ -3987,8 +4004,8 @@ async function sendToMetaCAPI(
         JSON.stringify({
           row_id: rowId,
           pixel_id: effectiveConfig.pixel_id,
-          window_days: effectiveConfig.repeat_purchase_capi_window_days,
-          calendar_timezone: effectiveConfig.repeat_purchase_capi_calendar_timezone,
+          window_days: purchaseConfig.repeat_purchase_capi_window_days,
+          calendar_timezone: purchaseConfig.repeat_purchase_capi_calendar_timezone,
           first_event_time: firstPurchaseEventTime,
           repeat_event_time: eventTime,
           reason: windowDecision.reason,
@@ -4727,6 +4744,7 @@ async function handleContact(
   }
 
   p = guardNewContactLandingAttribution(p, landing);
+  const metaMatrix = p.source_platform === "landing" ? publishedLandingMetaMatrix(landing.user_id, landing.landing_config) : undefined;
   p = freezeLandingCtaEvent(p, landing.landing_config);
   payloadRaw = serializeLandingCtaCapture(p, safePayloadRaw(p));
 
@@ -4799,6 +4817,7 @@ async function handleContact(
     contact_event_time: contactEventTime,
     sendContactPixel: toBool(p.sendContactPixel),
     contact_payload_raw: payloadRaw,
+    ...(metaMatrix ? { landing_meta_matrix: metaMatrix } : {}),
     lead_event_id: "",
     lead_event_time: null,
     lead_payload_raw: "",
@@ -7678,6 +7697,7 @@ async function handlePurchase(
       purchase_starts_legacy_journey: opensJourney,
       landing_id: firstSource?.landing_id ?? (landing.id?.trim() || null),
       user_id: landing.user_id,
+      ...(firstSource?.landing_meta_matrix ? { landing_meta_matrix: firstSource.landing_meta_matrix } : {}),
       landing_name: firstSource?.landing_name || landing.name,
       phone: cleanPhone || firstSource?.phone || "",
       email: payloadEmail || firstSource?.email || "",
@@ -7986,6 +8006,7 @@ async function handlePurchase(
     purchase_journey_start_id: journeyStartId,
     landing_id: repeatSourceRow?.landing_id ?? (landing.id?.trim() || null),
     user_id: landing.user_id,
+    ...(repeatSourceRow?.landing_meta_matrix ? { landing_meta_matrix: repeatSourceRow.landing_meta_matrix } : {}),
     landing_name: repeatSourceRow?.landing_name ?? landing.name,
     phone: cleanPhone || repeatSourceRow?.phone || "",
     email: payloadEmail || repeatSourceRow?.email || "",
@@ -8433,6 +8454,7 @@ async function handleSimplePurchase(
     purchase_journey_start_id: purchaseJourneyStart(latestPurchase, purchaseEventTime),
     landing_id: srcRow?.landing_id ?? (landing.id?.trim() || null),
     user_id: landing.user_id,
+    ...(srcRow?.landing_meta_matrix ? { landing_meta_matrix: srcRow.landing_meta_matrix } : {}),
     landing_name: srcRow?.landing_name || landing.name,
     phone: cleanPhone,
     email: payloadEmail || srcRow?.email || "",

@@ -70,6 +70,21 @@ function runtimeConfig(html: string) {
   return JSON.parse(source);
 }
 
+test("Atrio keeps Purchase delivery rules out of the public Builder and Classic configuration", async () => {
+  const metaMatrix = { purchaseOptions: { pixelId: "12345001", purchase_capi_min_amount: 1234.56 } };
+  for (const template of [7, 8, 9]) {
+    const base = published(template);
+    const saved = { ...base, tracking: { ...base.tracking, pixelId: "12345001", metaMatrix } };
+    for (const config of [saved, null]) {
+      const response = await requestConfig({ template: "template" + template, metaMatrix }, config);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.tracking.ctaDestination, "atrio");
+      assert.doesNotMatch(JSON.stringify(result), /metaMatrix|purchaseOptions|purchase_capi_min_amount/);
+    }
+  }
+});
+
 test("a landing configured as T6 keeps that layout when the published layout is missing", async () => {
   const draft = { template: "template6" };
   const savedWithoutTemplate = { ...published(6), layout: { ctaPosition: "bottom" } };

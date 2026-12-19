@@ -141,6 +141,7 @@ export interface LandingTemplate8CoverConfig extends Omit<LandingTemplate6CoverC
  * El usuario solo puede editar estos campos; no puede mover elementos ni cambiar layout.
  */
 export interface LandingThemeConfig {
+  metaMatrix?: import("../../../supabase/functions/_shared/landing-meta-matrix").LandingMetaMatrix;
   marketCountry: LandingMarketCountry;
   backgroundMode: BackgroundMode;
   backgroundImages: string[];

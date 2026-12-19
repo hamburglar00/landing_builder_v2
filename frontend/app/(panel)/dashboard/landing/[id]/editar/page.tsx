@@ -49,6 +49,8 @@ import {
   isAtrioUrlValidForSave,
 } from "@/components/landing/CtaDestinationSection";
 import { LandingPixelSwitches } from "@/components/landing/LandingPixelSwitches";
+import { loadLandingPixelOptions, type LandingPixelOption } from "@/lib/landing/landingPixelOptions";
+import { WHATSAPP_LANDING_PILOT_OWNER } from "../../../../../../../supabase/functions/_shared/whatsapp-landing-pilot";
 import { buildLandingConfig, template9PasswordEditorEnabled } from "@/lib/landing/buildLandingConfig";
 import { withCurrentTemplateSnapshot } from "@/lib/landing/templateVariants";
 import { publishLandingChanges } from "@/lib/landing/publishLanding";
@@ -194,7 +196,7 @@ export default function DashboardLandingEditarPage() {
   const [clientName, setClientName] = useState<string | null>(null);
   const [atrioEnabled, setAtrioEnabled] = useState(false);
   const [template10Enabled, setTemplate10Enabled] = useState<boolean | null>(false);
-  const [pixelOptions, setPixelOptions] = useState<Array<{ pixel_id: string; comment: string }>>([]);
+  const [pixelOptions, setPixelOptions] = useState<LandingPixelOption[]>([]);
   const [atrioClients, setAtrioClients] = useState<AtrioClient[]>([]);
   const [pageDrafts, setPageDrafts] = useState<Record<string, ManagerDestinationDraft>>({});
   const savePageDraft = useCallback((draft: ManagerDestinationDraft) => setPageDrafts(current => ({ ...current, [draft.provider]: draft })), []);
@@ -250,19 +252,7 @@ export default function DashboardLandingEditarPage() {
         setClientName(profile.data?.nombre ?? null);
         setAtrioEnabled(canUseTemplate7);
         setTemplate10Enabled(canUseTemplate10);
-        const { data: pixels } = await supabase
-          .from("conversions_pixel_configs")
-          .select("pixel_id,comment")
-          .eq("user_id", user.id)
-          .order("is_default", { ascending: false })
-          .order("created_at", { ascending: true });
-        const options = (pixels ?? [])
-          .map((p) => ({
-            pixel_id: String(p.pixel_id ?? "").trim(),
-            comment: String(p.comment ?? "").trim(),
-          }))
-          .filter((p) => p.pixel_id);
-        setPixelOptions(options);
+        setPixelOptions(await loadLandingPixelOptions(supabase, user.id));
       } catch {
         router.replace("/dashboard");
         return;
@@ -730,6 +720,9 @@ export default function DashboardLandingEditarPage() {
             </div>
             <LandingPixelSwitches
               config={landing.config}
+              selectedPixel={pixelOptions.find(pixel => pixel.pixel_id === landing.pixelId)}
+              onMatrixChange={landing.userId === WHATSAPP_LANDING_PILOT_OWNER
+                ? metaMatrix => setConfig(previous => ({ ...previous, metaMatrix })) : undefined}
               onChange={(flag, checked) => setLanding((prev) =>
                 prev ? { ...prev, config: { ...prev.config, [flag]: checked } } : prev
               )}

@@ -283,6 +283,8 @@ Deno.serve(async (req) => {
         workspaceCurrency,
         tracking: {
           ...tracking,
+          // Purchase delivery settings belong to the server, never the public landing.
+          metaMatrix: undefined,
           ctaDestination: usesAtrio ? "atrio" : publishedTemplate === 10 ? "whatsapp" : tracking.ctaDestination,
           ...brandTrackingForTemplate(publishedTemplate, rawConfig, tracking.skin_code),
           postUrl: effectivePostUrl,
