@@ -73,6 +73,15 @@ test("Atrio T7 keeps first-only Purchase from the original CTA after removing th
     event_id: "cta-test", meta_pixel_id: pixelId, lead_capture_form: true, form_fn: "Test",
     event_source_url: "https://fixture.invalid/test",
   };
+  for (const legacy of [
+    { ...capture, cta_destination: "whatsapp" },
+    { ...capture, source_platform: "atrio" },
+  ]) {
+    const original = await resolveLandingForInbound(db, owner, legacy, landing.name);
+    assert.equal(original.id, landing.id);
+    assert.equal("landing_config" in original, false);
+    assert.equal("pixel_id" in original, false);
+  }
   const resolved = await resolveLandingForInbound(db, owner, capture, landing.name);
   const response = await handleContact(db, capture, resolved, pixel, [pixel]);
   assert.equal(response.status, 200, await response.text());

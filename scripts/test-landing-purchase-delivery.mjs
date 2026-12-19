@@ -174,6 +174,7 @@ test("Purchase delivery uses the published pilot policy for website and inherits
       const skippedRepeat = "skipped_repeat_purchase_capi_disabled";
       await exercise({ policy: firstOnly, amount: 1200, expected: "enviado" });
       await exercise({ policy: firstOnly, kind: "repeat", amount: 1200, expected: skippedRepeat });
+      await exercise({ policy: firstOnly, kind: "repeat", currency: "PYG", currencyChange: true, expected: skippedRepeat });
       await exercise({ policy: all, kind: "repeat", amount: 1200, pixelRepeat: false, expected: "enviado" });
       await exercise({ policy: all, kind: "repeat", expected: skippedMinimum });
       await exercise({ policy: all, pixelEnabled: false, amount: 1200, expected: "skipped_purchase_capi_disabled" });

@@ -2146,4 +2146,6 @@ En Golden Cajeros, los editores de cliente y administración permiten personaliz
 
 La captura del CTA guarda las opciones de la landing publicada para las nuevas conversiones y sus reintentos. Si cambia el píxel se usan las opciones del nuevo píxel. Si cambia su moneda, se usa el mínimo del píxel. El navegador del jugador no recibe estas opciones. WhatsApp y Business Messaging conservan sus reglas.
 
-La migración `20261212143129` del piloto ya está aplicada en producción. Esta entrega incorpora su archivo al historial de main sin ejecutarla nuevamente. Publicar primero `builder-config`, `retry-failed-conversions` y `conversions`, luego el editor de Builder. La plantilla 11 y la matriz de hitos de WhatsApp siguen fuera de esta entrega.
+La migración `20261212143129` del piloto ya está aplicada en producción. Esta entrega incorpora su archivo al historial de main sin ejecutarla nuevamente. La base admite T11 para el piloto. El editor y los flujos públicos de esta entrega mantienen T11 y la matriz de hitos de WhatsApp deshabilitados. Publicar primero `builder-config`, `retry-failed-conversions` y `conversions`, luego el editor de Builder.
+
+Cambiar de píxel conserva el ajuste anterior en el borrador para que el operador pueda volver a seleccionarlo. Solo se publica el ajuste del píxel elegido. Para borrarlo, seleccionar ese píxel, desactivar la personalización y guardar la landing.

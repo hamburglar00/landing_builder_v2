@@ -3174,6 +3174,10 @@ function resolveContactWorkspaceResolution(
   return { currency: "", source: "pixel_config" };
 }
 
+function isAtrioLandingContact(params: Params) {
+  return params.source_platform === "landing" && params.cta_destination === "atrio";
+}
+
 async function resolveLandingForInbound(
   db: SupabaseClient,
   userId: string,
@@ -3184,7 +3188,8 @@ async function resolveLandingForInbound(
   const action = canonicalInboundAction(params.action) ||
     canonicalInboundAction(params.event_name) || "CONTACT";
   const loadAttributionScope = action === "CONTACT" &&
-    (hasLandingAttributionV2(params) || userId === WHATSAPP_LANDING_PILOT_OWNER);
+    (hasLandingAttributionV2(params) ||
+      (userId === WHATSAPP_LANDING_PILOT_OWNER && isAtrioLandingContact(params)));
   const select = "id, name, user_id, workspace_currency" +
     (loadAttributionScope ? ", pixel_id, landing_config" : "");
 
@@ -4744,7 +4749,7 @@ async function handleContact(
   }
 
   p = guardNewContactLandingAttribution(p, landing);
-  const metaMatrix = p.source_platform === "landing" ? publishedLandingMetaMatrix(landing.user_id, landing.landing_config) : undefined;
+  const metaMatrix = isAtrioLandingContact(p) ? publishedLandingMetaMatrix(landing.user_id, landing.landing_config) : undefined;
   p = freezeLandingCtaEvent(p, landing.landing_config);
   payloadRaw = serializeLandingCtaCapture(p, safePayloadRaw(p));
 
