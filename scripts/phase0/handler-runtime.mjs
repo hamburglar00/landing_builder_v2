@@ -13,7 +13,7 @@ export async function handlerRuntime(api,{sourceOverrides=new Map(),pbadminTrack
  const mockFetch=async(input,init)=>{
   const url=new URL(typeof input==='string'?input:input.url??String(input));
   if(url.hostname==='graph.facebook.com'){
-   const payload=JSON.parse(init?.body??'{}');sent.push({events:payload.data,mode});
+   const payload=JSON.parse(init?.body??'{}');sent.push({events:payload.data,mode,path:url.pathname});
    if(gate)await gate.arrive();
    if(mode==='network-error')throw new TypeError('Synthetic network failure');
    return new Response(JSON.stringify(mode==='success'?{events_received:1}:{error:{message:'Synthetic transient failure',code:2,is_transient:true}}),{status:mode==='success'?200:503});

@@ -515,7 +515,8 @@ Deno.serve(async (req) => {
         ? String(selected.meta_currency ?? "ARS")
         : String(cfg.meta_currency ?? "ARS");
       const currency = normalizeCurrencyCode(row.currency, configuredCurrency);
-      const landingPurchase = !useBusinessMessaging && selected ? scopedLandingPurchaseOptions(row, pixelId) : undefined;
+      const landingPurchase = !useBusinessMessaging && rowPixel === normalizeText(pixelId)
+        ? scopedLandingPurchaseOptions(row, rowPixel) : undefined;
       const { decision: minimumDecision, currencyChange } = resolveLandingPurchaseMinimum(
         selected
           ? {
@@ -624,7 +625,9 @@ Deno.serve(async (req) => {
         purchaseType = previousPurchase ? "repeat" : "first";
       }
 
-      const purchaseSettings = resolvePurchaseCapiSettings(landingPurchase ? { ...selected, ...landingPurchase } : selected, cfg);
+      const purchaseSettings = resolvePurchaseCapiSettings(
+        landingPurchase ? { ...(selected ?? cfg), ...landingPurchase } : selected, cfg,
+      );
       const purchaseDecision = resolvePurchaseCapiDecision(
         {
           send_purchase_capi: purchaseSettings.enabled,

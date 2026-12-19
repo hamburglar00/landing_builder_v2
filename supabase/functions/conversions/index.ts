@@ -3514,7 +3514,7 @@ async function sendToMetaCAPI(
     : "";
   const preferredPixelId = rowPixel || chatracePixelId;
   const allowPixelFallback = options.allowPixelFallback !== false;
-  const effectiveConfig = preferredPixelId || allowPixelFallback
+  let effectiveConfig = preferredPixelId || allowPixelFallback
     ? resolveEffectiveConfigForPixel(config, pixelConfigs, preferredPixelId)
     : { ...config, pixel_id: "" };
   const defaultPixel = norm(pixelConfigs.find((pc) => pc.is_default)?.pixel_id);
@@ -3546,7 +3546,11 @@ async function sendToMetaCAPI(
     ? "ERROR COMPLETEREGISTRATION"
     : "ERROR PURCHASE";
 
-  const landingPurchaseCandidate = purchaseType && preferredPixelId === norm(effectiveConfig.pixel_id)
+  // A saved landing pixel may exist only on the account, alongside a different default pixel.
+  const useBaseLandingPixel = preferredPixelId === norm(config.pixel_id) &&
+    preferredPixelId !== norm(effectiveConfig.pixel_id);
+  const landingPurchaseCandidate = eventName === "Purchase" &&
+      (useBaseLandingPixel || preferredPixelId === norm(effectiveConfig.pixel_id))
     ? scopedLandingPurchaseOptions(row, preferredPixelId) : undefined;
 
   async function skipPurchaseBelowMinimum(landingPurchase?: typeof landingPurchaseCandidate): Promise<boolean> {
@@ -3754,6 +3758,7 @@ async function sendToMetaCAPI(
     purchaseCapiRouteReason = decision.reason;
   }
   const landingPurchase = purchaseCapiRoute === "business_messaging" ? undefined : landingPurchaseCandidate;
+  if (landingPurchase && useBaseLandingPixel) effectiveConfig = config;
   const purchaseConfig = landingPurchase ? { ...effectiveConfig, ...landingPurchase } : effectiveConfig;
   if (landingPurchaseCandidate && await skipPurchaseBelowMinimum(landingPurchase)) return true;
 

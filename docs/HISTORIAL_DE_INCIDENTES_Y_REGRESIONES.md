@@ -13,6 +13,12 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder — reintento de Purchase con el píxel de la cuenta
+
+**18/12/2026, Argentina.** La revisión de `27a3f39b` identificó una diferencia cuando el píxel atribuido figuraba en la cuenta y faltaba su fila individual. Se cotejó el código de producción de `conversions` v201 y `retry-failed-conversions` v68. Con datos simulados, el reintento envió una compra de $700 pese al mínimo de $1.200 de la landing. Con otro píxel predeterminado, el envío inicial podía elegir ese otro destino. No se identificó una compra real afectada.
+
+Se conserva el píxel atribuido de la cuenta cuando coincide con la personalización de la landing. Ambos caminos respetan su mínimo, sus reglas de recarga y el interruptor general. `scripts/test-landing-purchase-delivery.mjs` comprueba también el destino de los pedidos a Meta simulados, la ausencia de tipo de compra y el aislamiento de Business Messaging.
+
 ## Builder — demora al consultar el historial de Purchase
 
 **11/12/2026, Argentina.** La cola recibió la compra de la conversión #161185 a las 22:54 y la completó a las 23:04 en el cuarto intento. En los primeros tres intentos la consulta `purchase_account_history` agotó el tiempo de ejecución.

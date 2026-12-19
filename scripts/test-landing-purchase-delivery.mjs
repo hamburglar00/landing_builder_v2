@@ -19,7 +19,7 @@ const pixelId = "12345001";
 const skippedMinimum = "skipped_purchase_below_min_amount";
 
 test("Purchase delivery uses the published pilot policy for website and inherits for Business Messaging", async t => {
-  let row, pixel, chatrace;
+  let row, pixel, pixelRows, chatrace;
   const logs = [];
   const errors = [];
   const server = createServer(async (req, res) => {
@@ -37,8 +37,8 @@ test("Purchase delivery uses the published pilot policy for website and inherits
     try {
       switch (url.pathname) {
         case "/rpc/purchase_ingest_event_pending": return json(false);
-        case "/conversions_config":
-        case "/conversions_pixel_configs": return json([pixel]);
+        case "/conversions_config": return json([pixel]);
+        case "/conversions_pixel_configs": return json(pixelRows);
         case "/whatsapp_cloud_api_configs":
         case "/atrio_meta_journey_events":
         case "/conversion_inbox":
@@ -108,7 +108,8 @@ test("Purchase delivery uses the published pilot policy for website and inherits
   async function exercise({ source = "landing", owner = pilot, currency = "ARS",
     targetPixel = pixelId, threshold = 400, amount = 700, expected = skippedMinimum,
     policy = snapshot, kind = "first", pixelRepeat = true, pixelEnabled = true,
-    business = false, disabled = false, currencyChange = false, retry = true }) {
+    business = false, disabled = false, currencyChange = false, retry = true,
+    baseOnly = false, otherDefault = false }) {
     logs.length = 0;
     app.sent.length = 0;
     pixel = {
@@ -117,6 +118,8 @@ test("Purchase delivery uses the published pilot policy for website and inherits
       send_first_purchase_capi: true, send_repeat_purchase_capi: pixelRepeat, send_geo_capi: false,
       purchase_capi_min_amount_enabled: true, purchase_capi_min_amount: threshold,
     };
+    pixelRows = baseOnly ? [] : [pixel];
+    if (otherDefault) pixelRows.push({ ...pixel, pixel_id: "12345003", is_default: true });
     chatrace = source === "chatrace" ? {
       user_id: owner, active: !disabled, send_meta_capi_events: !disabled,
       send_business_messaging_purchase_capi: business, whatsapp_business_account_id: "12345",
@@ -127,6 +130,7 @@ test("Purchase delivery uses the published pilot policy for website and inherits
     const fixture = {
       ...buildFakeConversionRow("Purchase"), id: "fixture-purchase", user_id: owner,
       landing_id: null, promo_code: "", pixel_id: targetPixel, source_platform: source,
+      ...(otherDefault ? { pixel_attribution_source: "contact_context" } : {}),
       meta_origin_evidence: { version: 1 }, currency, valor: amount,
       landing_meta_matrix: policy, observaciones: "", estado: "purchase", purchase_type: kind,
       purchase_event_id: eventId, purchase_event_time: eventTime,
@@ -139,7 +143,7 @@ test("Purchase delivery uses the published pilot policy for website and inherits
       const before = app.sent.length;
       logs.length = 0;
       if (phase === "send") {
-        assert.equal(await sendToMetaCAPI(db, pixel, [pixel], { ...row }, row.id,
+        assert.equal(await sendToMetaCAPI(db, pixel, pixelRows, { ...row }, row.id,
           "Purchase", eventId, eventTime, { value: amount, currency }), true);
       } else {
         const response = await app.request("retry-failed-conversions", { cron_secret: "synthetic-cron" });
@@ -151,7 +155,10 @@ test("Purchase delivery uses the published pilot policy for website and inherits
       assert.equal(row.purchase_type, kind);
       assert.equal(row.valor, amount);
       assert.equal(app.sent.length - before, expected === "enviado" ? 1 : 0, details);
-      if (expected === "enviado") assert.equal(app.sent.at(-1).events[0].event_name, "Purchase");
+      if (expected === "enviado") {
+        assert.equal(app.sent.at(-1).events[0].event_name, "Purchase");
+        if (!business) assert.ok(app.sent.at(-1).path.endsWith(`/${targetPixel}/events`), details);
+      }
       if (business) assert.equal(app.sent.at(-1).events[0].action_source, "business_messaging");
       const change = logs.find(log => log.message.includes("por cambio de moneda"));
       assert.equal(Boolean(change), currencyChange, details);
@@ -182,6 +189,24 @@ test("Purchase delivery uses the published pilot policy for website and inherits
     });
   }
   await t.test("a landing minimum blocks both attempts when the pixel minimum would allow them", () => exercise({}));
+  await t.test("a missing purchase type preserves landing thresholds on send and retry", async () => {
+    await exercise({ kind: null });
+    await exercise({ kind: null, threshold: 2000, amount: 1500, expected: "enviado" });
+  });
+  await t.test("the attributed base pixel keeps the landing policy without a per-pixel row", async () => {
+    const firstOnly = { purchaseOptions: { ...purchaseOptions, send_repeat_purchase_capi: false } };
+    await exercise({ baseOnly: true });
+    await exercise({ baseOnly: true, kind: "repeat", amount: 1500, policy: firstOnly,
+      expected: "skipped_repeat_purchase_capi_disabled" });
+    await exercise({ baseOnly: true, kind: "repeat", amount: 1500, pixelRepeat: false, expected: "enviado" });
+    await exercise({ baseOnly: true, amount: 1500, pixelEnabled: false, expected: "skipped_purchase_capi_disabled" });
+    await exercise({ baseOnly: true, targetPixel: "12345002", expected: "enviado" });
+    await exercise({ baseOnly: true, source: "chatrace", business: true, expected: "enviado" });
+  });
+  await t.test("a different default pixel cannot replace the attributed base pixel for a landing Purchase", async () => {
+    await exercise({ baseOnly: true, otherDefault: true });
+    await exercise({ baseOnly: true, otherDefault: true, amount: 1500, expected: "enviado" });
+  });
   await t.test("a different currency uses the pixel minimum and records the fallback", () =>
     exercise({ currency: "PYG", threshold: 2000, currencyChange: true }));
   await t.test("the old threshold is never interpreted in the new currency", () =>
