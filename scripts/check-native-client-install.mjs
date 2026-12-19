@@ -60,6 +60,78 @@ async function source(repo, file, origin) {
   return published;
 }
 const engines = [["chromium", chromium], ["webkit", webkit]];
+async function checkAutomaticSuggestion(page, repo) {
+  const suggestion = page.locator("#gateway-install-prompt");
+  const chat = page.locator("#gateway-chat-button");
+  const lobby = page.frameLocator("#gateway-casino");
+  const enter = lobby.getByRole("button", { name: "Abrir juego" });
+  const minimize = () => page.evaluate(() => document.querySelector("#gateway-chat-backdrop").click());
+  const repeat = async () => {
+    await page.clock.fastForward(30 * 60 * 1000);
+    await page.evaluate(() => document.querySelector("#gateway-chat-button").click());
+    await minimize();
+    await page.clock.runFor(4500);
+    await suggestion.waitFor();
+  };
+  await enter.waitFor();
+  await minimize();
+  await page.evaluate(() => window.dispatchEvent(new Event("gateway:game-launch")));
+  await page.clock.runFor(5000);
+  assert.equal(await suggestion.count(), 0, "A game launch cancels the invitation even if navigation is slow");
+  await page.evaluate(() => document.querySelector("#gateway-chat-button").click());
+  await minimize();
+  await page.evaluate(() => {
+    // A mobile toolbar resize changes the viewport. The footer height must be
+    // rechecked without reading every game card or unhiding native support.
+    const cards = document.createElement("section");
+    cards.hidden = true;
+    cards.innerHTML = "<div></div>".repeat(100) + "<aside><span class='crisp-client'></span></aside>";
+    window.cardReads = 0;
+    for (const card of cards.querySelectorAll("div")) {
+      card.getBoundingClientRect = () => { window.cardReads++; return new DOMRect(); };
+    }
+    document.body.append(cards);
+    document.querySelector("nav").style.height = "124px";
+    window.dispatchEvent(new Event("resize"));
+  });
+  if (repo === "ganamos-gateway" || repo === "ases-gateway") {
+    const widget = page.locator("aside:has(.crisp-client)");
+    await widget.evaluate(node => node.style.setProperty("display", "block", "important"));
+    assert.equal(await widget.evaluate(node => node.style.display), "none", "A reactivated native widget stays hidden");
+  }
+  await page.clock.runFor(2900);
+  assert.equal(await page.evaluate(() => window.cardReads), 0, "No catalog-wide layout reads");
+  await lobby.locator("main").evaluate(node => {
+    node.scrollTop = 12;
+    node.dispatchEvent(new Event("scroll"));
+  });
+  await page.clock.runFor(2300);
+  assert.equal(await suggestion.count(), 0, "Scroll in the casino frame restarts the four quiet seconds");
+  await page.clock.runFor(2300);
+  await suggestion.waitFor();
+  assert.equal(await page.locator("[data-pwa-guide=install]").count(), 0);
+  assert.equal(await page.evaluate(() => window.promptCount), 0);
+  const box = await suggestion.boundingBox();
+  const launcher = await chat.boundingBox();
+  assert.ok(box.x > 0 && box.x + box.width < launcher.x, "The suggestion leaves room for the launcher");
+  const footer = await page.locator("nav").boundingBox();
+  assert.ok(box.y + box.height < footer.y, "The suggestion leaves the footer clear");
+  assert.ok(launcher.y + launcher.height < footer.y, "The chat button leaves the footer clear");
+  await enter.tap({ timeout: 2500 });
+  assert.equal(await enter.getAttribute("data-clicked"), "yes", "The first tap reached the game");
+  assert.equal(await suggestion.count(), 0, "The suggestion goes away when interacting with the casino");
+  await page.evaluate(() => document.querySelector("#gateway-chat-button").click());
+  await minimize();
+  await page.clock.runFor(4500);
+  assert.equal(await suggestion.count(), 0, "The cooldown applies even without opening the guide");
+  await repeat();
+  await suggestion.getByRole("button", { name: "Descartar invitación de instalación" }).tap();
+  assert.equal(await suggestion.count(), 0);
+  assert.equal(await page.locator("[data-pwa-guide=install]").count(), 0);
+  await repeat();
+  await suggestion.getByRole("button", { name: "Instalar app" }).tap();
+  assert.equal(await suggestion.count(), 0);
+}
 const selectedEngine = process.argv.includes("--quick") ? "chromium" : process.argv.includes("--webkit") ? "webkit" : null;
 for (const [engine, launcher] of engines.filter(([name]) => !selectedEngine || name === selectedEngine)) {
   const browser = await launcher.launch();
@@ -75,9 +147,11 @@ for (const [engine, launcher] of engines.filter(([name]) => !selectedEngine || n
       const guide = await source(repo, "public/gateway-pwa-guide.js", origin);
       const currentOrigin = "https://install.fixture.test";
       const chatOrigin = "https://chat.fixture.test";
-      for (const mode of ["accepted", "dismissed", "error", "late", "ios", "replaced", "installed-first"]) {
+      for (const mode of ["automatic", "accepted", "dismissed", "error", "late", "ios", "replaced", "installed-first"]) {
         const ios = mode === "ios";
+        const automatic = mode === "automatic";
         const context = await browser.newContext({
+          hasTouch: automatic,
           viewport: { width: 360, height: 740 }, reducedMotion: "reduce", serviceWorkers: "block",
           userAgent: ios
             ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/605.1"
@@ -87,6 +161,7 @@ for (const [engine, launcher] of engines.filter(([name]) => !selectedEngine || n
         const errors = [], unexpectedOrigins = [];
         try {
           page.setDefaultTimeout(8000);
+          if (automatic) await page.clock.install();
           page.on("pageerror", error => errors.push(error.message));
           await context.route("**/*", route => {
             const { origin: requestOrigin, pathname } = new URL(route.request().url());
@@ -94,8 +169,13 @@ for (const [engine, launcher] of engines.filter(([name]) => !selectedEngine || n
               unexpectedOrigins.push(requestOrigin);
               return route.abort();
             }
+            if (pathname === "/home") return route.fulfill({ contentType: "text/html; charset=utf-8", body:
+              '<main style="overflow:auto;height:90vh"><div style="height:200vh;padding-top:40vh"><button onclick="this.dataset.clicked=\'yes\'">Abrir juego</button></div></main>' });
             if (pathname === "/") return route.fulfill({ contentType: "text/html; charset=utf-8", body:
-              '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/gateway-client.css"><body><script src="/gateway-app-sdk.js"></script><script src="/gateway-client.js" data-chat-url="' + chatOrigin + '/embed" data-initial-chat-open="true"></script>' });
+              '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/gateway-client.css"><body>' +
+              (automatic ? '<iframe id="gateway-casino" src="/home" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>' +
+                '<nav style="position:fixed;inset:auto 0 0;height:112px;background:#152840">Menú</nav>' : '') +
+              '<script src="/gateway-app-sdk.js"></script><script src="/gateway-client.js" data-chat-url="' + chatOrigin + '/embed" data-initial-chat-open="true"></script>' });
             if (pathname === "/embed") return route.fulfill({ contentType: "text/html", body: '<body>Fixture</body>' });
             if (pathname === "/gateway-app-sdk.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: sdk });
             if (pathname === "/gateway-client.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: client });
@@ -128,7 +208,8 @@ for (const [engine, launcher] of engines.filter(([name]) => !selectedEngine || n
           const requestGuide = () => chat.evaluate(target => parent.postMessage({
             source: "atrio-widget", type: "atrio.widget.request-install", fromMessage: true,
           }, target), currentOrigin);
-          await requestGuide();
+          if (automatic) await checkAutomaticSuggestion(page, repo);
+          else await requestGuide();
           const dialog = page.locator("[data-pwa-guide=install]");
           const sheet = dialog.locator(".ig-sheet");
           await sheet.waitFor();

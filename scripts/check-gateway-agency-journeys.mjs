@@ -3,6 +3,7 @@
 // enters through the same signed account and cookie helpers used by /start.
 // Private services, landing handoff issuance and casino login use fixtures.
 // Run with node scripts/check-gateway-agency-journeys.mjs [provider_code] [--facebook].
+// Pass --linked-login to isolate password entry on an already linked account.
 // PRODUCT_WORKTREES_FILE can select the Ganamos+ Worker source.
 import assert from "node:assert/strict";
 import { createHmac, randomUUID } from "node:crypto";
@@ -186,6 +187,13 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
     if (target.code === "multi_skin") assert.equal(body.skin_code, "ganamos_plus");
     calls.push({ agency: body.agency_id, action: body.action });
     if (body.agency_id === 313) return Response.json({ error: "destination_unavailable" }, { status: 404 });
+    if (body.action === "attempt" && body.username) {
+      assert.equal(init.headers["x-gateway-linked-login"], "1");
+      assert.equal(body.password, undefined);
+      const identity = accounts.get(body.agency_id);
+      assert.equal(identity?.username, body.username);
+      return Response.json({ linked_login: true, identity });
+    }
     if (body.action === "destination" || body.action === "attempt") return Response.json({ available: true });
     const agency = body.agency_id,
       existing = accounts.get(agency);
@@ -615,6 +623,28 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
     if (facebook) await page.locator("dialog.gateway-browser-guide").getByRole("button", { name: "Continuar acá", exact: true }).click();
   }
   try {
+    if (process.argv.includes("--linked-login")) {
+      const existing = identityFor(17, uuid(887));
+      accounts.set(17, existing);
+      await page.goto(origin + "/17");
+      await page.locator("#username").fill(existing.username);
+      await page.locator("#password").fill("clave17");
+      login.resolve();
+      const before = calls.length;
+      const confirmation = page.waitForResponse(r => new URL(r.url()).pathname === "/api/session/recover");
+      await page.locator("#submit").click();
+      await confirmation;
+      if (await page.locator("#agency-continue").isVisible()) await page.locator("#agency-continue").click();
+      await page.waitForURL("**/entry?gateway_chat=open");
+      await page.frameLocator("#gateway-chat-shell iframe").getByPlaceholder("Escribi un mensaje...").waitFor();
+      assert.deepEqual(calls.slice(before), [{ agency: 17, action: "attempt" }]);
+      assert.equal(authCount, 1);
+      assert.equal(sessions.size, 1);
+      assert.deepEqual(sessions.get(lastProof), existing);
+      assert.deepEqual(errors, []);
+      console.log(browser.browserType().name(), target.code, "linked login PASS");
+      return;
+    }
     for (const agency of [17, 23]) {
       login = deferred();
       await page.goto(origin + "/" + agency);
@@ -633,6 +663,9 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
       assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes("clave")), false);
       if (agency === 17) {
         retryLogin = true;
+        // A newly created account ignores accidental second taps for 400 ms.
+        // Simulate a deliberate press after that guard and hold the login below.
+        await page.waitForTimeout(425);
         await next.evaluate((el) => {
           el.click();
           el.click();
@@ -650,6 +683,7 @@ async function run(browser, target, template, mobile = devices["Pixel 7"]) {
         const done = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/session/recover");
         login.resolve();
         await done;
+        await page.waitForTimeout(425); // Same double-tap guard on a fast confirmation.
         assert.equal(new URL(page.url()).pathname, "/23");
         await next.click();
       }
@@ -858,7 +892,7 @@ for (const [engine, mobile] of [[chromium, devices["Pixel 7"]], [webkit, devices
     for (const spec of selected) {
       const gateway = await loadGateway(spec);
       await run(browser, gateway, "template9", mobile);
-      if (spec.code === "ganamos_net" && engine === chromium) await run(browser, gateway, "template7", mobile);
+      if (!process.argv.includes("--linked-login") && spec.code === "ganamos_net" && engine === chromium) await run(browser, gateway, "template7", mobile);
     }
   } finally {
     await browser.close();

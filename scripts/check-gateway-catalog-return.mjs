@@ -1,0 +1,187 @@
+// Local fixtures only. Exercise the actual rewritten provider document and
+// /entry shell, including nested navigation and the Ganamos+ ticket handoff.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { loadGateway, loadSource, targets } from "./gateway-browser-fixtures.mjs";
+
+const require = createRequire(new URL("../frontend/package.json", import.meta.url));
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE_PATH || "playwright");
+const games = {
+  rey_de_ases: "/casino/game/pragmatic/vs5joker",
+  ganamos_net: "/slots/pragmatic/vs5joker",
+  multi_skin: "/games/play/102/vs5joker",
+  ases_del_norte: "/jugadores/jugar.php",
+};
+
+function lobby({ host, provider, code, appId }, game, delayed) {
+  const card = '<a id="game" href="' + game + '?ticket=unused">Juego</a>';
+  const markup = '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
+    '<main style="height:460px;overflow:auto"><div style="height:' + (delayed ? 940 : 840) + 'px"><a href="' + game + '">Duplicado</a></div>' +
+    (delayed ? '<script>setTimeout(()=>document.querySelector("main").firstChild.after(document.createRange().createContextualFragment(' + JSON.stringify(card) + ')),300)</script>' : card) +
+    '<div style="height:650px"></div></main></body></html>';
+  const options = { provider, appId, displayName: provider.displayName, skin: provider, accessToken: "fixture", user: {} };
+  return code === "rey_de_ases" ? host.rewrite(markup, { gatewayClient: options }).html : host.rewrite(markup, options);
+}
+
+async function run(browser, fixture, mode) {
+  const { host, provider, code } = fixture;
+  const page = await browser.newPage({ viewport: { width: 390, height: 740 }, hasTouch: true, userAgent: "Android" });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const native = mode === "native";
+  const returnScript = native ? (await loadSource(fixture.root, 'export { GANAMOS_ENTRY_RETURN_HTML } from "./src/lib/ganamos-entry-return"')).GANAMOS_ENTRY_RETURN_HTML : "";
+  const shell = host.renderGatewayEntryShell(provider.homePath, provider.backgroundColor, "Test", {
+    topLevelSlots: code === "ganamos_net", startCasinoImmediately: true,
+  }).replace("</head>", () => returnScript + "</head>");
+  const game = native ? "/slots/mascot/fixture" : games[code];
+  let homes = 0;
+  let clicks = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  // Use a real local 303. Playwright's request interception only sees
+  // the initial request in a redirect chain.
+  const server = createServer(async (req, res) => {
+    const { pathname, searchParams } = new URL(req.url, gateway);
+    const html = body => res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(body);
+    if (native && pathname === "/entry" && searchParams.get("gateway_return") === "home") {
+      return res.writeHead(303, { location: "/home" }).end();
+    }
+    if (pathname === "/entry") return html(shell);
+    if (pathname === provider.homePath) return html(lobby(fixture, game, ++homes > 1));
+    if (pathname === game) {
+      clicks++;
+      if (code === "multi_skin") await gate;
+      return html("<h1>Juego abierto</h1>");
+    }
+    res.writeHead(204).end();
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const gateway = "http://127.0.0.1:" + server.address().port;
+  try {
+    await page.route("**/*", route => new URL(route.request().url()).origin === gateway ? route.continue() : route.abort());
+    const isDirect = mode === "direct";
+    await page.goto(gateway + (isDirect ? provider.homePath : "/entry"));
+    const view = isDirect ? page : page.frameLocator("#gateway-casino");
+    const card = view.locator("#game");
+    await card.waitFor();
+    await page.evaluate(() => history.replaceState({ gatewayChatMinimized: true, other: 5 }, ""));
+    const quiet = await card.evaluate(link => {
+      let launches = 0;
+      window.parent.addEventListener("gateway:game-launch", () => {
+        sessionStorage.setItem("fixture-launches", String(++launches));
+      });
+      const cancel = event => event.preventDefault();
+      window.addEventListener("click", cancel, true);
+      link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+      const other = link.cloneNode(true);
+      other.removeAttribute("id");
+      link.after(other);
+      other.target = "_blank";
+      other.click();
+      other.target = "";
+      other.href = "https://unrelated.invalid" + link.pathname;
+      other.click();
+      other.remove();
+      window.removeEventListener("click", cancel, true);
+      return launches === 0 && !parent.history.state.gatewayCatalog;
+    });
+    assert.ok(quiet, "Ignore new tabs, modified clicks and external games");
+    const y = await card.evaluate(link => {
+      link.parentElement.scrollTop = 610;
+      // Simulate a provider resetting its scroll on entry to the game.
+      window.addEventListener("pagehide", () => { link.parentElement.scrollTop = 0; });
+      return link.getBoundingClientRect().top;
+    });
+    if (mode === "spa") {
+      await card.evaluate(link => {
+        link.addEventListener("click", e => {
+          e.preventDefault();
+          history.pushState({}, "", link.href);
+          link.parentElement.scrollTop = 0;
+        });
+      });
+      await card.click();
+    } else if (code === "multi_skin") {
+      const hint = await card.evaluate(link => {
+        link.click();
+        const notice = document.querySelector("#ganamos-plus-return-hint");
+        return notice?.role === "status" && notice.textContent.includes("Atrás") && notice.offsetHeight > 0;
+      });
+      release();
+      assert.equal(hint, true, "Visible return guidance before handoff");
+    } else {
+      await card.click();
+    }
+    if (mode !== "spa") {
+      const target = !isDirect && ["rey_de_ases", "ases_del_norte"].includes(code) ? view : page;
+      await target.getByText("Juego abierto").waitFor();
+      assert.equal(clicks, 1);
+    }
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("fixture-launches")), "1");
+    if (mode === "spa") await card.evaluate(() => history.back());
+    else if (native) {
+      await page.evaluate(() => history.back());
+      await page.waitForURL(url => ["/entry", "/home"].includes(url.pathname), { waitUntil: "commit" });
+    } else await page.goBack({ waitUntil: "commit" });
+    const returned = native && new URL(page.url()).pathname === "/home" ? page : view;
+    await returned.locator("#game").waitFor();
+    const restored = await returned.locator("#game").evaluate((link, top) => new Promise(resolve => {
+      let attempts = 0;
+      function check() {
+        if (Math.abs(link.getBoundingClientRect().top - top) < 2) return resolve(true);
+        if (++attempts > 45) return resolve(false);
+        setTimeout(check, 60);
+      }
+      check();
+    }), y);
+    assert.equal(restored, true, code + " " + mode + " did not restore the same card");
+    if (mode === "spa") {
+      // Once the player starts to move, delayed cards cannot snap back.
+      assert.equal(await card.evaluate(async link => {
+        const list = link.parentElement;
+        const root = window.parent;
+        const mark = { lobby: location.pathname, game: link.pathname, y: 100, scroll: list.scrollTop, at: Date.now() };
+        root.history.replaceState({ ...root.history.state, gatewayCatalog: mark }, "");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        window.dispatchEvent(new Event("touchstart"));
+        list.scrollTop = 50;
+        await new Promise(resolve => setTimeout(resolve, 450));
+        return list.scrollTop;
+      }), 50);
+    }
+    assert.equal(await returned.locator("#ganamos-plus-return-hint").count(), 0);
+    if (native && returned === page) {
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("gateway:ganamos-net:catalog-return")), null);
+    } else {
+      assert.deepEqual(await page.evaluate(() => history.state), { gatewayChatMinimized: true, other: 5 });
+    }
+    assert.ok(homes <= 2, "At most one lobby request per navigation");
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    console.error({ code, mode, url: page.url(), homes, clicks, errors });
+    throw error;
+  } finally {
+    release();
+    await page.close();
+    server.close();
+  }
+}
+
+const fixtures = await Promise.all(targets.map(loadGateway));
+for (const [engine, type] of [["Chromium", chromium], ["WebKit", webkit]]) {
+  const browser = await type.launch();
+  try {
+    for (const fixture of fixtures) {
+      const { code } = fixture;
+      const modes = code === "rey_de_ases" ? ["shell", "spa"] : code === "ganamos_net" ? ["shell", "direct", "native"] : ["shell"];
+      for (const mode of modes) {
+        await run(browser, fixture, mode);
+        console.log(engine, code, mode, "PASS");
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}

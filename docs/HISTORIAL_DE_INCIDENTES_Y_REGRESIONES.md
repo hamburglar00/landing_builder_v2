@@ -522,3 +522,13 @@ Corrección en Rey de Ases `a339ddb`, Ases del Norte `2158737`, Ganamos NET `bad
 En Builder `5b845f24`, la vista previa mostraba cero destinos al abrir el editor, incluso con una asignación guardada. La prueba retuvo la respuesta de Atrio y reprodujo ese estado. Durante una consulta pendiente o fallida el resumen ahora muestra «Destinos de Atrio por confirmar» hasta cargar las plataformas requeridas. Las filas disponibles se pueden ver mientras se confirma el total.
 
 El commit `Report unresolved Atrio destinations accurately` incluye la prueba de navegador con un destino guardado, una respuesta válida vacía y un error del servicio.
+
+## 2026-12-19 · Entrada por gerencia y regreso al catálogo
+
+Al comparar los enlaces 277, 278, 272 y 282 con cada casino directo se observaron demoras de ingreso, pérdida de posición y una invitación que cortaba el desplazamiento. En Rey se reprodujo el segundo formulario de escritorio. En NET hubo fallas de lectura de saldo. Ganamos+ abre juegos externos fuera del documento que contiene la barra del casino.
+
+La prueba local `node scripts/check-gateway-agency-journeys.mjs --linked-login` comprueba un solo pedido privado de ingreso y una sola autenticación de jugador antes de abrir el chat con la cuenta correcta. Sin el parámetro cubre el alta y regreso. `check-gateway-catalog-return.mjs` prueba la posición en Chromium y WebKit. `check-native-client-install.mjs` comprueba la invitación compacta y los gestos. Para Rey se agrega `scripts/check-rey-desktop-login.mjs` en su repositorio.
+
+En API2, el cliente anterior de Rey confundía fallas de consulta con jugadores inexistentes y el de Ases aceptaba coincidencias parciales. La corrección local se prueba con `npm run test:gateway-membership` usando los clientes reales y respuestas simuladas. La prueba `gateway_agency.mysql.test.ts` cubre también los identificadores históricos de Ganamos+ que MySQL compara sin distinguir mayúsculas. Antes de publicar, verificar el formato de la ficha de Ases, el rechazo de jugador inexistente de Rey y los tiempos reales de `gateway_ownership.durationMs` en el entorno de prueba.
+
+En una comparación posterior, usar la misma cuenta en ambos recorridos, separar ingreso de recepción del catálogo, medir apertura y regreso del juego, desplazamiento y pantallas vacías. El POST de ingreso exitoso ofrece las duraciones `routing`, `bridge`, `casino` y `session` en Server-Timing. Estas duraciones no incluyen el renderizado del lobby. Los ensayos locales con servicios simulados no miden el tiempo de red del celular.
