@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { encryptionKey, json, type PreparationClaims, type PreparationEnvironment } from "./preparation-issue.server";
@@ -89,12 +90,19 @@ function unseal(data: string, job: Job, key: Buffer) {
   return response;
 }
 
+// Each check is already a round trip to the database: a long pause only adds to the wait.
+const POLL_INTERVAL_MS = 50;
+
+function settleAfterResponse(task: Promise<void>) {
+  try { after(() => task); } catch { void task; }
+}
+
 /** The issuer and the gateway can race. The same durable claim owns the work,
  * and a short-lived encrypted response is delivered only once to the gateway. */
 export async function runEarlyAccount(
   claims: PreparationClaims, env: PreparationEnvironment, early: boolean,
   prepare: () => Promise<Response>, deliver: (saved: Response) => Promise<Response>,
-  signal: AbortSignal, store = databaseStore(env),
+  signal: AbortSignal, store = databaseStore(env), settle: (task: Promise<void>) => void = settleAfterResponse,
 ): Promise<Response> {
   const accepted = () => json({}, 202);
   if (!store) return early ? accepted() : prepare();
@@ -118,8 +126,11 @@ export async function runEarlyAccount(
         const saved = claim.state === "ready" ? unseal(claim.sealed, job, key) : null;
         if (saved) {
           const response = await deliver(saved);
-          if (!(await store.finish(job, null, true))) throw new Error("Early account lease lost");
+          // The gateway already holds the account. Recording the delivery is one more round trip
+          // to the database, so it is settled after the answer. If that write is lost, the saved
+          // account stays claimable by this same preparation until it expires.
           finished = true;
+          settle(store.finish(job, null, true).then(() => undefined, () => undefined));
           return response;
         }
         // An expired rate limit goes through the live guard under the same claim.
@@ -137,7 +148,7 @@ export async function runEarlyAccount(
       }
     }
     if (early) return accepted();
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
   } while (!signal.aborted && performance.now() < deadline);
 
   const response = json({ error: "preparation_pending", retryable: true }, 503);
