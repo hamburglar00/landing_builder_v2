@@ -50,6 +50,43 @@ function databaseStore(env: PreparationEnvironment): EarlyAccountStore | null {
   };
 }
 
+/** The same claim kept in Atrio's database, in the region where these functions run: every
+ * check costs a local round trip instead of one to Builder's own database. Chosen with
+ * TEMPLATE9_EARLY_ACCOUNT_STORE=atrio; anything else keeps Builder's database. */
+function atrioStore(env: PreparationEnvironment, fetcher: typeof fetch = fetch): EarlyAccountStore | null {
+  const origin = env.INTERNAL_CHAT_ORIGIN, secret = env.INTERNAL_CHAT_PLAYER_RESOLVE_KEY;
+  if (!origin || !URL.canParse(origin) || !secret) return null;
+  const url = new URL("/api/gateway/early-account-jobs", origin);
+  const call = async (body: Record<string, unknown>) => {
+    const response = await fetcher(url, {
+      method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3500),
+      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    // Atrio without this route yet: behave as a database without the functions.
+    if (response.status === 404) { void response.body?.cancel().catch(() => undefined); return null; }
+    if (!response.ok) { void response.body?.cancel().catch(() => undefined); throw new Error("Early account store unavailable"); }
+    return await response.json() as Record<string, unknown>;
+  };
+  return {
+    async claim(job) {
+      const data = await call({ op: "claim", key: job.key, worker: job.worker, expires: job.expires, early: job.early });
+      if (!data) return { state: "unavailable" };
+      if (data.state === "ready" && typeof data.sealed === "string") return { state: "ready", sealed: data.sealed };
+      if (data.state === "claimed" || data.state === "pending" || data.state === "delivered" || data.state === "expired")
+        return { state: data.state };
+      throw new Error("Invalid early account claim");
+    },
+    async renew(job) { return (await call({ op: "renew", key: job.key, worker: job.worker }))?.ok === true; },
+    async finish(job, sealed, delivered) {
+      return (await call({ op: "finish", key: job.key, worker: job.worker, sealed, delivered }))?.ok === true;
+    },
+  };
+}
+
+export function earlyAccountStore(env: PreparationEnvironment, fetcher?: typeof fetch): EarlyAccountStore | null {
+  return env.TEMPLATE9_EARLY_ACCOUNT_STORE === "atrio" ? atrioStore(env, fetcher) : databaseStore(env);
+}
+
 function jobKey(claims: PreparationClaims, key: Buffer) {
   const p = claims.payload;
   return createHmac("sha256", key).update("template9:early-account-job\n").update(JSON.stringify([
@@ -102,7 +139,7 @@ function settleAfterResponse(task: Promise<void>) {
 export async function runEarlyAccount(
   claims: PreparationClaims, env: PreparationEnvironment, early: boolean,
   prepare: () => Promise<Response>, deliver: (saved: Response) => Promise<Response>,
-  signal: AbortSignal, store = databaseStore(env), settle: (task: Promise<void>) => void = settleAfterResponse,
+  signal: AbortSignal, store = earlyAccountStore(env), settle: (task: Promise<void>) => void = settleAfterResponse,
 ): Promise<Response> {
   const accepted = () => json({}, 202);
   if (!store) return early ? accepted() : prepare();
