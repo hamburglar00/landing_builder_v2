@@ -41,6 +41,7 @@ import { WHATSAPP_LANDING_PILOT_OWNER } from "../../../../../../../supabase/func
 import { buildLandingConfig, template9PasswordEditorEnabled } from "@/lib/landing/buildLandingConfig";
 import { withCurrentTemplateSnapshot } from "@/lib/landing/templateVariants";
 import { publishLandingChanges } from "@/lib/landing/publishLanding";
+import { landingNameTakenInNexobet } from "@/lib/landing/landingNameAvailability";
 import type { Gerencia } from "@/lib/gerencias/types";
 import type { GerenciaWorkGroup } from "@/lib/gerencias/types";
 import type { LandingGerenciaAssignment } from "@/lib/gerencias/gerenciasDb";
@@ -379,6 +380,10 @@ export default function AdminLandingEditarPage() {
       initialName.startsWith("Nueva-landing-") &&
       landing.name.trim()
     ) {
+      // The same address serves NexoBet landings on the gateways: the name must be free there too.
+      try {
+        if (await landingNameTakenInNexobet(landing.name.trim())) { setSaveError("Ese nombre ya existe. Elegí otro."); return; }
+      } catch (e) { setSaveError(e instanceof Error ? e.message : "No pudimos comprobar el nombre."); return; }
       const ok = await confirmAction({
         title: "Confirmar nombre público",
         description: `La landing se llamará “${landing.name}”. Este nombre se usará en la URL pública y no podrá cambiarse luego.`,
