@@ -416,6 +416,9 @@ test("T9 issuer starts once before the gateway arrives and only delivers the enc
   assert.equal(result.status, 200);
   assert.equal(account.password, chosenPassword);
   assert.match(result.headers.get("Server-Timing") || "", /desc="created"/);
+  // A saved account also reports what delivering it cost, in the form every gateway forwards.
+  assert.match(result.headers.get("Server-Timing") || "", /^t7-account;dur=\d+;desc="created"(?:, (?:t7-(?:context|identity|link|handoff|finalize|total)|atrio_\w+);dur=\d+)*$/);
+  assert.match(result.headers.get("Server-Timing") || "", /t7-link;dur=\d+, t7-handoff;dur=\d+, t7-finalize;dur=\d+/);
   assert.deepEqual(trace, { links: 1, handoffs: 1 });
   assert.equal(resolves, 1);
   assert.deepEqual(checkoutSources, [{ origin: "https://landing.panelbotadmin.com", agent: "OriginalBrowser", ip: "200.1.2.3" }]);

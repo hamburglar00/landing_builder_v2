@@ -257,7 +257,15 @@ export async function handleTemplate7PreparationAccount(
       const { prepared } = decryptContinuation(body.continuation_token, env, now);
       prepared.diagnosticTrace = trace;
       const response = await completeAccount(prepared);
-      return new Response(response.body, { status: response.status, headers: saved.headers });
+      // The saved timing ends when the account was stored: add what delivering it cost.
+      const headers = new Headers(saved.headers);
+      const timing = headers.get("server-timing");
+      const delivery = (["link", "handoff", "finalize"] as const).flatMap(stage => {
+        const ms = prepared.stageTimings?.[stage];
+        return typeof ms === "number" && Number.isFinite(ms) && ms >= 0 ? [`t7-${stage};dur=${Math.round(ms)}`] : [];
+      });
+      if (timing && delivery.length && !/t7-(?:link|handoff|finalize);/.test(timing)) headers.set("Server-Timing", [timing, ...delivery].join(", "));
+      return new Response(response.body, { status: response.status, headers });
     };
     const result = attemptId
       ? await runEarlyAccount(claims, env, Boolean(earlyProof), prepare, deliver, request.signal, earlyStore)
