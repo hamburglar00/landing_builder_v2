@@ -64,7 +64,8 @@ import {
   type ConversionTableView,
   conversionRowColor,
 } from "@/components/conversiones/conversionPageShared";
-import { ConversionCapiCell, ConversionRowIdCell, renderConversionJourneyCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
+import { ConversionCapiCell, ConversionRowDetailCell,
+  ConversionRowIdCell, renderConversionJourneyCell, renderInternalConversionCell } from "@/components/conversiones/ConversionCapiCell";
 import { getCapiColumn, selectedConversionEvent } from "@/components/conversiones/conversionCapiColumns";
 import EditableConversionEmailCell from "@/components/conversiones/EditableConversionEmailCell";
 import ConversionFiltersModal from "@/components/conversiones/ConversionFiltersModal";
@@ -1829,7 +1830,7 @@ export default function DashboardConversionesPage() {
                   </tr>
                 ) : filteredConversions.length === 0 ? (
                   <tr>
-                    <td colSpan={interactiveTableColumnCount(displayedColsWithoutTimestamp)} className="px-2 py-6 text-center text-zinc-500">
+                    <td colSpan={interactiveTableColumnCount(displayedColsWithoutTimestamp, tableView)} className="px-2 py-6 text-center text-zinc-500">
                       Aun no hay conversiones registradas.
                     </td>
                   </tr>
@@ -1842,8 +1843,7 @@ export default function DashboardConversionesPage() {
                       key={c.id}
                       className={rowColor}
                     >
-                      <ConversionRowIdCell id={c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)}
-                        row={c} enabledColumns={visibleCols} view={tableView} channel={channel} journey={journey} />
+                      <ConversionRowIdCell id={c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)} />
                       <ConversionChannelCell channel={channel} />
                       {cellValue(c, "timestamp", tableView)}
                       {displayedColsWithoutTimestamp.map((col) =>
@@ -1851,6 +1851,8 @@ export default function DashboardConversionesPage() {
                           <EditableConversionEmailCell key={col} row={c} onSaved={(id, email) => setConversions((prev) => prev.map((r) => (r.id === id ? { ...r, email } : r)))} />
                         ) : renderConversionJourneyCell(c, col, visibleCols, tableView, channel, journey) ?? cellValue(c, col, tableView)
                       )}
+                    {tableView === "technical" && <ConversionRowDetailCell id={c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)}
+                      row={c} enabledColumns={visibleCols} view={tableView} channel={channel} journey={journey} />}
                     </tr>
                   );
                 })}

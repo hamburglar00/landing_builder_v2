@@ -79,8 +79,9 @@ export function columnsForInteractiveTable(columns: readonly ConversionColumnKey
     isMilestoneColumn(column) && !visible.has(column))]);
 }
 
-export function interactiveTableColumnCount(columns: readonly ConversionColumnKey[]) {
-  return 3 + columns.length + columns.filter(isMilestoneColumn).length;
+/** La vista técnica suma al final la columna «Detalle». */
+export function interactiveTableColumnCount(columns: readonly ConversionColumnKey[], view: "technical" | "friendly" = "friendly") {
+  return 3 + columns.length + columns.filter(isMilestoneColumn).length + (view === "technical" ? 1 : 0);
 }
 
 export const FRIENDLY_HIDDEN_COLUMNS = new Set<ConversionColumnKey>([

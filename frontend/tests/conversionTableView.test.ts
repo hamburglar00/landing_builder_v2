@@ -3,7 +3,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { ConversionChannelCell, ConversionTableHeader, estadoBadge } from "../components/conversiones/ConversionPageUi";
-import { ConversionAttributionDetails, ConversionCapiCell, ConversionRowIdCell, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
+import { ConversionAttributionDetails, ConversionCapiCell, ConversionRowDetailCell, ConversionRowIdCell, renderConversionJourneyCell } from "../components/conversiones/ConversionCapiCell";
 import { ConversionColumnCheckbox, ConversionMilestonePayloadPermissions } from "../components/conversiones/ConversionColumnCheckbox";
 import { readConversionMilestone } from "../components/conversiones/conversionMilestones";
 import type { ConversionRow } from "../lib/conversionsDb";
@@ -100,9 +100,10 @@ test("both table views place the channel after ID and keep each enabled mileston
     const columns = columnsForInteractiveTable(enabled, view);
     const html = renderToStaticMarkup(createElement(ConversionTableHeader, { columns, view }));
     const headings = [...html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map(match => match[1]);
-    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID y detalle", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
-    assert.deepEqual(headings.slice(-2), view === "technical" ? ["mkt_username_requested_at", "username_requested_meta_event"] : ["El jugador solicitó usuario", "Evento Meta · Pedido de usuario"]);
-    assert.equal(headings.length, interactiveTableColumnCount(columns));
+    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
+    assert.deepEqual(headings.slice(-2), view === "technical" ? ["username_requested_meta_event", "Detalle"] : ["El jugador solicitó usuario", "Evento Meta · Pedido de usuario"]);
+    assert.equal(headings.length, interactiveTableColumnCount(columns, view));
+    assert.equal(renderToStaticMarkup(createElement(ConversionRowIdCell, { id: 7 })).replace(/<[^>]+>/g, ""), "7");
     assert.ok(!columns.includes("lead_bot_phone"));
     assert.equal(columns.includes("lead_attribution_status"), view === "technical");
   }
@@ -251,7 +252,7 @@ test("historical event times follow the milestone or JSON preference, never a hi
     registration_event_id: "legacy", registration_event_time: 1300, registration_payload_raw: '{"action":"COMPLETEREGISTRATION"}',
   } as ConversionRow;
   const render = (columns: ConversionColumnKey[], view: "technical" | "friendly" = "technical") =>
-    renderToStaticMarkup(createElement(ConversionRowIdCell, { id: 154898, row, enabledColumns: new Set(columns),
+    renderToStaticMarkup(createElement(ConversionRowDetailCell, { id: 154898, row, enabledColumns: new Set(columns),
       view, channel: "whatsapp", journey: prepareConversionTableRow(row) }));
   assert.doesNotMatch(render(["conversation_started_event_time", "lead_payload_raw", "lead_event_time"]), /<button/);
   assert.match(render(["lead_payload_raw"]), /Ver datos adicionales del registro 154898/);

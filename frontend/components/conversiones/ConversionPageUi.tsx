@@ -238,9 +238,9 @@ export function ConversionTableHeader({
         <th
           className={headingClass}
           scope="col"
-          title={friendly ? columnTooltip("id", view) : "Identificador y acceso al detalle técnico cuando hay datos adicionales."}
+          title={friendly ? columnTooltip("id", view) : "Identificador del registro."}
         >
-          {friendly ? "Registro" : "ID y detalle"}
+          {friendly ? "Registro" : "ID"}
         </th>
         <th className={headingClass} scope="col" title="Canal de atención identificado a partir del destino registrado o de los datos del recorrido.">
           {friendly ? "Canal" : "attention_channel"}
@@ -259,6 +259,7 @@ export function ConversionTableHeader({
             {friendly ? `Evento Meta · ${conversionMilestones[column].eventLabel}` : `${conversionMilestones[column].key}_meta_event`}
           </th>}
         </Fragment>)}
+        {!friendly && <th className={headingClass} scope="col" title="Datos adicionales del registro: envíos a Meta y datos históricos, cuando existen.">Detalle</th>}
       </tr>
     </thead>
   );

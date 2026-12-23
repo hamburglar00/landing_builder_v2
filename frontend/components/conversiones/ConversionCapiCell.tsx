@@ -158,7 +158,13 @@ function CapiDeliveryDetails({ traces }: { traces: MetaCapiTrace[] }) {
   ));
 }
 
-export function ConversionRowIdCell({ id, row, enabledColumns, view, channel, journey }: {
+/** Primera columna: solo el identificador. El acceso a los datos adicionales va en la última (ConversionRowDetailCell). */
+export function ConversionRowIdCell({ id }: { id: number }) {
+  return <td className="whitespace-nowrap px-2 py-1.5 font-mono text-zinc-500">{id}</td>;
+}
+
+/** Última columna de la vista técnica: abre los datos adicionales del registro cuando existen. */
+export function ConversionRowDetailCell({ id, row, enabledColumns, view, channel, journey }: {
   id: number; row: ConversionRow; enabledColumns: ReadonlySet<ConversionColumnKey>;
   view: ConversionTableView; channel: StatisticsChannel | null; journey: ReturnType<typeof prepareConversionTableRow>;
 }) {
@@ -185,9 +191,9 @@ export function ConversionRowIdCell({ id, row, enabledColumns, view, channel, jo
     }
   }
 
-  return <td className="whitespace-nowrap px-2 py-1.5 font-mono text-zinc-500">
-    {id}
-    {details.length > 0 && <button type="button" className={`ml-2 font-sans text-cyan-300 ${detailButtonClass}`}
+  return <td className="whitespace-nowrap px-2 py-1.5 text-zinc-500">
+    {details.length === 0 && "-"}
+    {details.length > 0 && <button type="button" className={`font-sans text-cyan-300 ${detailButtonClass}`}
       aria-label={`Ver datos adicionales del registro ${id}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>Detalle</button>}
     {open && details.length > 0 && <ModalShell open title={`Detalle del registro ${id}`} width="lg" onClose={() => setOpen(false)}>
       <div className="space-y-5 whitespace-normal font-sans">
