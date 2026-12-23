@@ -20,7 +20,7 @@ const ganamosWordmark = "/public-assets/template9/ganamos_net_logo.webp";
 const providers: Record<string, Template9Brand> = {
   rey_de_ases: { name: "Rey de Ases", logo: "/public-assets/template9/rey_de_ases_logo.webp", primary: "#c49a32", secondary: "#efd27b", highlight: "#fff0b8", deep: "#080808", neutralSurface: true, logoScale: 1.5 },
   ases_del_norte: { name: "Ases del Norte", logo: "/public-assets/template9/ases_del_norte_logo.webp", primary: "#555555", secondary: "#d6d6d6", highlight: "#ffffff", deep: "#101114", monochrome: true },
-  ganamos_net: { name: "Ganamos NET", logo: ganamosWordmark, ...violet },
+  ganamos_net: { name: "Ganamos", logo: ganamosWordmark, ...violet },
   multi_skin: { name: "Ganamos+", logo: ganamosWordmark, ...violet },
 };
 

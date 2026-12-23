@@ -78,7 +78,7 @@ for (const provider of ["rey_de_ases", "ases_del_norte", "ganamos_net", "multi_s
 }
 
 test("Ganamos keeps its provider and catalog identity while the UI distinguishes it from Ganamos+", () => {
-  assert.equal(getTemplate9Brand("ganamos_net").name, "Ganamos NET");
+  assert.equal(getTemplate9Brand("ganamos_net").name, "Ganamos");
   for (const [provider, label] of [["ganamos_net", "Ganamos"], ["multi_skin", "Ganamos+"]] as const) {
     for (const template of [7, 9] as const) {
       const base = publicConfig(provider);

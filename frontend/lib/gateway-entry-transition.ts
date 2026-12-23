@@ -2,7 +2,7 @@
 const brands = {
   rey_de_ases: { name: "Rey de Ases", logo: "/rey-de-ases-logo-transparent.optimized.avif", background: "#080808", glow: "#c49a3255", primary: "#c49a32", accent: "#efd27b", accentText: "#171105" },
   ases_del_norte: { name: "Ases del Norte", logo: "/ases-del-norte-transition-logo.optimized.webp", background: "#101114", glow: "#ffffff12", primary: "#888888", accent: "#ffffff", accentText: "#ffffff", buttonFill: "#555555" },
-  ganamos_net: { name: "Ganamos NET", logo: "/ganamos-net-transition-logo.webp", background: "#0d0618", glow: "#7c34e855", primary: "#7c34e8", accent: "#b02cf0", accentText: "#ffffff" },
+  ganamos_net: { name: "Ganamos", logo: "/ganamos-net-transition-logo.webp", background: "#0d0618", glow: "#7c34e855", primary: "#7c34e8", accent: "#b02cf0", accentText: "#ffffff" },
   multi_skin: { name: "Ganamos+", logo: "/ganamos-plus-logo-transparent.optimized.avif", background: "#0d0618", glow: "#7c34e855", primary: "#7c34e8", accent: "#b02cf0", accentText: "#ffffff" },
 } as const;
 export { brands as GATEWAY_ENTRY_BRANDS };
