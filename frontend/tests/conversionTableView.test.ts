@@ -100,7 +100,7 @@ test("both table views place the channel after ID and keep each enabled mileston
     const columns = columnsForInteractiveTable(enabled, view);
     const html = renderToStaticMarkup(createElement(ConversionTableHeader, { columns, view }));
     const headings = [...html.matchAll(/<th\b[^>]*>([^<]+)<\/th>/g)].map(match => match[1]);
-    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID", "attention_channel", "timestamp"] : ["Registro", "Canal", "Fecha y hora"]);
+    assert.deepEqual(headings.slice(0, 3), view === "technical" ? ["ID", "timestamp", "attention_channel"] : ["Registro", "Fecha y hora", "Canal"]);
     assert.deepEqual(headings.slice(-2), view === "technical" ? ["username_requested_meta_event", "Detalle"] : ["El jugador solicitó usuario", "Evento Meta · Pedido de usuario"]);
     assert.equal(headings.length, interactiveTableColumnCount(columns, view));
     assert.equal(renderToStaticMarkup(createElement(ConversionRowIdCell, { id: 7 })).replace(/<[^>]+>/g, ""), "7");

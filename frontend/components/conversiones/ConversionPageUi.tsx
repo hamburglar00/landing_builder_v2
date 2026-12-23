@@ -242,15 +242,15 @@ export function ConversionTableHeader({
         >
           {friendly ? "Registro" : "ID"}
         </th>
-        <th className={headingClass} scope="col" title="Canal de atención identificado a partir del destino registrado o de los datos del recorrido.">
-          {friendly ? "Canal" : "attention_channel"}
-        </th>
         <th
           className={headingClass}
           scope="col"
           title={columnTooltip("timestamp", view)}
         >
           {friendly ? "Fecha y hora" : "timestamp"}
+        </th>
+        <th className={headingClass} scope="col" title="Canal de atención identificado a partir del destino registrado o de los datos del recorrido.">
+          {friendly ? "Canal" : "attention_channel"}
         </th>
         {columns.map((column) => <Fragment key={column}>
           <th className={headingClass} scope="col" title={columnTooltip(column, view)}>{columnLabel(column, view)}</th>

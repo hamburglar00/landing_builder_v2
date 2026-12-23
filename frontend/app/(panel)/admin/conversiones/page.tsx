@@ -1541,8 +1541,8 @@ export default function AdminConversionesPage() {
                             className={rowColor}
                           >
                             <ConversionRowIdCell id={c.internal_id ?? ((tablePage - 1) * tablePageSize + idx + 1)} />
-                            <ConversionChannelCell channel={channel} />
                             {cellValue(c, "timestamp", tableView)}
+                            <ConversionChannelCell channel={channel} />
                             {displayedColsWithoutTimestamp.map((col) =>
                               col === "email" ? (
                                 <EditableConversionEmailCell key={col} row={c} onSaved={(id, email) => setConversions((prev) => prev.map((r) => (r.id === id ? { ...r, email } : r)))} />
