@@ -19,7 +19,7 @@ import { ActionNotice, useActionMessage } from "@/components/ui/ActionNotice";
 import styles from "./AtrioBotTable.module.css";
 export const PLATFORM_NAMES: Record<number, string> = {
   1: "Ases del Norte",
-  2: "Ganamos NET",
+  2: CASINO_NAMES.ganamos_net,
   3: "Juga y Gana",
   4: "Caipirinha",
   5: "Rey de Ases",

@@ -2174,3 +2174,7 @@ El lote conserva la confianza de 24 horas y los tiempos internos ya publicados e
 - Para el primer ingreso desde WhatsApp en Ganamos+, NexoBet transmite el usuario únicamente en la consulta firmada de destino. La importación requiere un vínculo comprobado por API2 con el tándem de esa gerencia, ausencia de una cuenta previa y validación del casino. Una cuenta de otro asesor o ambigua se rechaza.
 
 Cambios locales sin migraciones ni variables nuevas. Reunir en un despliegue de API2 las modificaciones de pertenencia y WhatsApp. Después actualizar los servidores de Atrio y NexoBet y los cuatro gateways. Publicar Ganamos+ en el Worker de Cloudflare desde una copia limpia. Repetir las mediciones de ingreso vinculadas a API2 después del despliegue de Pantera.
+
+## 23 de diciembre de 2026 · Nombres de Ganamos en Builder y Atrio
+
+Builder y Atrio muestran **Ganamos** para la plataforma 2 (`ganamos_net`) y **Ganamos+** para la marca `ganamos_plus` de Multi Skin. Cuando la selección abarca todas las marcas del grupo, el filtro de Datos y el selector de gerencias muestran **Multi Skin**. El cambio alcanza las etiquetas propias de estos dos productos. Se respetan los textos personalizados, los identificadores de plataforma, los filtros, las rutas y los logos.

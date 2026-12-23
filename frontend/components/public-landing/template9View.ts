@@ -1,4 +1,4 @@
-import { getTemplate9Brand, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE, TEMPLATE9_DEFAULTS, template9Style } from "../../lib/landing/template9";
+import { getTemplate9DisplayBrand, TEMPLATE10_CTA_TEXT, TEMPLATE10_DEFAULT_TITLE, TEMPLATE9_DEFAULTS, template9Style } from "../../lib/landing/template9";
 import type { PublicLandingConfig } from "./types";
 import { template9LegalLinks } from "./template9Legal";
 
@@ -6,7 +6,7 @@ const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"',
 
 /** Shared by public Builder, classic and the editor preview. No tracking or account logic. */
 export function renderTemplate9View(config: PublicLandingConfig, preview: boolean | "gallery" = false, basePath = "/l/" + encodeURIComponent(config.name || "preview"), assetBase = ""): string {
-  const brand = getTemplate9Brand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase);
+  const brand = getTemplate9DisplayBrand(config.tracking?.target_provider || "rey_de_ases", config.tracking?.skin_code, assetBase);
   const isWhatsapp = config.layout?.template === 10;
   const title = (config.content?.title || []).map(s => s.trim()).filter(Boolean).join("\n") || TEMPLATE9_DEFAULTS.titleLine1;
   const whatsappTitle = config.content?.title?.slice(0, 2).map(line => line.trim());

@@ -34,6 +34,12 @@ export function getTemplate9Brand(provider: string, skin?: unknown, assetBase = 
   return { ...brand, logo: assetBase + brand.logo };
 }
 
+/** Visible on landings and legal pages. NexoBet marketing reads the catalog name from getTemplate9Brand. */
+export function getTemplate9DisplayBrand(provider: string, skin?: unknown, assetBase = ""): Template9Brand {
+  const brand = getTemplate9Brand(provider, skin, assetBase);
+  return provider === "ganamos_net" ? { ...brand, name: "Ganamos" } : brand;
+}
+
 /** Inline the north-brand canvas before external resources or the form paint. */
 export function template9CanvasAttribute(brand: Template9Brand) {
   return brand.monochrome ? ` style="background-color:${brand.deep};color-scheme:dark"` : "";

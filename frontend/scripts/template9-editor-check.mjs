@@ -17,7 +17,7 @@ const compiled=await build({absWorkingDir:root,stdin:{resolveDir:root,loader:'ts
   import{DEFAULT_CONFIG}from'./lib/landing/mocks';
   function Fixture(){const[config,setConfig]=useState({...DEFAULT_CONFIG,template:'template7',titleLine1:'Título guardado T7',marketCountry:'PY'});const[workspace,setWorkspace]=useState('ARS');return <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 390px',gap:24,padding:24}}><section><LandingMarketCountryField config={config} setConfig={setConfig} workspaceCurrency={workspace}/><button id="fixture-ars" onClick={()=>setWorkspace('ARS')}>Workspace ARS</button><button id="fixture-pyg" onClick={()=>setWorkspace('PYG')}>Workspace PYG</button><LandingTemplateSection config={config} setConfig={setConfig}/><CtaDestinationSection config={config} setConfig={setConfig}/><pre id="fixture-config" style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(config)}</pre><a id="fixture-gallery" href="#selected-landing" style={{display:'block',width:300,height:400,overflow:'hidden'}}><LandingPreview config={config} compact gallery/></a></section><div id="fixture-editor-preview"><LandingPreview config={config}/></div></div>}
   createRoot(document.getElementById('root')).render(<Fixture/>);
-`},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture-client',setup(b){
+`},bundle:true,write:false,outfile:'fixture.js',platform:'browser',format:'iife',jsx:'automatic',define:{'process.env':'{}','process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture-client',setup(b){
   b.onResolve({filter:/^@\/lib\/supabaseClient$/},()=>({path:'supabase',namespace:'fixture'}));
   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const supabase = {};',loader:'js'}));
 }}]});
@@ -43,11 +43,14 @@ for(const [name,engine]of[['Chromium',playwright.chromium],['WebKit',playwright.
     await page.locator('#fixture-ars').click();
     await page.waitForFunction(()=>JSON.parse(document.querySelector('#fixture-config').textContent).marketCountry==='AR');
     checks.push({browser:name,country:'hidden; follows ARS/PYG workspace'});
+    const templateSection=page.getByRole('button',{name:'Plantilla',exact:true});
+    if(await templateSection.getAttribute('aria-expanded')==='false')await templateSection.click();
     await page.locator('input[value="template9"]').check();
     const preview=page.frameLocator('#fixture-editor-preview iframe');
     assert.equal(await preview.locator('h1').innerText(),'Creá tu cuenta gratis');
-    for(const [label,alt]of[['Rey de Ases','Rey de Ases'],['Ases del Norte','Ases del Norte'],['Ganamos NET','Ganamos NET'],['Multi Skin','Ganamos+']]){
+    for(const [label,alt,provider]of[['Rey de Ases','Rey de Ases','rey_de_ases'],['Ases del Norte','Ases del Norte','ases_del_norte'],['Ganamos','Ganamos','ganamos_net'],['Multi Skin','Ganamos+','multi_skin']]){
       await page.locator('#template7-target-provider').click();await page.getByRole('option',{name:label,exact:true}).click();
+      assert.equal(JSON.parse(await page.locator('#fixture-config').textContent()).targetProvider,provider);
       await preview.locator(`img[alt="${alt}"]`).waitFor();
       assert.equal(await preview.locator('h1').innerText(),'Creá tu cuenta gratis');
       const gallery=page.frameLocator('#fixture-gallery iframe');
@@ -81,7 +84,8 @@ for(const [name,engine]of[['Chromium',playwright.chromium],['WebKit',playwright.
       checks.push({browser:name,platform:label});
     }
     // Skin is selected with the actual CustomSelect; preview must follow it.
-    await page.getByRole('button',{name:'Ganamos+',exact:true}).click();
+    await page.locator('#landing-multi-skin').filter({hasText:'Ganamos+'}).click();
+    await page.getByRole('option').first().waitFor();
     assert.equal(await page.getByRole('option').count(),14);
     await page.getByRole('option',{name:'Bet30',exact:true}).click();
     await preview.locator('img[alt="Bet30"]').waitFor();

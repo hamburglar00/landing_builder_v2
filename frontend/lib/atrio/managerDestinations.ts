@@ -3,7 +3,7 @@ import type { TargetProvider } from "@/lib/landing/types";
 
 export const CASINO_NAMES: Record<TargetProvider, string> = {
   rey_de_ases: "Rey de Ases", ases_del_norte: "Ases del Norte",
-  ganamos_net: "Ganamos NET", multi_skin: "Multi Skin",
+  ganamos_net: "Ganamos", multi_skin: "Multi Skin",
 };
 export type ManagerDestination = {
   connection_id: string; advisor_id: string; advisor_slug: string; advisor_name: string | null;

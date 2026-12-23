@@ -3,7 +3,7 @@ import { isMultiSkinCode, MULTI_SKIN_CATALOG, type MultiSkinCode } from "../mult
 
 export const TEMPLATE8_PROVIDERS: readonly TargetProvider[] = ["ganamos_net", "multi_skin", "rey_de_ases", "ases_del_norte"];
 export const TEMPLATE8_PROVIDER_NAMES: Record<TargetProvider, string> = {
-  ganamos_net: "Ganamos NET", multi_skin: "Multi Skin", rey_de_ases: "Rey de Ases", ases_del_norte: "Ases del Norte",
+  ganamos_net: "Ganamos", multi_skin: "Multi Skin", rey_de_ases: "Rey de Ases", ases_del_norte: "Ases del Norte",
 };
 export function normalizeTemplate8Cover(value?: Partial<LandingTemplate8CoverConfig> | null): LandingTemplate8CoverConfig {
   const count = Number(value?.cardCount ?? 4);

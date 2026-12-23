@@ -3,11 +3,11 @@
 import { useActionMessage, ActionNotice } from "@/components/ui/ActionNotice";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { CASINO_NAMES as casinoNames } from "@/lib/atrio/managerDestinations";
 import type { TargetProvider } from "@/lib/landing/types";
 
 type Connection = { id: string; manager_id: number; agency_id: number; agency_name: string | null; manager_type: string };
 type Route = { connection_id: string | null; connections: Connection[] };
-const casinoNames: Record<TargetProvider, string> = { rey_de_ases: "Rey de Ases", multi_skin: "Ganamos+", ases_del_norte: "Ases del Norte", ganamos_net: "Ganamos NET" };
 const label = (c: Connection, provider: TargetProvider) => `${casinoNames[provider]} · ${c.agency_name || `Gerencia ${c.agency_id}`} · Manager ${c.manager_id} · ${c.manager_type === "mkt" ? "MKT" : "Full Carga"}`;
 
 export function AtrioManagerSelector({ landingId, atrioClientId, provider }: { landingId: string; atrioClientId: string; provider: TargetProvider }) {

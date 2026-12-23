@@ -97,6 +97,7 @@ async function main() {
       if(url.pathname==="/api/atrio/manager-destinations")response=await handleManagerDestinations(new Request(url,{method:req.method,headers:req.headers as HeadersInit,body}),backend);
       else if(url.pathname==="/fixture/landing"&&req.method==="POST") {const data=JSON.parse(body);assert.equal(data.id,landing.id);landing={...landing,...data.payload};operations.push({action:"save",config:landing.config});response=Response.json({ok:true});}
       else if(url.pathname==="/fixture/landing")response=Response.json(landing);
+      else if(url.pathname.startsWith("/api/landing-names/") && url.searchParams.get("scope")==="nexobet")response=Response.json({taken:false});
       else if(url.pathname==="/fixture/publish") {operations.push({action:"publish"});response=Response.json({ok:true});}
       else if(url.pathname==="/editor.js")response=new Response(javascript,{headers:{"Content-Type":"text/javascript"}});
       else if(url.pathname==="/editor.css")response=new Response(css,{headers:{"Content-Type":"text/css"}});
@@ -257,7 +258,7 @@ async function main() {
       const summary = page.getByRole("region", { name: "Resumen de redirección" });
       const atrioRow = summary.getByRole("listitem").filter({ hasText: "Gerencia 1044" });
       await atrioRow.waitFor();
-      assert.match(await atrioRow.textContent() ?? "", /Atrio.*diana.*Ganamos NET.*MKT.*Bot #1044/);
+      assert.match(await atrioRow.textContent() ?? "", /Atrio.*diana.*Ganamos · MKT.*Bot #1044/);
       assert.equal(await atrioRow.evaluate(element => getComputedStyle(element).whiteSpace), "nowrap");
       assert.equal(await summary.getByText("Gerencia 1042", { exact: true }).count(), 0);
       if(mode==="dashboard") {
@@ -269,6 +270,8 @@ async function main() {
       await page.getByRole("button",{name:"Guardar",exact:true}).first().click();
       await page.waitForFunction(()=>Boolean((window as any).fixtureDestination));
       assert.equal(landing.config.template,"template8");assert.equal(landing.config.ctaDestination,"atrio");
+      assert.equal(landing.config.template8Cover.cards[0].targetProvider,"ganamos_net");
+      assert.equal(landing.config.template8Cover.cards[0].text,"Ganamos");
       assert.equal(landing.config.template8Cover.cards[1].multiSkinCode,"bet30");
       assert.equal(pools.ganamos_net.mode,mode==="dashboard"?"fair":"weighted_random");assert.equal(pools.ganamos_net.criterion,mode==="dashboard"?"messages_received":"usage_count");assert.equal(pools.ganamos_net.destinations.length,2);
       assert.equal(pools.ganamos_net.destinations.find((value:any)=>value.connection_id===connections[4].connection_id).weight,mode==="dashboard"?1:3);

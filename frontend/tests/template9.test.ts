@@ -77,6 +77,20 @@ for (const provider of ["rey_de_ases", "ases_del_norte", "ganamos_net", "multi_s
   });
 }
 
+test("Ganamos keeps its provider and catalog identity while the UI distinguishes it from Ganamos+", () => {
+  assert.equal(getTemplate9Brand("ganamos_net").name, "Ganamos NET");
+  for (const [provider, label] of [["ganamos_net", "Ganamos"], ["multi_skin", "Ganamos+"]] as const) {
+    for (const template of [7, 9] as const) {
+      const base = publicConfig(provider);
+      const config = { ...base, layout: { ...base.layout, template } };
+      const html = renderPublicLandingHtml({ slug: "fixture", config });
+      assert.ok(html.includes(`"targetProvider":"${provider}"`));
+      assert.equal(html.match(/<img data-entry-logo [^>]*alt="([^"]+)"/)?.[1], label);
+      assert.doesNotMatch(html, /Ganamos NET/);
+    }
+  }
+});
+
 test("NET and Plus match the reference palette; every Multi Skin uses its saved branding", () => {
   const net = getTemplate9Brand("ganamos_net"), plus = getTemplate9Brand("multi_skin", "ganamos_plus");
   assert.equal(net.primary, plus.primary);
@@ -119,7 +133,9 @@ test("Legal pages follow every saved skin and workspace country; unsupported pag
     for (const skin of provider === "multi_skin" ? MULTI_SKIN_CODES : [undefined]) {
       const payload = publicConfig(provider, skin);
       const legal = renderTemplate9LegalHtml({ ...payload, workspaceCurrency: "PYG" }, "privacidad", "/fixture")!;
-      assert.ok(legal.includes(getTemplate9Brand(provider, skin).name));
+      const label = provider === "ganamos_net" ? "Ganamos" : getTemplate9Brand(provider, skin).name;
+      assert.ok(legal.includes(`acceso a ${label} desde esta landing`));
+      assert.doesNotMatch(legal, /Ganamos NET/);
       assert.match(legal, /Paraguay/);
       assert.doesNotMatch(legal, /Argentina/);
     }

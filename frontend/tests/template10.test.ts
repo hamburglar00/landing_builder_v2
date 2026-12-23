@@ -11,7 +11,7 @@ import { renderTemplate9LegalHtml } from "../components/public-landing/template9
 import { buildLandingConfig } from "../lib/landing/buildLandingConfig";
 import { DEFAULT_CONFIG } from "../lib/landing/mocks";
 import { switchLandingTemplate } from "../lib/landing/templateVariants";
-import { validateEntryFunnelBatch } from "../lib/landing/entryFunnel";
+import { type EntryFunnelEvent, validateEntryFunnelBatch } from "../lib/landing/entryFunnel";
 
 const theme = switchLandingTemplate({ ...DEFAULT_CONFIG, template: "template2" }, "template10");
 const payload = buildLandingConfig({
@@ -73,6 +73,28 @@ test("both renderers use the selected brand, standard WhatsApp button and brande
     const privacy = renderTemplate9LegalHtml(landingConfig, "privacidad", base)!;
     assert.match(privacy, /WhatsApp/);
     assert.doesNotMatch(privacy, /Atrio/);
+  }
+});
+
+test("Template 10 distinguishes Ganamos from Ganamos+ on WhatsApp landings and legal pages", () => {
+  for (const [provider, label] of [["ganamos_net", "Ganamos"], ["multi_skin", "Ganamos+"]] as const) {
+    const branded = buildLandingConfig({
+      id: landingConfig.id, name: "fixture", comment: "", pixelId: "123456",
+      postUrl: "https://events.invalid/conversions", landingTag: "T10",
+      config: { ...theme, targetProvider: provider, multiSkinCode: "ganamos_plus" },
+    });
+    const config = { ...branded, layout: { ...branded.layout, ctaPosition: theme.ctaPosition } };
+    assert.equal(config.tracking.target_provider, provider);
+    assert.equal(config.tracking.ctaDestination, "whatsapp");
+    const landing = { slug: "fixture", config };
+    for (const html of [renderPublicLandingHtml(landing), renderClassicTemplate10InlineHtml(landing)]) {
+      assert.ok(html.includes(`alt="${label}" class="template9__logo"`));
+      assert.doesNotMatch(html, /Ganamos NET/);
+    }
+    const legal = renderTemplate9LegalHtml(config, "privacidad", "/fixture");
+    assert.ok(legal);
+    assert.ok(legal.includes(`Esta landing de ${label} permite iniciar una conversación por WhatsApp.`));
+    assert.doesNotMatch(legal, /Ganamos NET/);
   }
 });
 
@@ -187,7 +209,7 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
             : renderPublicLandingHtml({ slug: "fixture", config });
           const errors: string[] = [];
           const requests: string[] = [];
-          const diagnostics: string[] = [];
+          const diagnostics: EntryFunnelEvent[] = [];
           const pixel: Array<{ pixel: string; event: string; eventId?: string }> = [];
           page.on("pageerror", error => errors.push(error.message));
           await page.exposeFunction("recordFixturePixel", (call: typeof pixel[number]) => { pixel.push(call); });
@@ -222,7 +244,7 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
               const batch = validateEntryFunnelBatch(route.request().postDataJSON());
               requests.push(`entry batch: ${batch?.events.map(event => event.name).join(", ") ?? "invalid"}`);
               if (!batch) return route.fulfill({ status: 400, json: { accepted: false, reason: "invalid_batch" } });
-              diagnostics.push(...batch.events.map(event => event.name));
+              diagnostics.push(...batch.events);
               assert.doesNotMatch(JSON.stringify(batch), /fixture-private@example\.invalid/);
               return route.fulfill({ json: { accepted: true, event_ids: batch.events.map(event => event.id) } });
             }
@@ -275,10 +297,15 @@ test("mobile Template 10 prewarms WhatsApp and respects both Pixel switches whil
           assert.equal(pixel.some(event => event.event === "Contact" && event.eventId === tracked.event_id), pixelEnabled);
           const batch = validateEntryFunnelBatch(diagnostic.postDataJSON());
           assert.equal(batch?.template, 10);
-          assert.equal(batch.events.find(event => event.name === "cta_clicked")?.engine, classic ? "classic" : "constructor");
-          assert.equal(diagnostics.filter(name => name === "attempt_started").length, 1);
+          const click = batch.events.find(event => event.name === "cta_clicked");
+          assert.ok(click?.attempt_id);
+          assert.equal(click.engine, classic ? "classic" : "constructor");
+          // Leaving for WhatsApp can resend an unacknowledged batch. The collector deduplicates by event ID.
+          const starts = diagnostics.filter(event => event.name === "attempt_started");
+          assert.equal(new Set(starts.map(event => event.id)).size, 1);
+          assert.ok(starts.every(event => event.attempt_id === click.attempt_id && event.attempt_number === 1));
           for (const name of ["wa_email_focus", "wa_email_valid", "wa_cta_tapped"]) {
-            assert.equal(diagnostics.includes(name), pilot, name);
+            assert.equal(diagnostics.some(event => event.name === name), pilot, name);
           }
           assert.deepEqual(errors, []);
           await page.close();

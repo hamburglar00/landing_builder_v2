@@ -5,6 +5,7 @@ import { gatewayOriginFor } from "../../lib/reyDeAses/gatewayOrigins";
 import { gatewayEntryWait } from "../../lib/landing/gatewayEntry";
 import { adaptTemplate8Runtime } from "./template8Runtime";
 import { getMultiSkinBrand } from "../../lib/skin-branding";
+import { landingEntryBrand } from "../../lib/landing/entryBrand";
 import { MULTI_SKIN_CODES } from "../../lib/multi-skin-catalog";
 import { buildTemplate7BoundedRequestScript } from './template7BoundedRequest';
 
@@ -27,7 +28,7 @@ export function buildTemplate7RuntimeConfig(
       template8Cards: (config.content?.template8?.cards || []).map((card, i) => {
         const skinCode = card.targetProvider === "multi_skin" ? card.multiSkinCode ?? "ganamos_plus" : null;
         const gatewayOrigin = gatewayOriginFor(card.targetProvider, skinCode) || "";
-        const brand = resolveGatewayEntryBrand(card.targetProvider, skinCode ? getMultiSkinBrand(skinCode) : undefined)!;
+        const brand = resolveGatewayEntryBrand(card.targetProvider, skinCode ? getMultiSkinBrand(skinCode) : landingEntryBrand(card.targetProvider, skinCode, 8))!;
         return { ...card, index: i + 1, gatewayOrigin, transitionBrand: brand,
           transitionLogo: gatewayOrigin + brand.logo.replace(/\.avif$/, ".webp"),
           transitionLogoAvif: brand.logo.endsWith('.avif') ? gatewayOrigin + brand.logo : "",

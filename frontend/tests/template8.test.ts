@@ -31,11 +31,21 @@ test("Template 8 preserves independent drafts, enforces 1–6 cards and compiles
     const html = classic ? renderClassicTemplate7InlineHtml({slug:"test8", config:payload as never}, `function getOrCreateDeviceId(){return '${id(8)}';}`) : renderPublicLandingHtml({slug:"test8",config:payload as never});
     assert.equal((html.match(/data-template8-card-index="\d"/g) || []).length, 3);
     assert.match(html, /data-template8-entry hidden/);
+    assert.match(html, /"transitionBrand":\{"name":"Ganamos"/);
+    assert.match(html, /"transitionBrand":\{"name":"Ganamos\+"/);
+    assert.doesNotMatch(html, /Ganamos NET/);
     assert.doesNotMatch(html, /data-template7-reentry/);
     assert.doesNotMatch(html, /landing-runtime-v6.js/);
   }
 });
 test("server page selection rejects malformed/missing cards rather than defaulting to a casino", () => {
+  assert.equal(cover.cards[0].text, "Ganamos");
+  assert.equal(cover.cards[1].text, "Ganamos+");
+  assert.equal(template8SkinCode(config, 2), "ganamos_plus");
+  for (const text of ["Mi página", "Ganamos NET", ""]) {
+    const custom = normalizeTemplate8Cover({ cards: [{ ...cover.cards[0], text }] });
+    assert.equal(custom.cards[0].text, text);
+  }
   assert.equal(template8Provider(config, 1), "ganamos_net");
   assert.equal(template8Provider(config, 2), "multi_skin");
   for (const index of [undefined, null, "1", 0, 1.5, 5, 99]) assert.equal(template8Provider(config, index), null);
