@@ -4,6 +4,18 @@ Para registrar la aprobación, las pruebas, las capturas y la versión de cada e
 
 En los proyectos del workspace, consultar el [historial de incidentes y regresiones](HISTORIAL_DE_INCIDENTES_Y_REGRESIONES.md) al recibir un reporte y antes de cambiar el recorrido afectado.
 
+## 23/12 — Ingreso por gerencia: «Continuar a mi cuenta» en un dispositivo reconocido
+
+Pedido explícito del usuario para los cuatro gateways (Rey de Ases, Ases del Norte, Ganamos y Ganamos+), con Atrio y con NexoBet como chat. Complementa la regla del 04/12 sobre salir del casino.
+
+- Cuando el navegador ya abrió esa gerencia y creó ahí su cuenta, la pantalla `/<agency_id>` sin sesión abierta muestra «¡Hola de nuevo, usuario!», el botón «Continuar a mi cuenta» y, debajo, el enlace «Ingresar con otra cuenta», que abre el ingreso habitual con usuario y contraseña. Aplica también después de **Salir del casino**.
+- Reconocer el dispositivo no abre la sesión: solo muestra el nombre de usuario. La sesión se abre cuando el jugador toca «Continuar a mi cuenta»; el casino valida la clave guardada de esa misma cuenta. No se pide nombre ni se crea otra cuenta.
+- **Olvidar mi cuenta en este dispositivo** sigue pidiendo las credenciales: deja una marca que evita ofrecer la cuenta hasta el próximo ingreso verificado en ese dispositivo. Las elecciones de «Olvidar» anteriores a este cambio no tienen esa marca.
+- Alcance: cuentas creadas por ese dispositivo en esa gerencia. Una cuenta importada con usuario y contraseña, un dispositivo sin cuenta o una primera visita ven el formulario actual, sin consulta adicional. Un enlace de referido no cambia.
+- El chat (Atrio o NexoBet) responde la consulta desde su propia base, sin pedir nada a API2 ni escribir. API2 solo participa al continuar, con el pedido de credenciales que ya usaba el alta. Un chat que todavía no conoce la consulta deja el formulario actual.
+- Pedir una cuenta nueva desde un dispositivo que ya tiene una y cerró su sesión informa: «Este dispositivo ya tiene una cuenta. Elegí «Ya tengo usuario» e ingresá con tu usuario y contraseña.»
+- Verificación: `node scripts/check-gateway-agency-known-device.mjs` (cuatro gateways, Chromium y WebKit, móvil y escritorio), además de las pruebas de cada gateway, de Atrio y de NexoBet.
+
 ## Template 10 · Piloto de WhatsApp
 
 Desde el 12/12, las landings de WhatsApp de `goldencajeros@gmail.com` registran interacciones del formulario y del CTA en `entry_funnel_events`. Constructor y Clásica envían nombres de hitos y tiempos mediante el colector existente. La base verifica el propietario y la plantilla antes de aceptar esos hitos. El colector descarta valores escritos y el seguimiento comercial conserva sus reglas.
