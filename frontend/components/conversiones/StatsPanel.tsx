@@ -12,6 +12,8 @@ import { buildFunnelContactsFromConversions } from "@/lib/conversionsDb";
 import { computeChannelFunnel, computeStatisticsPurchasePlayers, countStatisticsVisitConversions, gatewayEntryCohort, scopeStatisticsChannel, scopeStatisticsStages, stageDate, statisticsTemporalRows, statisticsRate, statisticsMessageCoverage, statisticsPlayerKey, type StatisticsChannel } from "@/lib/conversionJourneyStats";
 import { formatCompactCurrency, formatCurrencyAmount, type ReportingCurrency } from "@/lib/currency";
 import ArgentinaMap from "./ArgentinaMap";
+import { ManualAdSpend, useManualSpend } from "./ManualAdSpend";
+import { recoveredAdPlayers, spendRatio, type SpendSource, type SpendFilters } from "@/lib/manualAdSpend";
 import { supabase } from "@/lib/supabaseClient";
 import CustomSelect from "@/components/ui/CustomSelect";
 import {
@@ -428,6 +430,8 @@ function SortButton({
 }
 
 type StatsPanelProps = {
+  spendSource?: SpendSource;
+  spendFilters?: SpendFilters;
   channelLabels?: Partial<Record<StatisticsChannel, string>>;
   availableChannels?: StatisticsChannel[];
   canViewAtrio?: boolean;
@@ -473,6 +477,8 @@ export default function StatsPanel(props: StatsPanelProps) {
 }
 
 function ChannelStatsPanel({
+  spendSource,
+  spendFilters,
   channelLabels,
   funnelContacts,
   conversions,
@@ -551,6 +557,14 @@ function ChannelStatsPanel({
     const firstLoadPurchasersLinkedToLead = funnel.firstPurchases;
     const firstLoadPlayersAttributed = new Set(conversions.filter(isFirstPurchase).map(statisticsPlayerKey)).size;
     const totalPurchases = truth.totalPurchases;
+    const recoveredPlayers = recoveredAdPlayers(allConversions, conversions, row => {
+      const id = row.purchase_pbadmin_user_id || row.atrio_players_id || row.purchase_player_username;
+      const agency = row.purchase_pbadmin_administration_id || row.purchase_agency_id || row.assigned_gerencia_id;
+      const journey = row.purchase_pbadmin_journey_id || row.promo_code;
+      const time = row.purchase_event_id && stageDate(row, "purchase")?.getTime();
+      if (!id || !agency || !journey || !time) return null;
+      return { player: JSON.stringify([row.user_id, String(agency), id]), journey, time, first: row.purchase_type === "first" };
+    });
     const primera = truth.primera;
     const recurrente = truth.recurrente;
     const premium = truth.premium;
@@ -604,7 +618,7 @@ function ChannelStatsPanel({
       }
       return groups;
     };
-    const campaignKey = (row: { utm_campaign?: string | null }) => row.utm_campaign || "Sin campaña";
+    const campaignKey = (row: { utm_campaign?: string | null; campana?: string | null }) => row.utm_campaign?.trim() || row.campana?.trim() || "Sin campaña";
     const deviceKey = (row: { device_type?: string | null }) => row.device_type || "Desconocido";
     const landingKey = (row: { landing_name?: string | null }) => row.landing_name || "Sin landing";
     const campaignConversions = groupBy(conversions, campaignKey);
@@ -794,6 +808,7 @@ function ChannelStatsPanel({
       firstLoadPurchasers,
       firstLoadPurchasersLinkedToLead,
       firstLoadPlayersAttributed,
+      recoveredPlayers,
       totalPurchases,
       leads,
       primera,
@@ -826,7 +841,12 @@ function ChannelStatsPanel({
     };
   }, [funnelContacts, conversions, allConversions, journeyStarts, premiumThreshold, dateRange, activityStage, temporalConversions, channel, funnel]);
 
-  const parsedAdSpend = parseFloat(adSpend.replace(/\D/g, "")) || 0;
+  const ledger = useManualSpend(spendSource, spendFilters, channel, currency, dateRange);
+  // Una simulación global sólo sirve al resumen. Nunca se distribuye en las tablas.
+  const parsedAdSpend = spendSource ? (ledger.summary?.denominator() ?? 0) : parseFloat(adSpend.replace(/\D/g, "")) || 0;
+  const rowRoas = (row: { campaign?: string; landing?: string; firstRevenue: number; revenue: number }, first: boolean) =>
+    spendRatio(first ? row.firstRevenue : row.revenue, ledger.summary?.denominator(row) ?? 0);
+  const displayRoas = (value: number | null) => value === null ? "—" : value.toFixed(2) + "x";
   const roasFirstPurchase = parsedAdSpend > 0 ? stats.firstPurchaseRevenue / parsedAdSpend : 0;
   const roasTotal = parsedAdSpend > 0 ? stats.totalRevenue / parsedAdSpend : 0;
   const visibleTopContacts = useMemo(
@@ -1122,8 +1142,7 @@ function ChannelStatsPanel({
   ) => {
     if (key === "name") return row.campaign ?? row.landing ?? "";
     if (key === "pct") return row.baseCargas && row.baseCargas > 0 ? row.cargasVinculadas / row.baseCargas : 0;
-    if (key === "roas1") return parsedAdSpend > 0 ? row.firstRevenue / parsedAdSpend : 0;
-    if (key === "roasTotal") return parsedAdSpend > 0 ? row.revenue / parsedAdSpend : 0;
+    if (key === "roas1" || key === "roasTotal") return rowRoas(row, key === "roas1") ?? -1;
     return row[key];
   };
   const sortRows = <T extends { mensajes: number; cargas: number; cargasVinculadas: number; baseCargas: number | null; revenue: number; firstRevenue: number; campaign?: string; landing?: string }>(
@@ -1437,6 +1456,8 @@ function ChannelStatsPanel({
         </div>
 
         {/* Ad spend input */}
+        {spendSource ? <ManualAdSpend key={ledger.key} state={ledger} registrations={funnel.registrations} firstBuyers={purchasePlayers.firstPlayers}
+          recovered={stats.recoveredPlayers} firstRevenue={stats.firstPurchaseRevenue} totalRevenue={stats.totalRevenue} /> : (
         <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
           <label htmlFor="statistics-ad-spend" className="text-[11px] font-bold text-zinc-300">Importe gastado ({currency})</label>
           <div className="relative max-w-[200px]">
@@ -1459,8 +1480,8 @@ function ChannelStatsPanel({
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 pl-11 pr-3 py-1.5 text-[12px] font-bold text-zinc-200 outline-none focus:border-zinc-500"
             />
           </div>
-          <p className="text-[10px] text-zinc-600">Ingresá el gasto publicitario para calcular ROAS.</p>
-        </div>
+          <p className="text-[10px] text-zinc-500">Simulación del ROAS general. Este importe no se guarda.</p>
+        </div>)}
 
         <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -2037,8 +2058,8 @@ function ChannelStatsPanel({
                 </tr></thead>
                 <tbody className="divide-y divide-zinc-800/60">
                   {sortedCampaignRows.map((r) => {
-                    const roas1 = parsedAdSpend > 0 ? r.firstRevenue / parsedAdSpend : 0;
-                    const roasT = parsedAdSpend > 0 ? r.revenue / parsedAdSpend : 0;
+                    const roas1 = rowRoas(r, true);
+                    const roasT = rowRoas(r, false);
                     return (
                       <tr key={r.campaign}>
                         <td className="py-1.5 text-zinc-300 truncate">{r.campaign}</td>
@@ -2048,8 +2069,8 @@ function ChannelStatsPanel({
                         <td className="py-1.5 text-center text-zinc-400 tabular-nums">{formatCurrencyAmount(r.revenue, currency)}</td>
                         {parsedAdSpend > 0 && (
                           <>
-                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{roas1.toFixed(2)}x</td>
-                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{roasT.toFixed(2)}x</td>
+                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{displayRoas(roas1)}</td>
+                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{displayRoas(roasT)}</td>
                           </>
                         )}
                       </tr>
@@ -2100,8 +2121,8 @@ function ChannelStatsPanel({
                 </tr></thead>
                 <tbody className="divide-y divide-zinc-800/60">
                   {sortedLandingRows.map((r) => {
-                    const roas1 = parsedAdSpend > 0 ? r.firstRevenue / parsedAdSpend : 0;
-                    const roasT = parsedAdSpend > 0 ? r.revenue / parsedAdSpend : 0;
+                    const roas1 = rowRoas(r, true);
+                    const roasT = rowRoas(r, false);
                     return (
                       <tr key={r.landing}>
                         <td className="py-1.5 text-zinc-300 truncate">{r.landing}</td>
@@ -2111,8 +2132,8 @@ function ChannelStatsPanel({
                         <td className="py-1.5 text-center text-zinc-400 tabular-nums">{formatCurrencyAmount(r.revenue, currency)}</td>
                         {parsedAdSpend > 0 && (
                           <>
-                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{roas1.toFixed(2)}x</td>
-                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{roasT.toFixed(2)}x</td>
+                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{displayRoas(roas1)}</td>
+                            <td className="py-1.5 text-center text-zinc-300 tabular-nums">{displayRoas(roasT)}</td>
                           </>
                         )}
                       </tr>

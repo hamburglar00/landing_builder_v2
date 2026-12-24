@@ -7,6 +7,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
+import { builderSpendSource } from "@/lib/manualAdSpendDb";
 import {
   fetchConversionsConfig,
   fetchPixelConfigs,
@@ -329,6 +330,7 @@ export default function DashboardConversionesPage() {
   const { currencyScope, isAllCurrencies } = useCurrencyScope();
   const reportingCurrency = currencyScope === CURRENCY_ALL ? "ARS" : currencyScope;
   const [userId, setUserId] = useState<string | null>(null);
+  const spendSource = useMemo(() => userId ? builderSpendSource(userId) : undefined, [userId]);
   const [config, setConfig] = useState<ConversionsConfig | null>(null);
   const [conversions, setConversions] = useState<ConversionRow[]>([]);
   const resolveTableChannel = useMemo(() => createStatisticsChannelResolver(conversions), [conversions]);
@@ -1938,6 +1940,15 @@ export default function DashboardConversionesPage() {
             )
           ) : (
             <StatsPanel
+              spendSource={spendSource}
+              spendFilters={{
+                landingName: effectiveStatsLandingFilter === "__all__" ? "" : effectiveStatsLandingFilter,
+                campaigns: statsCampaignFilter,
+                unsupported: Boolean(managerFilter !== ALL_MANAGERS || statsPixelFilter !== "__all__" || statsGerenciaFilter.length
+                  || statsTelefonoFilter !== "__all__" || statsFromMetaAdsFilter !== "__all__" || statsSexoFilter !== "__all__"
+                  || statsFacebookFilter.length || statsAdSetFilter.length || statsAdFilter.length || statsDeviceFilter !== "__all__"
+                  || !["landing","__all__"].includes(statsSourcePlatformFilter)),
+              }}
               canViewAtrio={canViewAtrio}
               channel={statisticsChannel}
               onChannelChange={selectStatisticsChannel}
