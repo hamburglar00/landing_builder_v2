@@ -4,11 +4,28 @@ import { loadProductPaths } from "./product-worktrees.mjs";
 
 const productPath = loadProductPaths();
 
-for (const repo of ["ases-gateway", "ganamos-gateway", "multi-skin-gateway"]) {
+const peers = ["ases-gateway", "ganamos-gateway", "multi-skin-gateway"];
+const keyboardOnly = process.argv.includes("--keyboard-only");
+const check = process.argv.includes("--check");
+const keyboard = "src/lib/gateway-form-keyboard.ts";
+async function syncFile(repo, file) {
+  const expected = await readFile(productPath("landing-autologuin", file));
+  const target = productPath(repo, file);
+  if (check) {
+    if (!(await readFile(target)).equals(expected)) throw new Error(`Ingreso compartido desactualizado: ${repo}/${file}`);
+  } else {
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, expected);
+  }
+}
+
+for (const repo of peers) {
+  await syncFile(repo, keyboard);
+  if (keyboardOnly) continue;
   const route = ["src", "app", "api", "agency-entry", "[agency]", "route.ts"];
   const sourceRoute = await readFile(productPath("landing-autologuin", ...route));
   const targetRoute = productPath(repo, ...route);
-  if (process.argv.includes("--check")) {
+  if (check) {
     if (!(await readFile(targetRoute)).equals(sourceRoute)) throw new Error("Ruta por gerencia desactualizada: " + repo);
   } else {
     await mkdir(dirname(targetRoute), { recursive: true });
@@ -30,15 +47,9 @@ for (const repo of ["ases-gateway", "ganamos-gateway", "multi-skin-gateway"]) {
     "public/gateway-browser-transfer.js",
     ".github/workflows/gateway-app-session.yml",
   ];
-  for (const file of sharedFiles) {
-    const expected = await readFile(productPath("landing-autologuin", file));
-    const target = productPath(repo, file);
-    if (process.argv.includes("--check")) {
-      if (!(await readFile(target)).equals(expected)) throw new Error(`Ingreso compartido desactualizado: ${repo}/${file}`);
-    } else {
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, expected);
-    }
-  }
+  for (const file of sharedFiles) await syncFile(repo, file);
 }
-console.log("Ingreso compartido sincronizado: 4 gateways");
+// Always verify the fifth keyboard copy. Only --keyboard-only can write it.
+if (keyboardOnly || check) await syncFile("NexoBet", keyboard);
+if (!keyboardOnly) console.log("Ingreso compartido sincronizado: 4 gateways");
+if (keyboardOnly || check) console.log("Teclado sincronizado en los cuatro gateways y NexoBet");

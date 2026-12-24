@@ -326,9 +326,53 @@ for (const [engineName, engine] of [["Chromium", playwright.chromium], ["WebKit"
       assert.equal(await page.locator("#agency-recovering").innerText(), "Verificando tu cuenta…");
       assert.deepEqual(await logo.boundingBox(), initialLogo);
       assert.equal(await page.getByRole("progressbar").count(), 0);
-      slowReturn.release(); await page.locator("#agency-returning-title").waitFor(); await page.clock.resume();
+      const manualAccess = page.locator("#agency-manual-access");
+      await page.clock.runFor(1199);
+      assert.equal(await manualAccess.isVisible(), false);
+      await page.clock.runFor(1);
+      assert.equal(await manualAccess.isVisible(), true);
+      assert.deepEqual(await logo.boundingBox(), initialLogo);
+      slowReturn.release(); await page.locator("#agency-returning-title").waitFor();
+      assert.equal(await manualAccess.isVisible(), false);
+      await page.clock.resume();
       assertGeometry(await geometry(page, { ...agencyFrame, action: "#agency-account .agency-action-slot" }), login, layoutCase + " returning");
-      checks+=2;
+      const stalled = holdNext("resume");
+      await page.goto("https://gateway.example/17"); await stalled.started;
+      await page.clock.fastForward(1500);
+      const atChoice = calls.length;
+      await manualAccess.click();
+      assert.equal(await page.locator("#username").evaluate(el => document.activeElement === el), true);
+      if(viewport.width===390){
+        const keyboard = await page.evaluate(async()=>{
+          const input=document.getElementById("username"),action=document.getElementById("submit");
+          input.focus();
+          const visual=window.visualViewport;
+          const calls=[];
+          action.scrollIntoView=options=>calls.push(options.block);
+          const resize=async height=>{
+            Object.defineProperty(visual,"height",{configurable:true,value:height});
+            visual.dispatchEvent(new Event("resize"));
+            await new Promise(resolve=>setTimeout(resolve,280));
+          };
+          try {
+            await resize(100); // The focused field would disappear.
+            await resize(400);
+            return calls;
+          }finally{
+            delete action.scrollIntoView;delete visual.height;
+          }
+        });
+        assert.deepEqual(keyboard,["end"],layoutCase+" shows submit above keyboard when both controls fit");checks++;
+      }
+      await page.locator("#username").fill("otro_usuario");
+      stalled.release();
+      await page.clock.fastForward(12500);
+      assert.equal(await page.locator("#username").inputValue(), "otro_usuario");
+      assert.equal(await page.locator("#username").isVisible(), true);
+      assert.equal(await page.locator("#agency-account").isVisible(), false);
+      assert.equal(await page.locator("#error").innerText(), "");
+      assert.equal(calls.length, atChoice, "Choosing manual login never sends credentials or creates an account");
+      checks+=3;
       if (viewport.width === 320) {
         await page.goto("https://gateway.example/17?ref=" + referral.code);
         assert.equal(await page.locator("#referral-code").inputValue(), referral.code);

@@ -17,11 +17,48 @@ const games = {
 function lobby({ host, provider, code, appId }, game, delayed) {
   const card = '<a id="game" href="' + game + '?ticket=unused">Juego</a>';
   const markup = '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
-    '<main style="height:460px;overflow:auto"><div style="height:' + (delayed ? 940 : 840) + 'px"><a href="' + game + '">Duplicado</a></div>' +
-    (delayed ? '<script>setTimeout(()=>document.querySelector("main").firstChild.after(document.createRange().createContextualFragment(' + JSON.stringify(card) + ')),300)</script>' : card) +
+    // The first copy can itself reach the requested Y, long before the
+    // actual card mounts. It must not be mistaken for the final row.
+    '<main style="height:460px;overflow:auto"><div style="box-sizing:border-box;padding-top:360px;height:' + (delayed ? 940 : 840) + 'px"><a href="' + game + '">Duplicado</a></div>' +
+    (delayed ? '<script>setTimeout(()=>document.querySelector("main").firstChild.after(document.createRange().createContextualFragment(' + JSON.stringify(card) + ')),1000)</script>' : card) +
     '<div style="height:650px"></div></main></body></html>';
   const options = { provider, appId, displayName: provider.displayName, skin: provider, accessToken: "fixture", user: {} };
   return code === "rey_de_ases" ? host.rewrite(markup, { gatewayClient: options }).html : host.rewrite(markup, options);
+}
+
+// Use the same mobile document for both SPA returns. A banner higher than
+// half of the scroller appears above a single card and then disappears.
+async function checkBannerReturn(card, code) {
+  const times = await card.evaluate(async link => {
+    const list = link.parentElement;
+    const banner = list.firstElementChild;
+    banner.querySelector("a").remove();
+    const elapsed = [];
+    for (const change of [300, -300]) {
+      window.dispatchEvent(new Event("touchstart"));
+      list.scrollTop = banner.offsetHeight - 210;
+      const y = link.getBoundingClientRect().top;
+      window.addEventListener("click", event => {
+        event.preventDefault();
+        history.pushState({}, "", link.href);
+      }, { capture: true, once: true });
+      link.click();
+      banner.style.height = banner.offsetHeight + change + "px";
+      list.scrollTop = 0;
+      const start = await new Promise(resolve => {
+        window.addEventListener("popstate", () => resolve(performance.now()), { once: true });
+        history.back();
+      });
+      while (Math.abs(link.getBoundingClientRect().top - y) > 2) {
+        if (performance.now() - start > 5200) throw Error("Shifted card was not restored");
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      elapsed.push(Math.round(performance.now() - start));
+    }
+    return elapsed;
+  });
+  console.log(code, "banner +300/-300 px, popstate to restored card (ms)", times);
+  assert.ok(times.every(ms => ms < 1000), "A banner shift should not trigger the duplicate wait");
 }
 
 async function run(browser, fixture, mode) {
@@ -52,7 +89,7 @@ async function run(browser, fixture, mode) {
     if (pathname === provider.homePath) return html(lobby(fixture, game, ++homes > 1));
     if (pathname === game) {
       clicks++;
-      if (code === "multi_skin") await gate;
+      await gate;
       return html("<h1>Juego abierto</h1>");
     }
     res.writeHead(204).end();
@@ -67,6 +104,25 @@ async function run(browser, fixture, mode) {
     const card = view.locator("#game");
     await card.waitFor();
     await page.evaluate(() => history.replaceState({ gatewayChatMinimized: true, other: 5 }, ""));
+    const canceled = await card.evaluate(async link => {
+      const list = link.parentElement;
+      list.scrollTop = 610;
+      // The site opens a dialog instead of leaving. Its handler runs after
+      // the catalog capture listener but before any game handoff.
+      window.addEventListener("click", event => event.preventDefault(), { capture: true, once: true });
+      link.click();
+      const armed = Boolean(parent.history.state.gatewayCatalog);
+      window.dispatchEvent(new Event("touchstart"));
+      list.scrollTop = 250;
+      const saved = parent.history.state;
+      const fallback = sessionStorage.getItem("gateway:ganamos-net:catalog-return");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return { armed, saved, fallback, scroll: list.scrollTop };
+    });
+    assert.deepEqual(canceled, {
+      armed: true, saved: { gatewayChatMinimized: true, other: 5 }, fallback: null, scroll: 250,
+    }, "A canceled launch must not move the catalog after the player continues browsing");
     const quiet = await card.evaluate(link => {
       let launches = 0;
       window.parent.addEventListener("gateway:game-launch", () => {
@@ -103,16 +159,33 @@ async function run(browser, fixture, mode) {
         });
       });
       await card.click();
-    } else if (code === "multi_skin") {
-      const hint = await card.evaluate(link => {
+      assert.equal(await card.evaluate(link => {
+        // WebKit exposes the parent's original state only after Back.
+        // Check actual restoration below after a gesture inside this game.
+        window.dispatchEvent(new Event("touchstart"));
+        return location.pathname === link.pathname;
+      }), true, "Gesture occurs inside the game, not in the catalog");
+    } else {
+      // The game request is in flight and the old lobby can still receive
+      // touches until the server responds. Back must keep its original row.
+      const pending = await card.evaluate(async link => {
         link.click();
         const notice = document.querySelector("#ganamos-plus-return-hint");
-        return notice?.role === "status" && notice.textContent.includes("Atrás") && notice.offsetHeight > 0;
+        const hint = notice?.role === "status" && notice.textContent.includes("Atrás") && notice.offsetHeight > 0;
+        // A second locator would wait for the blocked navigation in Chromium.
+        await new Promise(resolve => setTimeout(resolve, 200));
+        window.dispatchEvent(new Event("touchstart"));
+        return {
+          hint,
+          game: parent.history.state?.gatewayCatalog?.game,
+          fallback: JSON.parse(sessionStorage.getItem("gateway:ganamos-net:catalog-return"))?.game,
+        };
       });
+      assert.equal(clicks, 1, "The server is holding the game response");
       release();
-      assert.equal(hint, true, "Visible return guidance before handoff");
-    } else {
-      await card.click();
+      assert.equal(pending.game, game, "A slow game navigation must keep its return marker");
+      if (native) assert.equal(pending.fallback, game, "Keep the NET fallback until the 303 return");
+      if (code === "multi_skin") assert.equal(pending.hint, true, "Visible return guidance before handoff");
     }
     if (mode !== "spa") {
       const target = !isDirect && ["rey_de_ases", "ases_del_norte"].includes(code) ? view : page;
@@ -137,6 +210,7 @@ async function run(browser, fixture, mode) {
       check();
     }), y);
     assert.equal(restored, true, code + " " + mode + " did not restore the same card");
+    if (mode === "shell") await checkBannerReturn(returned.locator("#game"), code);
     if (mode === "spa") {
       // Once the player starts to move, delayed cards cannot snap back.
       assert.equal(await card.evaluate(async link => {

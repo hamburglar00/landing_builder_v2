@@ -2229,3 +2229,26 @@ La política común de Meta se mantiene en supabase/functions/conversions/meta_r
 Cuando Meta rechaza explícitamente una compra de webchat por sesión o permisos, se interrumpe la tanda y se vuelve a leer la configuración en el siguiente intento programado. Se reconocen HTTP 400, 401 o 403 con código 102, 190, 10 o 200 a 299 sin acuse positivo ni contradictorio. Las esperas sucesivas son 15 minutos, 45 minutos, 3 horas, 8 horas, 12 horas, 24 horas, 48 horas y 48 horas. La posición depende de las reservas ya usadas por el evento. Se mantienen el máximo de nueve reservas y el vencimiento a los siete días. Un error de parámetros como el código 100 sigue siendo definitivo. Se conservan las preferencias del píxel. Los eventos que ya estaban cerrados quedan fuera del cambio.
 
 Trabajo local. Antes de publicar deben confirmarse los módulos de Builder, renovarse sus manifiestos en NexoBet y verificarse las revisiones. La recepción y deduplicación definitivas de navegador y servidor se comprueban en el Administrador de eventos de Meta.
+
+## 24/12/2026 · Lote 5 de NexoBet y acceso a los cuatro gateways
+
+Validación local en Rey de Ases, Ases del Norte, Ganamos y Ganamos+. Se conserva la presentación compartida de Ganamos y Ganamos+ y la configuración del autologin de Ganamos+. No se modifican permisos, vínculos, perfiles ni movimientos.
+
+- Al recuperar una gerencia se ofrece el ingreso manual tras 1,5 segundos. Elegirlo cancela la consulta y descarta respuestas tardías. Sin esa elección se mantiene el límite de 12 segundos. El foco en usuario o clave también permite precargar los recursos públicos del chat una sola vez y respeta el ahorro de datos.
+- Con el teclado abierto se procura mantener el campo y el botón visibles juntos cuando caben. El gesto del jugador interrumpe el ajuste pendiente. El ingreso por referido conserva su formulario.
+- En el catálogo, una interacción posterior a una salida cancelada descarta la posición pendiente del mismo lobby. Al comenzar la navegación, el observador temporal de `beforeunload` se retira y se deja de interpretar un gesto como cancelación. Se probó un segundo toque mientras el servidor retenía el juego y se comprobó la posición al volver. Si al volver solo aparece una copia promocionada lejos de la tarjeta elegida, se conserva provisionalmente el desplazamiento mientras se monta la original.
+- En el puente de landing, solo alta y recuperación de NexoBet admiten hasta 50 segundos para recibir la respuesta del servidor, dentro del límite de 60 segundos de la ruta. El navegador admite 55 segundos. Las demás llamadas conservan sus plazos. No se repite el alta automáticamente.
+
+Ensayos con HTTP aislado mediante `check-gateway-agency-browser.mjs`, `check-gateway-agency-known-device.mjs`, `check-gateway-agency-journeys.mjs` con y sin `--linked-login` y `check-gateway-catalog-return.mjs`. Comprobar también con `--check` la sincronización del ingreso, runtime, SDK y puente. En Android físico se comprobó con respuestas de prueba el alta, el ingreso y el regreso al catálogo. Las mediciones públicas son de apertura anónima. Falta cronometrar el ingreso y los juegos reales con cuentas dedicadas en el entorno de destino.
+
+## 24/12/2026 · Lote 5.1 · Teclado y posición en el catálogo
+
+- El ajuste de teclado de los cuatro formularios de gerencia y las landings T8 y T9 de NexoBet sale de `landing-autologuin/src/lib/gateway-form-keyboard.ts`. Cada formulario entrega sus propios elementos. Desde Builder, ejecutar `node scripts/sync-gateway-login.mjs --keyboard-only` para copiarlo a los otros tres gateways y NexoBet. Tanto `--keyboard-only --check` como el control habitual `--check` verifican el teclado en los cuatro gateways y NexoBet sin escribir. Al sincronizar sin opciones se escribe solo en los otros tres gateways. Para actualizar la copia de NexoBet hay que indicar `--keyboard-only`.
+- Al volver de un juego, si el enlace era único y sigue siéndolo, el catálogo comprueba dos lecturas consecutivas de altura y la distancia al final de la lista. Si coinciden dentro de dos píxeles, corrige la posición sin agotar la espera por tarjetas repetidas. Con duplicados, listas inestables o marcas antiguas conserva la espera. No modifica la navegación del proveedor.
+- El ensayo de `scripts/check-gateway-catalog-return.mjs` agrega y quita un banner de 300 px. Valida la tarjeta original en menos de un segundo desde `popstate` en Chromium y WebKit locales. Este plazo mide la corrección del desplazamiento en una página de prueba, no la carga de un juego real.
+
+### Control en Xiaomi del lote 5.1
+
+Chrome de Android con páginas locales recuperó las siete posiciones de catálogo y las ocho variantes de banner por separado. En Ganamos y Ganamos+ se comprobó también la secuencia normal de tres aperturas por proveedor, con cambios de banner tras la primera vuelta. Las cuatro correcciones siguientes tardaron entre 109 y 115 ms desde `pageshow`.
+
+Límite de la medición en los dos Ganamos. Al simular un salto interno con `pushState` en el marco después de volver desde un juego de página completa restaurado de la memoria del navegador, el segundo Atrás no produjo el `popstate` esperado en la prueba. La URL del marco quedó en el juego simulado. No se considera validada esa combinación. No se fuerza otra navegación desde el gateway.
