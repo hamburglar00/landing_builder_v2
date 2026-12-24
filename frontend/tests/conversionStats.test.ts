@@ -249,6 +249,43 @@ test("no adjudica al recorrido una compra con promo arrastrado y gerencia recept
   assert.equal(stats.adFirstPurchaseEventsAttributed, 0);
 });
 
+test("la captación de Atrio sin teléfono conserva la identidad al aparecer el usuario del casino", async () => {
+  const { adJourneyKey, computeCoreStats } = await import("../lib/conversionStats");
+  const common = {
+    source_platform: "landing", landing_id: "landing-a", phone: "", assigned_gerencia_id: 7,
+    atrio_id: "advisor-a", atrio_players_id: "player-a",
+    contact_payload_raw: JSON.stringify({ cta_destination: "atrio" }),
+  };
+  const rows = ["a", "b"].flatMap(suffix => {
+    const promo_code = "nx:acquisition:" + suffix.repeat(64);
+    return [
+      conversionRow("click-" + suffix, { ...common, promo_code, contact_event_id: "click-" + suffix }),
+      conversionRow("chat-" + suffix, { ...common, promo_code, lead_event_id: "chat-" + suffix, lead_player_username: "casino123" }),
+      conversionRow("buy-" + suffix, { ...common, promo_code, purchase_event_id: "buy-" + suffix,
+        purchase_type: "first", valor: 3000, purchase_player_username: "casino123" }),
+    ];
+  });
+  const stats = computeCoreStats(rows, [], rows, 100000);
+  assert.equal(stats.adLeadJourneysLinkedToContact, 2);
+  assert.equal(stats.adFirstPurchaseJourneysAttributed, 2);
+  assert.equal(stats.firstPurchaseEventRevenue, 6000);
+  const [contact, , purchase] = rows;
+  for (const different of [
+    { user_id: "other" }, { landing_id: "other" }, { purchase_gerencia_id: 8 },
+    { purchase_atrio_id: "other" }, { purchase_atrio_players_id: "other" }, { promo_code: "other" },
+  ]) {
+    assert.notEqual(adJourneyKey(contact, "contact"), adJourneyKey({ ...purchase, ...different }, "purchase"));
+  }
+  for (const raw of [JSON.stringify({ cta_destination: "whatsapp" }), "", "{"]) {
+    // Even with Atrio-like fields, WhatsApp and unclassified legacy payloads
+    // retain their previous stage-specific fallback keys.
+    assert.equal(adJourneyKey({ ...contact, contact_payload_raw: raw }, "contact"),
+      "client-1::external:player-a::promo:" + contact.promo_code);
+    assert.equal(adJourneyKey({ ...purchase, contact_payload_raw: raw }, "purchase"),
+      "client-1::player:casino123::promo:" + purchase.promo_code);
+  }
+});
+
 test("los recorridos publicitarios usan phone + agency como identidad", async () => {
   const { computeCoreStats } = await import("../lib/conversionStats");
   const conversions = [

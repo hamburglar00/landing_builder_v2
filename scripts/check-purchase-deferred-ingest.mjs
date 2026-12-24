@@ -102,6 +102,45 @@ function assertNoEffects(state) {
 function purchaseInboxes(state) { return state.tables.conversion_inbox.filter(row => row.action === 'PURCHASE' && row.user_id === harness.owner); }
 async function check(name, callback) { await callback(); results.push(name); }
 
+const earlyPayment = () => ({
+  ...harness.payload('multi_skin','deferred-fixture'),phone:'',agency_id:'',bot_phone:'',manager_id:'',
+  source_platform:'atrio',emitter_platform:'atrio',players_id:'19000000-0000-4000-8000-000000000012',
+  player_username:'ana',promo_code:'SYNTHETIC-fixture',
+});
+await check('Atrio Purchase before Contact is retryable only via its bounded job, preserving identity', async () => {
+  const state=fixture(), payment=earlyPayment();
+  assert.equal((await invoke(payment)).status,503);
+  assertNoEffects(state);
+  const [claim]=state.claims.values();
+  assert.equal(claim.claim_status,'error');
+  assert.equal(purchaseInboxes(state)[0].status,'error');
+  assert.equal(purchaseInboxes(state)[0].purchase_ingest_job_id,jobId);
+  const contact={...state.base,phone:'',source_platform:'landing'};
+  state.tables.conversions.push(contact);
+  assert.equal((await invoke(payment)).status,200);
+  assert.equal(claim.claim_status,'processed');
+  assert.equal(contact.purchase_event_id,claim.event_id);
+  assert.equal(contact.purchase_atrio_players_id,payment.players_id);
+  assert.equal(state.sent[0].payload.data[0].event_id,claim.event_id);
+  assert.equal((await invoke(payment)).status,200);
+  assert.equal(state.claims.size,1);
+  assert.equal(state.sent.length,1);
+  assert.equal(state.tables.conversions.length,1);
+  assert.equal(purchaseInboxes(state).length,1);
+});
+await check('Atrio Purchase never waits for an unidentified player or borrows another advisor', async () => {
+  const state=fixture();
+  assert.equal((await invoke({...earlyPayment(),players_id:''})).status,400);
+  assertNoEffects(state);
+  for(const advisor of [foreignOwner,'']){
+    const conflict=fixture();
+    conflict.tables.conversions.push({...conflict.base,phone:'',atrio_id:advisor});
+    assert.equal((await invoke(earlyPayment())).status,400);
+    assert.equal(conflict.sent.length,0);
+    assert.equal(conflict.tables.conversions[0].estado,'contact');
+  }
+});
+
 await check('inbox INSERT failure returns retryable 503 instead of losing accepted work', async () => {
   const state = fixture({ failInsert: 1 });
   assert.equal((await invoke()).status, 503);

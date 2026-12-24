@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { MktUsernameDelivery } from "./mkt_whatsapp_username.ts";
 import { normalizeCurrencyCode } from "./shared.ts";
+import { normalizeMetaFbc, normalizeMetaFbp } from "./meta_cookies.ts";
 import { workspaceCapiEnabled } from "./workspace_capi.ts";
 import { deliverWhatsappCapi, WHATSAPP_PIXEL_FIELDS, whatsappEventFor } from "./whatsapp_meta_capi_delivery.ts";
 export type { WhatsappMilestoneMetaEvents } from "./whatsapp_meta_capi_delivery.ts";
@@ -52,6 +53,8 @@ export async function sendMktWhatsAppUsernameMeta(
   ].join(":"));
   const currency = normalizeCurrencyCode(source.currency, workspaceResult.data?.meta_currency);
   const eventFields = { event_name: event, event_id: eventId, event_time: lead.occurredAt, action_source: "chat" };
+  const fbc = normalizeMetaFbc(source.fbc);
+  const fbp = normalizeMetaFbp(source.fbp);
   const payload = omissionReason ? null : {
     currency,
     fromMetaAds: source.from_meta_ads === true,
@@ -61,8 +64,8 @@ export async function sendMktWhatsAppUsernameMeta(
         ...eventFields,
         user_data: {
           ph: [await hash(lead.phone)],
-          ...(/^fb\.1\.\d{13}\.[A-Za-z0-9_.-]{1,490}$/.test(source.fbc || "") ? { fbc: source.fbc } : {}),
-          ...(/^fb\.\d\.\d{13}\.\d{1,24}$/.test(source.fbp || "") ? { fbp: source.fbp } : {}),
+          ...(fbc ? { fbc } : {}),
+          ...(fbp ? { fbp } : {}),
         },
       }],
     }),

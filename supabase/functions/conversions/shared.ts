@@ -278,7 +278,19 @@ export function resolveRepeatPurchaseCapiWindowDecision(
   return { enabled: withinWindow, reason: withinWindow ? "within_window" : "outside_window" };
 }
 
-export function repeatWindowRejection(reason: RepeatPurchaseCapiWindowDecision["reason"]) {
+export function repeatWindowRejection(
+  reason: RepeatPurchaseCapiWindowDecision["reason"],
+  repeat?: { created_at?: string; purchase_event_time?: number | null },
+  nowMs = Date.now(),
+) {
+  // Allow the first purchase to arrive out of order (the ingest queue retries
+  // for ~91 min). A missing anchor must not monopolize the oldest 100 jobs.
+  if (reason === "missing_event_time" && repeat) {
+    const recorded = Date.parse(repeat.created_at ?? "") || Number(repeat.purchase_event_time) * 1000;
+    if (!Number.isFinite(recorded) || recorded <= nowMs - 2 * 60 * 60 * 1000) {
+      return { status: "skipped_repeat_missing_first_time", note: "REPEAT PURCHASE CAPI OMITIDO: SIN FECHA VERIFICABLE DE PRIMERA COMPRA", definitive: true };
+    }
+  }
   if (reason === "outside_window") {
     return { status: "skipped_repeat_purchase_outside_window", note: "REPEAT PURCHASE CAPI OMITIDO FUERA DEL PLAZO", definitive: true };
   }
@@ -291,7 +303,53 @@ export function repeatWindowRejection(reason: RepeatPurchaseCapiWindowDecision["
   return { status: "error", note: "REPEAT PURCHASE CAPI PENDIENTE POR FECHA INVALIDA", definitive: false };
 }
 
-type PurchaseAccount = Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username" | "purchase_journey_start_id" |
+type AtrioLineage = Partial<Pick<ConversionRow,
+  "atrio_id" | "atrio_client_id" | "atrio_players_id" | "lead_atrio_id" | "lead_atrio_players_id" |
+  "registration_atrio_id" | "registration_atrio_players_id" | "purchase_atrio_id" | "purchase_atrio_players_id"
+>>;
+
+function oneIdentity(...ids: unknown[]) {
+  return new Set(ids.map((id) => String(id ?? "").trim().toLowerCase()).filter(Boolean)).size <= 1;
+}
+
+/** Contact may precede account creation. Missing IDs are not evidence, but
+ * any conflicting player, advisor or Builder client excludes that journey. */
+export function compatibleAtrioIdentity(left: AtrioLineage, right: AtrioLineage) {
+  const rows = [left, right];
+  return oneIdentity(...rows.flatMap((r) => [r.atrio_id, r.lead_atrio_id, r.registration_atrio_id, r.purchase_atrio_id])) &&
+    oneIdentity(...rows.flatMap((r) => [r.atrio_players_id, r.lead_atrio_players_id, r.registration_atrio_players_id, r.purchase_atrio_players_id])) &&
+    oneIdentity(left.atrio_client_id, right.atrio_client_id);
+}
+
+export function hasAtrioPurchaseIdentity(row: AtrioLineage) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  return uuid.test(row.purchase_atrio_id || row.atrio_id || "") &&
+    uuid.test(row.purchase_atrio_players_id || row.atrio_players_id || "");
+}
+
+/** Older Atrio payments copied the receipt holder into fn/ln. On replay
+ * and Repeat, prefer names supplied by the player, never the transfer. */
+export function purchasePlayerNames(row: {
+  fn?: string | null; ln?: string | null; form_fn?: string | null; form_ln?: string | null;
+  purchase_payload_raw?: string | null; contact_payload_raw?: string | null; lead_payload_raw?: string | null;
+}) {
+  const parse = (raw?: string | null) => {
+    try { return JSON.parse(raw || "{}") ?? {}; } catch { return {}; }
+  };
+  const payment = parse(row.purchase_payload_raw);
+  const atrio = String(payment.emitter_platform || payment.source_platform || "").trim().toLowerCase() === "atrio";
+  if (!atrio || !payment.full_name) return { fn: row.fn || "", ln: row.ln || "" };
+  const lead = parse(row.lead_payload_raw);
+  const contact = parse(row.contact_payload_raw);
+  const name = (...values: unknown[]) => values.find((value): value is string => typeof value === "string" && !!value.trim()) || "";
+  return {
+    fn: name(payment.fn, row.form_fn, contact.fn, lead.fn),
+    ln: name(payment.ln, row.form_ln, contact.ln, lead.ln),
+  };
+}
+
+type PurchaseAccount = AtrioLineage & Partial<Pick<ConversionRow, "promo_code" | "landing_id">> &
+  Pick<ConversionRow, "purchase_gerencia_id" | "purchase_player_username" | "purchase_journey_start_id" |
   "purchase_pbadmin_journey_id" | "purchase_pbadmin_administration_id" | "purchase_pbadmin_user_id"> & {
     purchase_event_time?: number | null;
     created_at?: string;
@@ -336,7 +394,8 @@ function purchaseHistoryBefore(db: SupabaseClient, userId: string, phone: string
   return query;
 }
 
-type PurchaseJourneyRoot = Pick<ConversionRow,
+type PurchaseJourneyRoot = AtrioLineage & Pick<ConversionRow,
+  "landing_id" | "purchase_type" |
   "id" | "user_id" | "estado" | "currency" | "promo_code" | "phone" | "purchase_player_username" |
   "purchase_event_id" | "purchase_journey_start_id" | "purchase_gerencia_id" | "lead_gerencia_id" |
   "assigned_gerencia_id" | "contact_event_id" | "contact_payload_raw" | "purchase_event_time" |
@@ -352,7 +411,7 @@ export async function loadCompatiblePurchaseJourneyRoot(
   let root = candidateRoot?.id === rootId ? candidateRoot : null;
   if (!root) {
     const { data, error } = await db.from("conversions")
-      .select("id,user_id,estado,currency,promo_code,phone,purchase_player_username,purchase_event_id,purchase_journey_start_id,purchase_gerencia_id,lead_gerencia_id,assigned_gerencia_id,contact_event_id,contact_payload_raw,purchase_event_time,created_at,pbadmin_administration_id,pbadmin_user_id,pbadmin_attribution_conversion_id,purchase_pbadmin_administration_id,purchase_pbadmin_user_id")
+      .select("id,user_id,estado,currency,promo_code,phone,purchase_player_username,purchase_event_id,purchase_journey_start_id,purchase_gerencia_id,lead_gerencia_id,assigned_gerencia_id,contact_event_id,contact_payload_raw,purchase_event_time,created_at,pbadmin_administration_id,pbadmin_user_id,pbadmin_attribution_conversion_id,purchase_pbadmin_administration_id,purchase_pbadmin_user_id,landing_id,purchase_type,atrio_id,atrio_client_id,atrio_players_id,lead_atrio_id,lead_atrio_players_id,registration_atrio_id,registration_atrio_players_id,purchase_atrio_id,purchase_atrio_players_id")
       .eq("user_id", userId).eq("currency", currency).eq("id", rootId).eq("estado", "purchase").maybeSingle();
     if (error) throw error;
     root = data;
@@ -383,6 +442,20 @@ export async function findFirstPurchaseEventTime(
   db: SupabaseClient, userId: string, phone: string, currency: string, excludeRowId: string, account: PurchaseAccount = {},
 ): Promise<number | null> {
   if (!userId || !currency) return null;
+  // T9 can register without a phone. Resolve only its exact, dated first
+  // purchase. Never search for other rows with an empty phone.
+  if (!phone && !account.purchase_pbadmin_journey_id &&
+      (account.purchase_atrio_id || account.atrio_id || account.purchase_atrio_players_id || account.atrio_players_id)) {
+    if (!account.purchase_journey_start_id || !hasAtrioPurchaseIdentity(account)) return null;
+    const root = await loadCompatiblePurchaseJourneyRoot(db, userId, phone, currency, account.purchase_journey_start_id, account, excludeRowId);
+    if (!root || root.purchase_type !== "first" || !hasAtrioPurchaseIdentity(root) ||
+        !compatibleAtrioIdentity(root, account) || !oneIdentity(root.landing_id, account.landing_id) ||
+        !oneIdentity(root.purchase_pbadmin_administration_id, account.purchase_pbadmin_administration_id) ||
+        !oneIdentity(root.purchase_pbadmin_user_id, account.purchase_pbadmin_user_id) ||
+        root.promo_code !== account.promo_code || root.pbadmin_attribution_conversion_id) return null;
+    const paid = Number(root.purchase_event_time);
+    return Number.isSafeInteger(paid) && paid > 0 ? paid : null;
+  }
   if (!phone && !(account.purchase_gerencia_id && casinoAccountUsername(account.purchase_player_username, phone))) return null;
   if (account.purchase_pbadmin_journey_id && account.purchase_pbadmin_administration_id && account.purchase_pbadmin_user_id) {
     const root = account.purchase_pbadmin_journey_id;

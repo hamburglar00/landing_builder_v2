@@ -110,6 +110,9 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   tables.conversions[0].currency = "ZZZ";
   await expectOmission("fallback-pyg", "workspace_capi_disabled", "PYG");
   tables.conversions[0].currency = "ARS";
+  const fbp = `fb.2.${Date.now() - 1000}.1234567.YWJj_1-2`;
+  const fbc = `fb.2.${Date.now() - 1000}.ClickA.YWJj_1-2`;
+  Object.assign(tables.conversions[0], { fbc, fbp });
   await Promise.all([sendMktWhatsAppUsernameMeta(db, lead, send), sendMktWhatsAppUsernameMeta(db, lead, send)]);
   tables.conversions_pixel_configs[0].whatsapp_username_meta_event = "CompleteRegistration";
   await sendMktWhatsAppUsernameMeta(db, lead, send);
@@ -119,6 +122,8 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(event.event_name, "InitiateCheckout");
   const trace = tables.atrio_meta_journey_events.find(row => row.event_id === event.event_id)!;
   assertMatch(event.user_data.ph[0], /^[a-f0-9]{64}$/);
+  assertEquals(event.user_data.fbp, fbp);
+  assertEquals(event.user_data.fbc, fbc);
   assertEquals(trace.delivery_status, "sent");
   assertEquals(trace.conversion_id, lead.conversionId);
   assertEquals(trace.source_milestone, "username_sent");
@@ -190,6 +195,22 @@ Deno.test("WhatsApp delivery respects the pixel and workspace and reserves the e
   assertEquals(pending.delivery_status, "sent");
   assertEquals(pending.whatsapp_delivery_payload, null);
   assertEquals(pending.whatsapp_delivery_due_at, null);
+
+  await sendMktWhatsAppUsernameMeta(db, { ...firstMessage, leadId: "expired-click" }, async () => {
+    throw Error("synthetic timeout");
+  });
+  const old = tables.atrio_meta_journey_events.at(-1)!;
+  const oldPayload = old.whatsapp_delivery_payload as { body: string };
+  const oldEvent = JSON.parse(oldPayload.body).data[0];
+  oldPayload.body = oldPayload.body.replace(fbc, `fb.2.${Date.now() - 91 * 86400000}.OldClick`);
+  old.whatsapp_delivery_due_at = new Date(0).toISOString();
+  let replay: unknown;
+  await retryWhatsappCapi(db, async (_url, options) => {
+    replay = JSON.parse(String((options as RequestInit).body)).data[0];
+    return Response.json({ events_received: 1 });
+  });
+  delete oldEvent.user_data.fbc;
+  assertEquals(replay, oldEvent);
 
   const optOut = { ...firstMessage, leadId: "opt-out-while-pending" };
   await sendMktWhatsAppUsernameMeta(db, optOut, async () => Response.json({ error: { code: 4 } }, { status: 429 }));

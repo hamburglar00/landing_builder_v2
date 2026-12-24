@@ -1,4 +1,5 @@
-import { requiresMetaReceiptReview } from "../conversions/meta_receipt.ts";
+import { META_CAPI_DELIVERY, metaDeliveryExpired, requiresMetaReceiptReview } from "../conversions/meta_receipt.ts";
+import { claimAtrioPurchase, duePurchaseFilter, isAtrioWebPurchase } from "../conversions/atrio_purchase_delivery.ts";
 import { postMetaCapi } from "../conversions/meta_capi_transport.ts";
 import { retryWhatsappCapi } from "../conversions/whatsapp_meta_capi_delivery.ts";
 import { metaTransportLog, type MetaTransportLogFields } from "../conversions/meta_transport_log.ts";
@@ -14,6 +15,7 @@ import {
   type ConversionRow,
   type ConversionsConfig,
   findFirstPurchaseEventTime,
+  purchasePlayerNames,
   purchaseHistoryQuery,
   normalizeCtwaClid,
   normalizeCurrencyCode,
@@ -47,9 +49,9 @@ const corsHeaders = {
 const BACKFILL_WINDOW_BEFORE_SECONDS = 90;
 const BACKFILL_WINDOW_AFTER_SECONDS = 30;
 const DUPLICATE_LEAD_LOG_BACKFILL_LIMIT = 75;
-const META_CAPI_MAX_EVENT_AGE_SECONDS = 7 * 24 * 60 * 60;
-const MAX_CONTACT_LEAD_CAPI_RETRIES = 6;
-const MIN_CONTACT_LEAD_RETRY_INTERVAL_MS = 5 * 60 * 1000;
+const META_CAPI_MAX_EVENT_AGE_SECONDS = META_CAPI_DELIVERY.standardTtlSeconds;
+const MAX_CONTACT_LEAD_CAPI_RETRIES = META_CAPI_DELIVERY.leadRetries;
+const MIN_CONTACT_LEAD_RETRY_INTERVAL_MS = META_CAPI_DELIVERY.leadRetryMs;
 const PURCHASE_CAPI_RETRYABLE_STATUSES = ["", "error"];
 const CONTACT_LEAD_CAPI_RETRY_SELECT = `
   id, landing_id, user_id, landing_name,
@@ -180,10 +182,11 @@ Deno.serve(async (req) => {
     const { data: rows, error } = await db
       .from("conversions")
       .select(
-        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_players_id, client_ip, agent_user, external_id, observaciones",
+        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, atrio_purchase_capi_claims, atrio_purchase_capi_due_at, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_client_id, atrio_players_id, lead_atrio_id, lead_atrio_players_id, registration_atrio_id, registration_atrio_players_id, purchase_atrio_id, purchase_atrio_players_id, form_fn, form_ln, client_ip, agent_user, external_id, observaciones",
       )
       .eq("estado", "purchase")
       .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES)
+      .or(duePurchaseFilter())
       .gt("valor", 0)
       .order("created_at", { ascending: true })
       .limit(100);
@@ -287,10 +290,25 @@ Deno.serve(async (req) => {
       // finishes. Its leased job owns this attempt; check failures fail closed.
       if (await hasActivePurchaseIngestEvent(db, String(row.user_id), String(row.purchase_event_id ?? ""))) continue;
       if (!await purchaseRetryStillPending(db, row)) continue;
+      const webPurchase = isAtrioWebPurchase(row);
+      // Two cron workers can finish preparing the same candidate. Once a
+      // worker claims it, stale preparation must not overwrite its outcome.
+      const updateCandidate = (fields: Record<string, unknown>) => {
+        const update = db.from("conversions").update(fields).eq("id", row.id);
+        if (!webPurchase) return update;
+        const pending = update.eq("user_id", row.user_id)
+          .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES).or(duePurchaseFilter());
+        return row.atrio_purchase_capi_claims == null ? pending.is("atrio_purchase_capi_claims", null)
+          : pending.eq("atrio_purchase_capi_claims", row.atrio_purchase_capi_claims);
+      };
+      if (webPurchase && row.purchase_event_time && metaDeliveryExpired("Purchase", Number(row.purchase_event_time))) {
+        await updateCandidate({ purchase_status_capi: "skipped_old_event_time" });
+        continue;
+      }
       const cfg = configMap.get(row.user_id);
       if (!cfg) continue;
       if (!workspaceCapiEnabled(cfg, row.currency)) {
-        await db.from("conversions").update({ purchase_status_capi: WORKSPACE_CAPI_DISABLED_STATUS }).eq("id", row.id);
+        await updateCandidate({ purchase_status_capi: WORKSPACE_CAPI_DISABLED_STATUS });
         await writeConversionLog(db, row.user_id, row.id, "INFO", "Meta CAPI retry Purchase omitido",
           JSON.stringify({ reason: "workspace_capi_disabled", workspace: row.currency }), "", "");
         continue;
@@ -300,10 +318,10 @@ Deno.serve(async (req) => {
           row.observaciones ?? "",
           "PURCHASE CAPI OMITIDO CHATRACE DESACTIVADO",
         );
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: "skipped_chatrace_capi_disabled",
           observaciones: obs,
-        }).eq("id", row.id);
+        });
         await writeConversionLog(
           db,
           row.user_id,
@@ -319,7 +337,7 @@ Deno.serve(async (req) => {
 
       if ((row.meta_origin_evidence as {version?:number} | undefined)?.version !== 1) {
         const origin = metaOriginPatch({},row);
-        const {error} = await db.from("conversions").update(origin).eq("id",row.id);
+        const {error} = await updateCandidate(origin);
         if (error) throw error;
         Object.assign(row,origin);
       }
@@ -382,14 +400,14 @@ Deno.serve(async (req) => {
         });
         purchaseCapiRoute = decision.route;
         purchaseCapiRouteReason = decision.reason;
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_capi_route: purchaseCapiRoute,
           purchase_capi_route_reason: purchaseCapiRouteReason,
           ...(purchaseCapiRoute === "business_messaging" &&
               businessMessagingDatasetId
             ? { dataset_id: businessMessagingDatasetId }
             : {}),
-        }).eq("id", row.id);
+        });
       }
       const useBusinessMessaging = purchaseCapiRoute === "business_messaging";
       if (isWhatsappCloudApi && !useBusinessMessaging) {
@@ -397,12 +415,12 @@ Deno.serve(async (req) => {
         const skippedMsg = reason === "missing_ctwa_clid"
           ? "PURCHASE CAPI OMITIDO SIN CTWA_CLID"
           : "ERROR PURCHASE NO CONFIG";
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: reason === "missing_ctwa_clid"
             ? "skipped_missing_ctwa_clid"
             : "error",
           observaciones: appendObs(row.observaciones ?? "", skippedMsg),
-        }).eq("id", row.id);
+        });
         await writeConversionLog(
           db,
           row.user_id,
@@ -443,10 +461,10 @@ Deno.serve(async (req) => {
             row.observaciones ?? "",
             "PURCHASE CAPI OMITIDO SIN PIXEL CONFIABLE",
           );
-          await db.from("conversions").update({
+          await updateCandidate({
             purchase_status_capi: "skipped_no_trusted_pixel",
             observaciones: obs,
-          }).eq("id", row.id);
+          });
           await writeConversionLog(
             db,
             row.user_id,
@@ -473,12 +491,12 @@ Deno.serve(async (req) => {
         row.meta_pixel_id = attribution.pixelId;
         row.pixel_attribution_source = attribution.source;
         row.pixel_attribution_conversion_id = attribution.sourceConversionId;
-        await db.from("conversions").update({
+        await updateCandidate({
           pixel_id: attribution.pixelId,
           meta_pixel_id: attribution.pixelId,
           pixel_attribution_source: attribution.source,
           pixel_attribution_conversion_id: attribution.sourceConversionId,
-        }).eq("id", row.id);
+        });
         await writeConversionLog(
           db,
           row.user_id,
@@ -545,10 +563,10 @@ Deno.serve(async (req) => {
       }
       if (!minimumDecision.enabled) {
         const skippedMsg = "PURCHASE CAPI OMITIDO POR MONTO MINIMO";
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: "skipped_purchase_below_min_amount",
           observaciones: appendObs(row.observaciones ?? "", skippedMsg),
-        }).eq("id", row.id);
+        });
         await writeConversionLog(db, row.user_id, row.id, "INFO",
           "Meta CAPI retry Purchase omitido por monto minimo",
           JSON.stringify({
@@ -571,10 +589,10 @@ Deno.serve(async (req) => {
         )
       ) {
         const skippedMsg = "PURCHASE CAPI OMITIDO ORIGEN NO META ADS";
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: "skipped_not_meta_ads",
           observaciones: appendObs(row.observaciones ?? "", skippedMsg),
-        }).eq("id", row.id);
+        });
         await writeConversionLog(
           db,
           row.user_id,
@@ -675,11 +693,11 @@ Deno.serve(async (req) => {
           repeatCalendarTimezone,
         );
         if (!windowDecision.enabled) {
-          const rejection = repeatWindowRejection(windowDecision.reason);
-          await db.from("conversions").update({
+          const rejection = repeatWindowRejection(windowDecision.reason, row);
+          await updateCandidate({
             purchase_status_capi: rejection.status,
             observaciones: appendObs(row.observaciones ?? "", rejection.note),
-          }).eq("id", row.id);
+          });
           await writeConversionLog(db, row.user_id, row.id,
             rejection.definitive ? "INFO" : "ERROR", rejection.note,
             JSON.stringify({
@@ -708,10 +726,10 @@ Deno.serve(async (req) => {
             ? "PURCHASE CAPI OMITIDO CONFIG DESACTIVADA"
             : `${typeLabel} PURCHASE CAPI OMITIDO CONFIG DESACTIVADA`,
         );
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: skippedStatus,
           observaciones: obs,
-        }).eq("id", row.id);
+        });
         await writeConversionLog(
           db,
           row.user_id,
@@ -746,10 +764,10 @@ Deno.serve(async (req) => {
           row.observaciones ?? "",
           "ERROR PURCHASE NO CONFIG",
         );
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: "error",
           observaciones: obs,
-        }).eq("id", row.id);
+        });
         await writeConversionLog(
           db,
           row.user_id,
@@ -800,13 +818,10 @@ Deno.serve(async (req) => {
       const { eventId, eventTime } = retryIdentity;
 
       if (retryIdentity.needsPersistence) {
-        const { error: identityPersistError } = await db
-          .from("conversions")
-          .update({
-            purchase_event_id: eventId,
-            purchase_event_time: eventTime,
-          })
-          .eq("id", row.id);
+        const { error: identityPersistError } = await updateCandidate({
+          purchase_event_id: eventId,
+          purchase_event_time: eventTime,
+        });
         if (identityPersistError) {
           await writeConversionLog(
             db,
@@ -827,12 +842,12 @@ Deno.serve(async (req) => {
           row.observaciones ?? "",
           "PURCHASE CAPI OMITIDO EVENT_TIME ANTIGUO",
         );
-        await db.from("conversions").update({
+        await updateCandidate({
           purchase_status_capi: "skipped_old_event_time",
           purchase_event_id: eventId,
           purchase_event_time: eventTime,
           observaciones: obs,
-        }).eq("id", row.id);
+        });
         continue;
       }
 
@@ -866,8 +881,7 @@ Deno.serve(async (req) => {
         landing_name: "",
         phone: row.phone ?? "",
         email: row.email ?? "",
-        fn: row.fn ?? "",
-        ln: row.ln ?? "",
+        ...purchasePlayerNames(row),
         ct: row.ct ?? "",
         st: row.st ?? "",
         zip: row.zip ?? "",
@@ -966,19 +980,35 @@ Deno.serve(async (req) => {
 
       // Selection/config work may overlap the completion of an ingestion worker.
       // Re-read after the active-job check: a completed job alone does not mean
-      // its stale candidate still needs delivery. Concurrent cron senders still
-      // rely on the existing stable Meta event ID; this is not a send lease.
+      // its stale candidate still needs delivery. The webchat claim below
+      // protects the actual send after all local lookups have succeeded.
       const retrySnapshot = retryIdentity.needsPersistence
         ? { ...row, purchase_event_id: eventId }
         : row;
       if (await hasActivePurchaseIngestEvent(db, String(row.user_id), eventId)) continue;
       if (!await purchaseRetryStillPending(db, retrySnapshot)) continue;
 
+      const rawBody = JSON.stringify(metaReq.body);
+      const atrioClaim = webPurchase && !useBusinessMessaging
+        ? await claimAtrioPurchase(db, row, row.id, eventId, eventTime, false) : undefined;
+      if (atrioClaim === null) continue;
+      const finish = (fields: Record<string, unknown>, retryable: boolean, accessRejected = false) => atrioClaim
+        ? atrioClaim.finish(fields, retryable, accessRejected)
+        : db.from("conversions").update(fields).eq("id", row.id);
+      if (atrioClaim && metaDeliveryExpired("Purchase", eventTime)) {
+        await finish({ purchase_status_capi: "skipped_old_event_time" }, false);
+        continue;
+      }
+
       retried++;
 
       let transport = metaTransportLog(metaReq.apiUrl, 1);
+      let received = false;
       try {
-        const { response: res, responseText: resText, receipt } = await postMetaCapi(metaReq.apiUrl, JSON.stringify(metaReq.body));
+        const { response: res, responseText: resText, receipt } = await postMetaCapi(metaReq.apiUrl, rawBody, {
+          timeoutMs: META_CAPI_DELIVERY.timeoutMs,
+        });
+        received = true;
         transport = metaTransportLog(metaReq.apiUrl, 1, res);
 
         const successMsg = isRepeat
@@ -987,7 +1017,7 @@ Deno.serve(async (req) => {
 
         if (receipt.accepted) {
           const obs = appendObs(row.observaciones ?? "", successMsg);
-          await db.from("conversions").update({
+          await finish({
             purchase_status_capi: "enviado",
             purchase_event_id: eventId,
             purchase_event_time: eventTime,
@@ -995,7 +1025,7 @@ Deno.serve(async (req) => {
               ? { dataset_id: businessMessagingDatasetId }
               : {}),
             observaciones: obs,
-          }).eq("id", row.id);
+          }, false);
           await writeConversionLog(
             db,
             row.user_id,
@@ -1010,7 +1040,7 @@ Deno.serve(async (req) => {
           succeeded++;
         } else {
           const obs = appendObs(row.observaciones ?? "", "ERROR PURCHASE");
-          await db.from("conversions").update({
+          await finish({
             purchase_status_capi: requiresMetaReceiptReview(res.status, receipt, !useBusinessMessaging)
               ? "unconfirmed_meta_receipt" : "error",
             purchase_event_id: eventId,
@@ -1019,7 +1049,7 @@ Deno.serve(async (req) => {
               ? { dataset_id: businessMessagingDatasetId }
               : {}),
             observaciones: obs,
-          }).eq("id", row.id);
+          }, receipt.retryable, receipt.accessRejected);
           await writeConversionLog(
             db,
             row.user_id,
@@ -1033,14 +1063,18 @@ Deno.serve(async (req) => {
           );
         }
       } catch (err) {
+        if (atrioClaim && received) {
+          console.error("[retry-failed-conversions] Atrio Purchase acknowledgement unavailable", { eventId });
+          continue;
+        }
         const obs = appendObs(row.observaciones ?? "", "ERROR PURCHASE");
-        await db.from("conversions").update({
+        await finish({
           purchase_status_capi: "error",
           ...(useBusinessMessaging && businessMessagingDatasetId
             ? { dataset_id: businessMessagingDatasetId }
             : {}),
           observaciones: obs,
-        }).eq("id", row.id);
+        }, true);
         await writeConversionLog(
           db,
           row.user_id,
@@ -2058,7 +2092,9 @@ async function retrySingleContactLeadCapiEvent(
   };
 
   try {
-    const { response: res, responseText: resText, receipt } = await postMetaCapi(metaReq.apiUrl, metaPayloadRaw);
+    const { response: res, responseText: resText, receipt } = await postMetaCapi(metaReq.apiUrl, metaPayloadRaw, {
+      timeoutMs: META_CAPI_DELIVERY.timeoutMs,
+    });
     transport = metaTransportLog(metaReq.apiUrl, 1, res);
 
     if (receipt.accepted) {

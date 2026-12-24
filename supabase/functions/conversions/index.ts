@@ -1,6 +1,7 @@
 import { MKT_WHATSAPP_USERNAME_ACTION, PLAYER_USERNAME_ACTION, recordMktWhatsAppUsername } from "./mkt_whatsapp_username.ts";
 import { sendMktWhatsAppUsernameMeta, type WhatsappMilestoneMetaEvents } from "./mkt_whatsapp_username_meta.ts";
-import { requiresMetaReceiptReview } from "./meta_receipt.ts";
+import { META_CAPI_DELIVERY, metaDeliveryExpired, requiresMetaReceiptReview } from "./meta_receipt.ts";
+import { claimAtrioPurchase, isAtrioWebPurchase } from "./atrio_purchase_delivery.ts";
 import { META_CAPI_FETCH_TIMEOUT_MS, postMetaCapi } from "./meta_capi_transport.ts";
 import { metaTransportLog, type MetaTransportLogFields } from "./meta_transport_log.ts";
 import {
@@ -14,6 +15,9 @@ import {
   type ConversionRow as SharedConversionRow,
   type ConversionsConfig as SharedConversionsConfig,
   casinoAccountUsername,
+  compatibleAtrioIdentity,
+  hasAtrioPurchaseIdentity,
+  purchasePlayerNames,
   findFirstPurchaseEventTime,
   loadCompatiblePurchaseJourneyRoot,
   purchaseHistoryQuery,
@@ -435,7 +439,7 @@ const fromMetaAdsForRow = (
   explicit: unknown,
   ctwaClid: unknown,
 ): boolean => toBool(explicit) || Boolean(normalizeCtwaClid(ctwaClid));
-const META_CAPI_MAX_EVENT_AGE_SECONDS = 7 * 24 * 60 * 60;
+const META_CAPI_MAX_EVENT_AGE_SECONDS = META_CAPI_DELIVERY.standardTtlSeconds;
 const PURCHASE_UNPROTECTED_OBSERVATION =
   "PURCHASE SIN IDENTIFICADOR ESTABLE (DEDUPE NO GARANTIZADO)";
 const META_CRAWLER_CONTACT_STATUS = "skipped_meta_crawler";
@@ -3471,6 +3475,7 @@ async function sendToMetaCAPI(
     pixelFallbackDisabledReason?: string;
   } = {},
 ): Promise<boolean> {
+  if (eventName === "Purchase") row = { ...row, ...purchasePlayerNames(row) };
   if (row.meta_origin_evidence?.version !== 1) {
     const origin = metaOriginPatch({}, row);
     const { error } = await db.from("conversions").update(origin).eq("id", rowId);
@@ -3999,7 +4004,7 @@ async function sendToMetaCAPI(
       purchaseConfig.repeat_purchase_capi_calendar_timezone,
     );
     if (!windowDecision.enabled) {
-      const rejection = repeatWindowRejection(windowDecision.reason);
+      const rejection = repeatWindowRejection(windowDecision.reason, row);
       const { data: current } = await db.from("conversions")
         .select("observaciones").eq("id", rowId).single();
       await db.from("conversions").update({
@@ -4329,9 +4334,13 @@ async function sendToMetaCAPI(
     ? businessMessagingConfig.datasetId
     : "";
 
-  const maxAttempts = 3;
-  const baseDelayMs = 500;
+  const maxAttempts = META_CAPI_DELIVERY.initialTries;
+  const baseDelayMs = META_CAPI_DELIVERY.delayMs;
   const metaPayloadRaw = JSON.stringify(body);
+  const atrioClaim = eventName === "Purchase" && !useBusinessMessaging && isAtrioWebPurchase(row)
+    ? await claimAtrioPurchase(db, row, rowId, eventId, eventTime, true) : undefined;
+  if (atrioClaim === null) return false;
+  let closingAtrio = false;
   let transport = metaTransportLog(apiUrl, 1);
   async function recordPurchaseDelivery(status: "sent" | "failed", responseRaw: string) {
     if (eventName !== "Purchase") return;
@@ -4359,7 +4368,9 @@ async function sendToMetaCAPI(
     responseRaw = "",
     retryable = false,
     errorStatus: "error" | "unconfirmed_meta_receipt" = "error",
+    accessRejected = false,
   ) => {
+    closingAtrio = Boolean(atrioClaim);
     const { data: current } = await db.from("conversions").select(
       "observaciones",
     ).eq("id", rowId).single();
@@ -4370,7 +4381,8 @@ async function sendToMetaCAPI(
     };
     if (traceDatasetId) updates.dataset_id = traceDatasetId;
     if (retryableField) updates[retryableField] = retryable;
-    await db.from("conversions").update(updates).eq("id", rowId);
+    if (atrioClaim) await atrioClaim.finish(updates, retryable, accessRejected);
+    else await db.from("conversions").update(updates).eq("id", rowId);
     await recordPurchaseDelivery("failed", responseRaw);
     await writeLog(
       db,
@@ -4390,6 +4402,10 @@ async function sendToMetaCAPI(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     transport = metaTransportLog(apiUrl, attempt);
+    if (atrioClaim && metaDeliveryExpired("Purchase", eventTime)) {
+      await atrioClaim.finish({ purchase_status_capi: "skipped_old_event_time" }, false);
+      return false;
+    }
     try {
       const { response: res, responseText: resText, receipt } = await postMetaCapi(apiUrl, metaPayloadRaw, {
         timeoutMs: META_CAPI_FETCH_TIMEOUT_MS,
@@ -4397,6 +4413,7 @@ async function sendToMetaCAPI(
       transport = metaTransportLog(apiUrl, attempt, res);
 
       if (receipt.accepted) {
+        closingAtrio = Boolean(atrioClaim);
         const { data: current } = await db.from("conversions").select(
           "observaciones",
         ).eq("id", rowId).single();
@@ -4407,7 +4424,8 @@ async function sendToMetaCAPI(
         };
         if (traceDatasetId) updates.dataset_id = traceDatasetId;
         if (retryableField) updates[retryableField] = false;
-        await db.from("conversions").update(updates).eq("id", rowId);
+        if (atrioClaim) await atrioClaim.finish(updates, false);
+        else await db.from("conversions").update(updates).eq("id", rowId);
         await recordPurchaseDelivery("sent", resText);
         const primaryLogOk = await writeLog(
           db,
@@ -4474,11 +4492,13 @@ async function sendToMetaCAPI(
         return false;
       }
 
-      if (!receipt.retryable || attempt === maxAttempts) {
+      if ((atrioClaim && receipt.accessRejected) || !receipt.retryable || attempt === maxAttempts) {
         await persistError(
           `HTTP ${res.status} ${receipt.reason} (attempt ${attempt}/${maxAttempts}): ${resText}`,
           resText,
           receipt.retryable,
+          "error",
+          receipt.accessRejected,
         );
         return false;
       }
@@ -4501,6 +4521,9 @@ async function sendToMetaCAPI(
       );
       await new Promise((r) => setTimeout(r, baseDelayMs * attempt));
     } catch (e) {
+      // A local acknowledgement or diagnostic failure cannot justify another
+      // Graph call after a definitive receipt. Recovery uses the same event.
+      if (closingAtrio) throw e;
       const errorName = e instanceof Error ? e.name : "";
       const errorDetail = errorName === "AbortError"
         ? `Timeout Meta CAPI luego de ${META_CAPI_FETCH_TIMEOUT_MS}ms`
@@ -6634,6 +6657,11 @@ function commercialOwnerMatches(payload: Params, row: ConversionRow): boolean {
 }
 
 function purchaseLineageOwnerMatches(payload: Params, row: ConversionRow): boolean {
+  if (normalizedSourcePlatform(payload.source_platform) === "atrio" && !compatibleAtrioIdentity(row, {
+    purchase_atrio_id: atrioIdFromPayload(payload),
+    purchase_atrio_players_id: atrioPlayersIdFromPayload(payload),
+    atrio_client_id: atrioClientIdFromPayload(payload),
+  })) return false;
   if (row.purchase_pbadmin_user_id == null && row.purchase_pbadmin_administration_id == null) {
     return commercialOwnerMatches(payload, row);
   }
@@ -6897,6 +6925,9 @@ async function handlePurchase(
   const isAtrioSource = normalizedSourcePlatform(inboundSourcePlatform) ===
     "atrio";
   const allowNoPhonePromoMatch = isAtrioSource && promoCodeIsFull;
+  const atrioAccountPurchase = allowNoPhonePromoMatch && hasAtrioPurchaseIdentity({
+    purchase_atrio_id: inboundAtrioId, purchase_atrio_players_id: inboundAtrioPlayersId,
+  });
   if (!normalizedAmount.ok || (!cleanPhone && !allowNoPhonePromoMatch)) {
     const rejectionReason = !normalizedAmount.ok
       ? normalizedAmount.reason
@@ -6970,7 +7001,11 @@ async function handlePurchase(
   const recoveredPurchase = await recoverPersistedPurchaseIngest(db, landing.user_id, purchaseClaim, ctx);
   if (recoveredPurchase) return recoveredPurchase;
 
-  const { fn: payloadFn, ln: payloadLn } = deriveNameFromPayload(p);
+  // The bank's full_name belongs to the payer. Keep the original in
+  // purchase_payload_raw without assigning it to the player.
+  const { fn: payloadFn, ln: payloadLn } = isAtrioSource
+    ? { fn: norm(p.fn), ln: norm(p.ln) }
+    : deriveNameFromPayload(p);
   const payloadEmail = sanitizeEmail(p.email);
   const payloadCuitCuil = deriveCuitCuilFromPayload(p);
   const geo = resolveGeoForPayload(p);
@@ -7030,7 +7065,7 @@ async function handlePurchase(
       preliminaryWorkspaceCurrency,
     ))
     : null;
-  const namedReceiverLineage = cleanPhone && (!payloadFn || !payloadLn)
+  const namedReceiverLineage = !isAtrioSource && cleanPhone && (!payloadFn || !payloadLn)
     ? await compatibleLineage(await findLatestNamedTrustedGerenciaLineage(
       db,
       landing.user_id,
@@ -7151,7 +7186,9 @@ async function handlePurchase(
         purchaseJourneyStart(promoRow, purchaseEventTime, true) && await compatibleLineage(promoRow)) {
       promoCoherence = "coherent";
     }
-    if (promoCoherence === "not_found") {
+    // A verified Atrio payment awaiting its landing must not match a
+    // WhatsApp assignment just because it uses a similar campaign code.
+    if (promoCoherence === "not_found" && !atrioAccountPurchase) {
       whatsappCloudApiAssignmentLineage =
         await findWhatsappCloudApiAssignmentLineage(
           db,
@@ -7177,7 +7214,9 @@ async function handlePurchase(
       promoCoherence = "workspace_conflict";
       whatsappCloudApiAssignmentLineage = null;
     }
-    if (promoRow && canUsePromoForJourney(promoCoherence) && !await compatibleLineage(promoRow)) {
+    const missingAdvisor = atrioAccountPurchase && promoRow &&
+      !norm(promoRow.atrio_id || promoRow.lead_atrio_id || promoRow.registration_atrio_id || promoRow.purchase_atrio_id);
+    if (promoRow && canUsePromoForJourney(promoCoherence) && (missingAdvisor || !await compatibleLineage(promoRow))) {
       promoCoherence = "player_account_conflict";
       whatsappCloudApiAssignmentLineage = null;
     }
@@ -7203,6 +7242,14 @@ async function handlePurchase(
     isAtrioSource && promoCodeIsFull &&
     (!promoRow?.id || !canUsePromoForJourney(promoCoherence))
   ) {
+    // Only the durable ingest worker can retry (eight attempts). An explicit
+    // conflict is terminal. Never fall back to the phone or another campaign.
+    if (!promoRow?.id && promoCoherence === "not_found" && purchaseIngestRequests.has(db) && atrioAccountPurchase) {
+      await writeLog(db, landing.user_id, "handlePurchase", "WARN",
+        "PURCHASE Atrio pendiente: todavía no llegó el Contact de la promoción",
+        JSON.stringify({ reason: "atrio_contact_pending", event_id: purchaseClaim.eventId }));
+      return textResponse("PURCHASE Atrio pendiente de Contact", 503);
+    }
     await writeLog(
       db,
       landing.user_id,
@@ -7975,6 +8022,7 @@ async function handlePurchase(
         canUsePromoForJourney(promoCoherence)
     ? whatsappCloudApiAssignmentLineage.row
     : (receiverPurchaseLineage ?? trustedReceiverLineage);
+  const repeatNames = repeatSourceRow ? purchasePlayerNames(repeatSourceRow) : null;
   const repeatAttribution = await resolveJourneyPixelAttribution(db, {
     userId: landing.user_id,
     inboundPixelId: inboundMetaPixelId,
@@ -8027,12 +8075,12 @@ async function handlePurchase(
     cuit_cuil: payloadCuitCuil || repeatSourceRow?.cuit_cuil || "",
     fn: lineageNameValue(
       payloadFn,
-      repeatSourceRow?.fn,
+      repeatNames?.fn,
       namedReceiverLineage?.fn,
     ),
     ln: lineageNameValue(
       payloadLn,
-      repeatSourceRow?.ln,
+      repeatNames?.ln,
       namedReceiverLineage?.ln,
     ),
     ct: geo.ct || repeatSourceRow?.ct || "",
@@ -8363,7 +8411,9 @@ async function handleSimplePurchase(
 
   const payloadEmail = sanitizeEmail(p.email);
   const payloadCuitCuil = deriveCuitCuilFromPayload(p);
-  const { fn: payloadFn, ln: payloadLn } = deriveNameFromPayload(p);
+  const { fn: payloadFn, ln: payloadLn } = normalizedSourcePlatform(inboundSourcePlatform) === "atrio"
+    ? { fn: norm(p.fn), ln: norm(p.ln) }
+    : deriveNameFromPayload(p);
   const eventGerencia = await resolveEventGerenciaSnapshot(
     db,
     landing.user_id,
@@ -8414,8 +8464,10 @@ async function handleSimplePurchase(
     )
     : (latestAnyRow as ConversionRow | null);
   const srcRow = await compatibleLineage(sourceCandidate);
+  const srcNames = srcRow ? purchasePlayerNames(srcRow) : null;
   const namedSimpleLineage =
-    (!payloadFn || !payloadLn) && eventGerencia.gerencia_id
+    normalizedSourcePlatform(inboundSourcePlatform) !== "atrio" &&
+      (!payloadFn || !payloadLn) && eventGerencia.gerencia_id
       ? await compatibleLineage(await findLatestNamedTrustedGerenciaLineage(
         db,
         landing.user_id,
@@ -8473,8 +8525,8 @@ async function handleSimplePurchase(
     form_email: srcRow?.form_email || "",
     form_phone: srcRow?.form_phone || "",
     cuit_cuil: payloadCuitCuil || srcRow?.cuit_cuil || "",
-    fn: lineageNameValue(payloadFn, srcRow?.fn, namedSimpleLineage?.fn),
-    ln: lineageNameValue(payloadLn, srcRow?.ln, namedSimpleLineage?.ln),
+    fn: lineageNameValue(payloadFn, srcNames?.fn, namedSimpleLineage?.fn),
+    ln: lineageNameValue(payloadLn, srcNames?.ln, namedSimpleLineage?.ln),
     ct: srcRow?.ct ?? "",
     st: srcRow?.st ?? "",
     zip: srcRow?.zip ?? "",

@@ -68,8 +68,8 @@ try {
  const metaPurchase=app.sent.flatMap(item=>item.events??[]).find(event=>event.event_name==='Purchase');
  const hash=value=>createHash('sha256').update(value).digest('hex');
  assert.ok(metaPurchase);assert.equal(metaPurchase.user_data.em,hash('client@example.test'));
- assert.equal(metaPurchase.user_data.fn,hash('nombre'));assert.equal(metaPurchase.user_data.ln,hash('remitente'));
- checks.push('builder includes the available email and payer name in hashed Meta user_data');
+ assert.equal(metaPurchase.user_data.fn,undefined);assert.equal(metaPurchase.user_data.ln,undefined);
+ checks.push('builder includes the player email and never identifies the player by the receipt holder');
  const repeat=await app.request('conversions',purchase(2,2000));assert.equal(repeat.status,200,JSON.stringify(repeat));
  assert.equal(scalar('select count(*) from conversions'),'2');assert.equal(scalar("select count(*) from conversions where source_platform='landing'"),'2');
  assert.equal(scalar('select sum(valor) from conversions'),'3000.25');assertAttribution();checks.push('repeat Purchase inherits Landing and advertising origin while preserving its Atrio payload');

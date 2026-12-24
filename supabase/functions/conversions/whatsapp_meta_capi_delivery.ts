@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { metaJourneyReceipt } from "../_shared/meta-journey-receipt.ts";
 import { META_CAPI_FETCH_TIMEOUT_MS, postMetaCapi } from "./meta_capi_transport.ts";
+import { META_CAPI_DELIVERY } from "./meta_receipt.ts";
 import { workspaceCapiEnabled } from "./workspace_capi.ts";
+import { normalizeMetaFbc, normalizeMetaFbp } from "./meta_cookies.ts";
 
 export type WhatsappMilestoneMetaEvent = "off" | "Lead" | "CompleteRegistration" | "InitiateCheckout";
 type EventName = Exclude<WhatsappMilestoneMetaEvent, "off">;
@@ -38,7 +40,7 @@ export const WHATSAPP_PIXEL_FIELDS =
   "meta_access_token,meta_api_version,meta_ads_only_capi,whatsapp_username_meta_event,whatsapp_milestone_meta_events";
 const RETRY_DELAYS_MINUTES = [5, 30, 120, 720, 2880] as const;
 const MAX_ATTEMPTS = 1 + RETRY_DELAYS_MINUTES.length;
-const MAX_EVENT_AGE_SECONDS = 7 * 86400;
+const MAX_EVENT_AGE_SECONDS = META_CAPI_DELIVERY.standardTtlSeconds;
 const LEASE_MS = 60_000;
 
 export function whatsappEventFor(settings: WhatsappPixelSettings | null, milestone: Milestone): EventName | null {
@@ -50,6 +52,26 @@ export function whatsappEventFor(settings: WhatsappPixelSettings | null, milesto
 
 function clearQueue() {
   return { whatsapp_delivery_payload: null, whatsapp_delivery_due_at: null };
+}
+
+// A queued click can expire between attempts. Use the captured payload only,
+// never the newer cookies of a different visit to the landing.
+function retryBody(original: string, now: number) {
+  const body = JSON.parse(original);
+  let changed = false;
+  for (const event of body.data) {
+    const user = event.user_data;
+    if (!user) continue;
+    for (const key of ["fbc", "fbp"] as const) {
+      if (!(key in user)) continue;
+      const valid = key === "fbc" ? normalizeMetaFbc(user[key], now) : normalizeMetaFbp(user[key], now);
+      if (valid && valid === user[key]) continue;
+      if (valid) user[key] = valid;
+      else delete user[key];
+      changed = true;
+    }
+  }
+  return changed ? JSON.stringify(body) : original;
 }
 
 export async function deliverWhatsappCapi(
@@ -130,7 +152,8 @@ export async function deliverWhatsappCapi(
   let retryable = true;
   let reply: Record<string, unknown> = { outcome: "transport_error" };
   try {
-    const result = await postMetaCapi(`https://graph.facebook.com/${version}/${job.pixel_id}/events`, payload.body, {
+    const body = attempts ? retryBody(payload.body, sendAt) : payload.body;
+    const result = await postMetaCapi(`https://graph.facebook.com/${version}/${job.pixel_id}/events`, body, {
       send, accessToken: settings?.meta_access_token, timeoutMs: META_CAPI_FETCH_TIMEOUT_MS, redirect: "error",
     });
     httpStatus = result.response.status;

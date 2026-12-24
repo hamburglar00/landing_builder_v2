@@ -1,6 +1,6 @@
-import { evaluateMetaReceipt } from "./meta_receipt.ts";
+import { evaluateMetaReceipt, META_CAPI_DELIVERY } from "./meta_receipt.ts";
 
-export const META_CAPI_FETCH_TIMEOUT_MS = 8000;
+export const META_CAPI_FETCH_TIMEOUT_MS = META_CAPI_DELIVERY.timeoutMs;
 
 /** Use the same HTTP and receipt handling for prepared CAPI payloads. */
 export async function postMetaCapi(

@@ -43,6 +43,6 @@ export function handlerSchema(db){
  '20260427200000_conversions_contact_dedupe_unique_indexes.sql','20260506103000_purchase_coelsa_id_dedupe.sql','20260514120000_purchase_transaction_id_dedupe.sql',
  '20260609120000_lead_inbox_dedupe_by_promo.sql','20260609123000_purchase_inbox_dedupe_by_promo_without_strong_ids.sql',
  '20260613120000_contact_lead_capi_retry_flags.sql','20260728163000_purchase_event_atomic_claims.sql',
- '20260609213000_conversion_log_lead_backfill_replays.sql'])migration(file);
+ '20260609213000_conversion_log_lead_backfill_replays.sql','20261224201000_atrio_purchase_meta_recovery.sql'])migration(file);
  db.sql('alter table public.conversion_inbox add column if not exists workspace_currency text, add column if not exists pbadmin_tracking_verified boolean not null default false; grant usage on schema public,auth to service_role; grant all on all tables in schema public to service_role; grant all on all sequences in schema public to service_role; grant execute on all functions in schema public to service_role;');
 }

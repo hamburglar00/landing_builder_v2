@@ -152,6 +152,18 @@ function phoneScopedIdentityKey(row: ConversionRow, stage: JourneyStage): string
   if (phone && player) return `${phone}::${player}`;
   if (phone) return phone;
 
+  // A landing CTA can precede the casino username. Use the captured Atrio
+  // identity across stages when a later message or purchase has that name.
+  if (row.source_platform === "landing" && row.atrio_id && row.atrio_players_id && row.promo_code) {
+    try {
+      if (JSON.parse(row.contact_payload_raw || "{}")?.cta_destination === "atrio") {
+        const advisor = stage === "contact" ? row.atrio_id : row[`${stage}_atrio_id`] || row.atrio_id;
+        const profile = stage === "contact" ? row.atrio_players_id : row[`${stage}_atrio_players_id`] || row.atrio_players_id;
+        return [keyPart("landing", row.landing_id), keyPart("advisor", advisor), keyPart("profile", profile), agency].join("::");
+      }
+    } catch { /* Legacy payload without a verified channel. */ }
+  }
+
   return firstNonEmpty(
     player,
     keyPart("external", row.external_id),
