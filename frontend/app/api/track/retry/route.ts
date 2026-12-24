@@ -1,3 +1,4 @@
+import { recoverWebJourneys } from "@/lib/tracking/atrioMetaJourney.server";
 import { NextRequest, NextResponse } from "next/server";
 import {
   claimPendingTrackEvents,
@@ -71,6 +72,11 @@ async function processRetry(
       : 50;
 
   const started = Date.now();
+  // The capture queue and the server events have independent leases.
+  const journey = recoverWebJourneys(limit).catch(() => {
+    console.error("[meta-journey] retry queue unavailable");
+    return null;
+  });
   let processed = 0;
   let delivered = 0;
   let acknowledged = 0;
@@ -92,6 +98,7 @@ async function processRetry(
 
   return NextResponse.json({
     ok: true,
+    webJourneysChecked: await journey,
     processed,
     delivered,
     acknowledged,

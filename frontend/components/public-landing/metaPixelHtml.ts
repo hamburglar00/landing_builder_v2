@@ -1,4 +1,5 @@
 import { buildPhoneNormalizerScript } from "./trackingScriptHelpers";
+import { buildMetaBrowserHelpers } from "../../lib/tracking/metaBrowser";
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -31,7 +32,6 @@ export function buildPixelInitScript(
   pixelId: string,
   slug: string,
   phoneCountryCode = "54",
-  legacyClassicTracking = false,
 ) {
   const safePixelId = pixelId.replace(/\D+/g, "");
   if (!safePixelId) return "";
@@ -58,35 +58,10 @@ export function buildPixelInitScript(
         s.parentNode.insertBefore(t,s);
       }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
 
-      try {${legacyClassicTracking ? "\n        if (!/(?:^|; )_fbp=/.test(document.cookie)) document.cookie = '_fbp=' + encodeURIComponent('fb.1.' + Date.now() + '.' + Math.floor(Math.random() * 10000000000)) + '; path=/; max-age=7776000; SameSite=Lax';" : ""}
+      try {
+        ${buildMetaBrowserHelpers()}
         var params = new URLSearchParams(window.location.search);
         var storageNamespace = ${escapeScriptJson(storageNamespace)};
-
-        function storageKey(key){
-          return storageNamespace + ':' + key;
-        }
-
-        function readMeta(key){
-          try {
-            return window.__META && window.__META[key] ? window.__META[key] : '';
-          } catch (e) {
-            return '';
-          }
-        }
-
-        function readLocalStorage(key){
-          try {
-            return localStorage.getItem(storageKey(key)) || '';
-          } catch (e) {
-            return '';
-          }
-        }
-
-        function writeLocalStorage(key, value){
-          try {
-            if (value) localStorage.setItem(storageKey(key), value);
-          } catch (e) {}
-        }
 
         function sanitizeAddressBar(){
           try {
@@ -105,22 +80,6 @@ export function buildPixelInitScript(
           } catch (e) {}
         }
 
-        function firstNonEmpty(values){
-          for (var i = 0; i < values.length; i += 1) {
-            var value = values[i];
-            if (value != null) {
-              var text = String(value).trim();
-              if (text) return text;
-            }
-          }
-          return '';
-        }
-
-        function normEmail(v){
-          v = (v || '').trim().toLowerCase();
-          return v || undefined;
-        }
-
         ${buildPhoneNormalizerScript("normPhone")}
 
         function safeUUID(){
@@ -134,74 +93,30 @@ export function buildPixelInitScript(
           });
         }
 
-        function getOrCreateExternalId(){
-          try {
-            var existing = readLocalStorage('external_id');
-            if (existing) return existing;
-            var created = safeUUID();
-            localStorage.setItem(storageKey('external_id'), created);
-            return created;
-          } catch (e) {
-            return safeUUID();
-          }
+        var current = metaBrowser.identity(params, storageNamespace);
+        var externalId;
+        try { externalId = localStorage.getItem(storageNamespace + ':external_id'); } catch (_) {}
+        // Only reuse our own opaque UUID. Older Classic URLs could supply arbitrary identifiers.
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(externalId || '')) {
+          externalId = safeUUID();
+          try { localStorage.setItem(storageNamespace + ':external_id', externalId); } catch (_) {}
         }
-
-        var userEmail = normEmail(firstNonEmpty([
-          params.get('email'),
-          params.get('em'),
-          readLocalStorage('em'),
-          readMeta('userEmail')
-        ]));
-
-        var userPhone = normPhone(firstNonEmpty([
-          params.get('phone'),
-          params.get('ph'),
-          readLocalStorage('ph'),
-          readMeta('userPhone')
-        ]), ${escapeScriptJson(phoneCountryCode)}) || undefined;
-
-        var userFn = firstNonEmpty([
-          params.get('fn'),
-          readMeta('userFn')
-        ]) || undefined;
-
-        var userLn = firstNonEmpty([
-          params.get('ln'),
-          readMeta('userLn')
-        ]) || undefined;
-
-        var externalId =
-          firstNonEmpty([readMeta('externalId'), readLocalStorage('external_id')${legacyClassicTracking ? ", params.get('external_id'), params.get('eid')" : ""}]) ||
-          getOrCreateExternalId();
-
-        writeLocalStorage('external_id', externalId);
-        writeLocalStorage('em', userEmail);
-        writeLocalStorage('ph', userPhone);
-        writeLocalStorage('ct', params.get('ct') || '');
-        writeLocalStorage('st', params.get('st') || '');
-        writeLocalStorage('zip', params.get('zip') || '');
-        writeLocalStorage('country', params.get('country') || '');
+        // The current document can still pass its form identity to the runtime after URL cleanup.
+        window.__META = {
+          PIXEL_ID: ${escapeScriptJson(safePixelId)}, scope: storageNamespace,
+          current: current, externalId: externalId, safeUUID: safeUUID
+        };
         sanitizeAddressBar();
 
         fbq('init', ${escapeScriptJson(safePixelId)}, {
-          em: userEmail,
-          ph: userPhone,
-          fn: userFn,
-          ln: userLn,
+          em: current.email || undefined,
+          ph: normPhone(current.phone, ${escapeScriptJson(phoneCountryCode)}) || undefined,
+          fn: current.fn || undefined,
+          ln: current.ln || undefined,
           external_id: externalId
         });
 
         fbq('trackSingle', ${escapeScriptJson(safePixelId)}, 'PageView');
-
-        window.__META = {
-          PIXEL_ID: ${escapeScriptJson(safePixelId)},
-          userEmail: userEmail,
-          userPhone: userPhone,
-          userFn: userFn,
-          userLn: userLn,
-          externalId: externalId,
-          safeUUID: safeUUID
-        };
       } catch (e) {
         console.error('Meta Pixel init error', e);
       }

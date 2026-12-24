@@ -165,6 +165,7 @@ export function buildTemplate7FastRuntime(
       function template7RecoveryAttribution() {
         var params=queryParams(),tracking=collectMetaTrackingParams(params);
         var result={landing:cfg.slug,landing_resolution:landingResolution||'',target_provider:cfg.targetProvider,
+          external_id:getOrCreateExternalId(),landing_attribution:tracking.landing_attribution,
           skin_code:cfg.targetProvider==='multi_skin'?cfg.skinCode:'',fbp:tracking.fbp||'',fbc:tracking.fbc||''};
         ['facebook','portofolio','cp','campana','conjunto','anuncio','utm_source','utm_medium','utm_campaign','utm_content','utm_term'].forEach(function(key){var value=params.get(key);if(value)result[key]=value;});
         if(cfg.template8&&cfg.cardIndex)result.card_index=String(cfg.cardIndex);
@@ -215,7 +216,7 @@ export function buildTemplate7FastRuntime(
           else if (template7Transition) template7Transition.start(cfg.creationScreen ? 'verifying' : 'preparing');
           return fetchWithEntryRecovery((cfg.apiBase || '/api') + '/template7/prepare', {
             method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({${classicDeviceIdScript ? "device_id:getOrCreateDeviceId()," : ""}landing_id:cfg.landingId,landing_slug:cfg.slug,
+            body:serializeTemplate7Entry({${classicDeviceIdScript ? "device_id:getOrCreateDeviceId()," : ""}landing_id:cfg.landingId,landing_slug:cfg.slug,
               experiment_cohort: window.__T9_ENTRY_COHORT__, entry_funnel:window.__entryFunnel?window.__entryFunnel.context():undefined,
               atrio_client_id:advisor.atrioClientId || advisor.atrio_client_id,advisor_id:advisor.atrioId || advisor.atrio_id,
               advisor_slug:advisor.atrioSlug || advisor.atrio_slug,name:name,promo_code:promo,attribution:template7RecoveryAttribution()})
@@ -376,8 +377,8 @@ ${validatedForm}`);
             }
           }, true);`,
     );
-    source = replaceOnce(source, "body: JSON.stringify({\n            landing_id: cfg.landingId,",
-      "body: JSON.stringify({\n            device_id: getOrCreateDeviceId(),\n            landing_id: cfg.landingId,");
+    source = replaceOnce(source, "body: serializeTemplate7Entry({\n            landing_id: cfg.landingId,",
+      "body: serializeTemplate7Entry({\n            device_id: getOrCreateDeviceId(),\n            landing_id: cfg.landingId,");
     source = replaceOnce(source, "      var clickLocked = false;", classicDeviceIdScript + "\n      var clickLocked = false;");
   }
   const readWhatsapp = '          var rawWhatsapp = whatsappInput ? String(whatsappInput.value || "").trim() : "";';

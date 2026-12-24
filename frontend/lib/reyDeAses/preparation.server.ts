@@ -123,6 +123,15 @@ function decryptContinuation(
 
 const fallbackStartOrigin = "https://template7.internal";
 
+function startSource(claims: ReturnType<typeof decryptClaims>) {
+  const startOrigin = claims.gateway_landing_origin ?? claims.landing_origin ?? fallbackStartOrigin;
+  const headers = new Headers({ "Content-Type": "application/json", Origin: startOrigin });
+  if (claims.gateway_landing_origin) {
+    headers.set("X-Builder-Verified-Landing-Source", startOrigin + "/l/" + claims.payload.landing_slug);
+  }
+  return { startOrigin, headers };
+}
+
 function sameSecret(supplied: string, expected: string): boolean {
   const left = Buffer.from(supplied);
   const right = Buffer.from(expected);
@@ -147,8 +156,7 @@ export async function handleTemplate7PreparationComplete(
     const data = await readJson(request, MAX_TOKEN_LENGTH + 128) as { token?: unknown };
     if (!data || typeof data !== "object" || typeof data.token !== "string") return json({ error: "invalid_request" }, 400);
     const claims = decryptClaims(data.token, env, now);
-    const startOrigin = claims.landing_origin ?? fallbackStartOrigin;
-    const headers = new Headers({ "Content-Type": "application/json", Origin: startOrigin });
+    const { startOrigin, headers } = startSource(claims);
     for (const [field, value] of Object.entries(entryRequestTrace(request))) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));
@@ -203,8 +211,7 @@ export async function handleTemplate7PreparationAccount(
       ...entryRequestTrace(request, attemptId ? diagnosticContext : undefined),
       ...(earlyProof ? { request_id: randomUUID() } : {}),
     };
-    const startOrigin = claims.landing_origin ?? fallbackStartOrigin;
-    const headers = new Headers({ "Content-Type": "application/json", Origin: startOrigin });
+    const { startOrigin, headers } = startSource(claims);
     for (const [field, value] of Object.entries(trace)) if (["flow_id", "attempt_id", "navigation_id", "request_id"].includes(field)) headers.set("x-entry-" + field.replace(/_/g, "-"), value);
     const cookies = [`${CLIENT_ID_COOKIE_NAME}=${claims.identity.deviceId}`];
     headers.set("Cookie", cookies.join("; "));

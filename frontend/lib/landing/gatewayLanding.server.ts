@@ -13,7 +13,7 @@ export type GatewayLandingDependencies = {
   landing(slug: string): Promise<GatewayLandingRow | null>;
   blocked(owner: string): Promise<boolean>;
   render(row: GatewayLandingRow, claims: GatewayLandingClaims): Promise<Response>;
-  dispatch(operation: string, request: Request): Promise<Response>;
+  dispatch(operation: string, request: Request, verifiedLandingSource: string): Promise<Response>;
   now?: () => number;
 };
 const keys: Record<string, string> = {
@@ -82,11 +82,12 @@ export async function handleGatewayLanding(request: Request, path: { provider: s
     let payload: unknown; try { payload = JSON.parse(body); } catch { return denied(400); }
     if (!payloadMatches(operation, payload, row, claims)) return denied(400);
     const headers = new Headers({ "Content-Type": contentType, Origin: claims.origin, "User-Agent": claims.userAgent });
-    headers.set("X-Builder-Verified-Landing-Source", claims.origin + gatewayLandingBasePath("builder", row.name));
+    const verifiedLandingSource = claims.origin + gatewayLandingBasePath("builder", row.name);
+    headers.set("X-Builder-Verified-Landing-Source", verifiedLandingSource);
     if (cookie) headers.set("Cookie", cookie);
     if (claims.clientIp) { headers.set("X-Forwarded-For", claims.clientIp); headers.set("X-Real-IP", claims.clientIp); }
     const internal = new Request(new URL(`/api/${operation}`, claims.origin), { method: "POST", headers, body });
-    const response = await deps.dispatch(operation, internal);
+    const response = await deps.dispatch(operation, internal, verifiedLandingSource);
     response.headers.set("Cache-Control", "no-store");
     return response;
   } catch { return denied(503); }

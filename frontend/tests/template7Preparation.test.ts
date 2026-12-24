@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
@@ -8,6 +9,8 @@ import { handleClassicTemplate7Prepare } from "../lib/reyDeAses/classic-preparat
 import type { EarlyAccountStore } from "../lib/reyDeAses/early-account.server";
 import type { StartDependencies } from "../lib/reyDeAses/start.server";
 import { reserveAtrioMetaJourney } from "../lib/tracking/atrioMetaJourney.server";
+import { handleGatewayLanding } from "../lib/landing/gatewayLanding.server";
+import { GATEWAY_LANDING_PROOF_HEADER, signGatewayLandingRequest } from "../lib/gateway-landing-contract";
 import {
   handleTemplate7PreparationAccount,
   handleTemplate7PreparationComplete,
@@ -145,6 +148,10 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
   const browserAgent = "Mozilla/5.0 T9 fixture";
   const browserIp = "200.1.2.3";
   const outcomes: string[] = [];
+  const visitor = "6f79cbe2-a987-4032-b01c-acde46893014";
+  const captured = Date.now();
+  const fbp = `fb.2.${captured}.12345.sdk`;
+  const attempts: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     if (url.origin === "https://db.example") {
@@ -165,6 +172,10 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
     }
     if (url.origin === "https://graph.facebook.com") {
       const [event] = JSON.parse(String(init?.body)).data;
+      attempts.push(String(init?.body));
+      if (attempts.length === 1) return Response.json({ error: { is_transient: true } }, { status: 503 });
+      assert.deepEqual(event.user_data.external_id, [createHash("sha256").update(visitor).digest("hex")]);
+      assert.equal(event.user_data.fbp, fbp);
       assert.equal(event.event_name, "InitiateCheckout");
       assert.equal(event.user_data.client_user_agent, browserAgent);
       assert.equal(event.user_data.client_ip_address, browserIp);
@@ -174,12 +185,35 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
     assert.fail(`Unexpected request to ${url.origin}${url.pathname}`);
   });
 
+  async function signedPrepare(request: Request) {
+    const key = "verified-gateway-" + "a".repeat(36);
+    const body = await request.text();
+    const cookie = request.headers.get("cookie")!;
+    const proof = signGatewayLandingRequest({
+      backend: "builder", origin: env.REY_GATEWAY_ORIGIN, slug: payload.landing_slug, provider: "rey_de_ases",
+      skin: null, resource: "api", operation: "template7/prepare", method: "POST", contentType: "application/json",
+      body, cookie, clientIp: browserIp, userAgent: browserAgent,
+    }, key, now);
+    return handleGatewayLanding(new Request("https://builder.example/api/gateway-landings/rey_de_ases/landing-7/api/template7/prepare", {
+      method: "POST", body, headers: { Cookie: cookie, "Content-Type": "application/json", [GATEWAY_LANDING_PROOF_HEADER]: proof,
+        "x-builder-verified-landing-source": "https://untrusted.example/other", "User-Agent": "ProxyAgent" },
+    }), { provider: "rey_de_ases", slug: payload.landing_slug, resource: ["api", "template7", "prepare"] }, {
+      env: { ...env, REY_GATEWAY_HANDOFF_API_KEY: key }, now: () => now, blocked: async () => false,
+      landing: async () => ({ id: landingId, user_id: ownerId, name: payload.landing_slug, publish_target: "gateway",
+        config: { template: "template9", ctaDestination: "atrio", targetProvider: "rey_de_ases" }, landing_config: {} }),
+      render: async () => assert.fail("Unexpected render"),
+      dispatch: async (_, internal, verifiedSource) => handleTemplate7Prepare(internal, env, now, undefined, false, verifiedSource),
+    });
+  }
   for (const [origin, issue, complete, fromAd, expected] of [
     ["https://mkt.panelbotadmin.com", handleTemplate7Prepare, handleTemplate7PreparationAccount, true, "https://mkt.panelbotadmin.com/l/landing-7"],
     ["https://landing.panelbotadmin.com", handleClassicTemplate7Prepare, handleTemplate7PreparationAccount, true, "https://landing.panelbotadmin.com/landing-7"],
     ["https://mkt.panelbotadmin.com", handleTemplate7Prepare, handleTemplate7PreparationComplete, true, "https://mkt.panelbotadmin.com/l/landing-7"],
     ["https://mkt.panelbotadmin.com", handleTemplate7Prepare, handleTemplate7PreparationAccount, false, null],
     ["https://untrusted.example", handleTemplate7Prepare, handleTemplate7PreparationAccount, true, null],
+    [env.REY_GATEWAY_ORIGIN, handleTemplate7Prepare, handleTemplate7PreparationAccount, true, null],
+    [env.REY_GATEWAY_ORIGIN, signedPrepare, handleTemplate7PreparationAccount, true, env.REY_GATEWAY_ORIGIN + "/l/landing-7"],
+    [env.REY_GATEWAY_ORIGIN, signedPrepare, handleTemplate7PreparationComplete, true, env.REY_GATEWAY_ORIGIN + "/l/landing-7"],
   ] as const) {
     const ds = deps();
     const row = (await ds.db.landing(landingId))!;
@@ -194,9 +228,14 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
     const issued = await issue(new Request(origin + "/api/template7/prepare", {
       method: "POST", headers: { "Content-Type": "application/json", Cookie: `lb_cid=${deviceId}`,
         Referer: "https://untrusted.example/other", "x-forwarded-host": "untrusted.example",
+        "x-builder-verified-landing-source": origin + "/l/landing-7",
         "User-Agent": browserAgent, "X-Vercel-Forwarded-For": browserIp },
       body: JSON.stringify({ ...payload, device_id: deviceId, landing_origin: "https://landing.panelbotadmin.com", client_user_agent: "BodyAgent",
-        attribution: { ...payload.attribution, ...(fromAd ? { fbc: `fb.1.${Date.now()}.AdFixture` } : {}) } }),
+        attribution: { ...payload.attribution, external_id: visitor, fbp,
+          fbc: `fb.1.${captured}.AdFixture`, landing_attribution: {
+            version: 2, landing_id: fromAd ? landingId : clientId, workspace_currency: "ARS", pixel_id: "123456789",
+            entry_source: "url", fbc_source: "url", captured_at: captured,
+          } } }),
     }), env, now);
     assert.equal(issued.status, 200);
     const token = new URL((await issued.json()).handoff_url).searchParams.get("t");
@@ -213,7 +252,9 @@ test("prepared T9 checkout sends the verified landing URL and preserves the ads-
     assert.deepEqual(sentUrls.slice(before), expected ? [expected] : []);
   }
   assert.deepEqual(reservedUrls, sentUrls);
-  assert.deepEqual(outcomes, ["sent", "sent", "sent"]);
+  assert.equal(attempts.length, 6);
+  assert.equal(attempts[0], attempts[1], "preserve the original id, time and identity on retry");
+  assert.deepEqual(outcomes, ["sent", "sent", "sent", "sent", "sent"]);
 });
 
 type DependencyTrace = { links: number; handoffs: number };

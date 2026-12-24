@@ -26,7 +26,7 @@ const payload = {
   device_id: device, name: "Nombre final", promo_code: "LP-fixture", card_index: 2,
   entry_funnel: { landing_id: "11111111-1111-4111-8111-111111111111", flow_id: "55555555-5555-4555-8555-555555555555",
     template: 8, started_at: now, telemetry_origin: "https://landing.panelbotadmin.com", engine: "classic", release: "abcdef1234", environment: "development", source: "synthetic" },
-  attribution: { target_provider: "rey_de_ases", fbc: "fb.1.123.test", utm_campaign: "fixture" },
+  attribution: { target_provider: "rey_de_ases", fbc: `fb.1.${now}.test`, utm_campaign: "fixture" },
 };
 function request(body: unknown, origin = "https://classic.fixture.test") {
   return new Request("https://classic.fixture.test/api/template7/prepare", {
@@ -57,6 +57,7 @@ for (const [implementation, issue] of [["canonical", handleClassicTemplate7Prepa
       assert.equal(claims.payload.name, payload.name);
       assert.equal(claims.payload.advisor_id, payload.advisor_id);
       assert.deepEqual(claims.payload.attribution, body.attribution);
+      assert.equal(claims.payload.metaVisit?.externalId, "");
       assert.deepEqual(claims.payload.entry_funnel, payload.entry_funnel);
       assert.equal(claims.client_ip, "192.0.2.1");
       assert.throws(() => decryptClaims(destination.searchParams.get("t")!, environment, now + 300_001));

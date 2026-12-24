@@ -33,6 +33,7 @@ export function adaptTemplate8Runtime(source: string, classic: boolean): string 
           cancelTemplate7Destination();
           setTemplate7Error(''); if(status)status.textContent='';
           notifyTemplate6CardClick(button);
+          if (index !== cfg.cardIndex) { template7AttemptContext = null; prearmedContact = null; }
           cfg.cardIndex = index; cfg.targetProvider = card.targetProvider; cfg.skinCode = card.multiSkinCode || '';
           if(window.__entryFunnel)window.__entryFunnel.emit('skin_selected',{provider:cfg.targetProvider,skin:cfg.skinCode});
           window.__T7_SELECTED_GATEWAY__=card.gatewayOrigin;

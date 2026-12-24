@@ -25,6 +25,7 @@ export type PreparationClaims = {
   identity: ClientIdentity;
   client_ip: string | null;
   landing_origin?: string;
+  gateway_landing_origin?: string;
   client_user_agent?: string;
   early_account_attempt?: string;
   password_return_url?: string;
@@ -128,6 +129,9 @@ export function decryptClaims(token: string, env: PreparationEnvironment, now: n
       !parseTemplate7StartPayload(claims.payload) ||
       !claims.identity || !isDeviceId(claims.identity.deviceId) || typeof claims.identity.needsCookie !== "boolean" ||
       (claims.landing_origin !== undefined && !isPublicLandingOrigin(claims.landing_origin)) ||
+      (claims.gateway_landing_origin !== undefined && (claims.landing_origin !== undefined ||
+        !claims.gateway_landing_origin.startsWith("https://") ||
+        new URL(claims.gateway_landing_origin).origin !== claims.gateway_landing_origin)) ||
       (claims.client_user_agent !== undefined && !isClientUserAgent(claims.client_user_agent)) ||
       (claims.early_account_attempt !== undefined && !isDeviceId(claims.early_account_attempt)) ||
       Reflect.get(claims, "demo_requested") === true ||
@@ -168,6 +172,7 @@ export async function handleTemplate7Prepare(
   now = Date.now(),
   queueEarlyAccount?: QueueEarlyAccount,
   classic = false,
+  verifiedLandingSource?: string,
 ): Promise<Response> {
   const invalid = validJsonRequest(request);
   if (invalid) return invalid;
@@ -185,6 +190,8 @@ export async function handleTemplate7Prepare(
     // The serving URL is authenticated by the preparation. Ignore forwarded
     // origins, Referer, and arbitrary fields in the browser payload.
     const landingOrigin = new URL(request.url).origin;
+    const verifiedGateway = !classic && landingOrigin.startsWith("https://") &&
+      verifiedLandingSource === landingOrigin + "/l/" + payload.landing_slug;
     const userAgent = request.headers.get("user-agent")?.slice(0, 1000);
     const issuedAt = Math.floor(now / 1000);
     const token = encryptClaims({
@@ -194,10 +201,10 @@ export async function handleTemplate7Prepare(
       payload,
       identity,
       client_ip: clientIp(request),
-      ...(isPublicLandingOrigin(landingOrigin) ? {
-        landing_origin: landingOrigin,
-        ...(isClientUserAgent(userAgent) ? { client_user_agent: userAgent } : {}),
-      } : {}),
+      ...(verifiedGateway ? { gateway_landing_origin: landingOrigin } :
+        isPublicLandingOrigin(landingOrigin) ? { landing_origin: landingOrigin } : {}),
+      ...((verifiedGateway || isPublicLandingOrigin(landingOrigin)) && isClientUserAgent(userAgent)
+        ? { client_user_agent: userAgent } : {}),
       ...(earlyAttempt ? { early_account_attempt: earlyAttempt } : {}),
       ...(passwordReturnUrl ? { password_return_url: passwordReturnUrl } : {}),
     }, env);

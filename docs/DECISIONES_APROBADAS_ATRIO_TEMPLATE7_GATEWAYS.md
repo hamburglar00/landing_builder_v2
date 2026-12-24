@@ -2190,3 +2190,42 @@ Cambios locales sin migraciones ni variables nuevas. Reunir en un despliegue de 
 ## 23 de diciembre de 2026 · Nombres de Ganamos en Builder y Atrio
 
 Builder y Atrio muestran **Ganamos** para la plataforma 2 (`ganamos_net`) y **Ganamos+** para la marca `ganamos_plus` de Multi Skin. Cuando la selección abarca todas las marcas del grupo, el filtro de Datos y el selector de gerencias muestran **Multi Skin**. El cambio alcanza las etiquetas propias de estos dos productos. Se respetan los textos personalizados, los identificadores de plataforma, los filtros, las rutas y los logos.
+
+## 24/12/2026 · Lote 4.1 · Identidad y entrega de Meta
+
+T9 de webchat mantiene el teléfono opcional. `InitiateCheckout` sigue en la creación efectiva de cuenta. Una cuenta recuperada no es un alta nueva. No se modifican fichas, pagos, premios ni el estado bancario. Los tres casos observados en Builder son de medición y quedan fuera del día calendario configurado.
+
+- Builder mantiene la fuente de `frontend/lib/tracking/metaBrowser.ts`. Clásica consume los recursos generados. NexoBet fija una copia con `scripts/sync-builder-meta-origin.mjs`. Comparten la identidad de la visita, la gestión de excepciones de Pixel, la validación de código de prueba y los cinco minutos de protección por destino. NexoBet mantiene su dispositivo por landing, su autenticación y su cola privada.
+- El navegador descarta datos personales de visitas anteriores. En las cargas del webchat se conserva el titular bancario en el comprobante y se evita usarlo como identidad publicitaria. El identificador externo del navegador se mantiene en los hitos de la visita. Se conserva la fecha original de las cookies y el sufijo del SDK. Una visita directa no genera una nueva vista publicitaria por una cookie anterior.
+- En T8 se distinguen las tarjetas y se prepara el destino al seleccionarlo. T9 puede iniciar Pixel mientras resuelve el destino. Una indisponibilidad de medición no permite omitir validaciones de identidad ni de publicación. Los campos opcionales de campaña se acotan al presupuesto de entrada.
+- La entrega de contactos de ambos motores usa la misma reserva, el acuse de recepción y los reintentos. `ViewContent` e `InitiateCheckout` guardan un contexto temporal solo para el servicio en el mismo registro de evento de Builder. Sin token de Meta. Se permiten tres envíos iniciales ante errores transitorios y hasta cuatro recuperaciones de una sola llamada. El cron de tracking puede retomar una reserva abandonada a los 90 segundos. Revalida la configuración antes de reintentar y conserva el ID y la hora. Limpia el contexto al confirmar, cortar o agotar la recuperación. Pasado un día, el siguiente barrido cierra la fila sin emitirla.
+- La recarga sin teléfono se resuelve por la primera compra enlazada y la identidad verificada del webchat. Se controla la compatibilidad de cuenta, titular del espacio, moneda, promoción y jugador. Nunca se busca otra compra por teléfono vacío. Si falta el contacto se usa la cola de ingreso. Si falta la fecha original, el reintento de la recarga vence a las dos horas desde su registro.
+- Publicar primero la migración de Builder `20261224183000_web_meta_recovery.sql`. Verificar las reservas existentes de tracking, la configuración de servicio y la invocación de `/api/track/retry`. Publicar las dos funciones de conversiones y los motores actualizados. NexoBet conserva sus migraciones propias del lote 4, incluida `20261224170400` ajustada en local. Ninguna de estas acciones se ejecutó en producción como parte de la implementación.
+
+### Verificación local del lote 4.1
+
+- Cada barrido cierra en conjunto los eventos web pendientes con 24 horas cumplidas y borra su contexto, incluso si tenían reintentos programados para más tarde. Las reservas vigentes se procesan en tandas de cinco, con un máximo de 50 por invocación y 35 segundos para iniciar tandas. Si falla la consulta de configuración, se difiere un minuto sin gastar un intento. Tanto el contador como la fecha seleccionada deben coincidir al reservar.
+- La landing de gateway lleva su origen y el navegador en la preparación cifrada solo después de validar la firma, la publicación y el destino de la landing. El alta reconstruye la URL canónica sin parámetros en las dos rutas de finalización. El navegador no puede atribuirse ese origen por cabecera. No cambian el ingreso ni el hito de alta.
+- T8 de Clásica conserva la espera de identidad si hay una promesa en curso. T8 del constructor mantiene su inicio previo. T9 inicia Pixel inmediatamente en ambos motores.
+
+### Opcionales para decidir al cierre del plan
+
+| Ubicación | Propuesta y beneficio |
+| --- | --- |
+| `PublicLandingRuntimeScript.tsx`, `sendTrackBestEffort` | Evaluar un reintento acotado ante HTTP 429 respetando la pausa del servidor para recuperar mediciones durante picos. |
+| `metaBrowser.ts`, `metaPixelHtml.ts`, `metaVisit.ts` y runtime | Centralizar la validación del UUID de visita para evitar diferencias entre canales. |
+| `supabase/functions/conversions/meta_cookies.ts`, reexportado en `metaCookies.ts` | Unificar el formato final de fbc y fbp para evitar divergencias y conservar la validación propia de cada uno. |
+| `atrioMetaJourney.server.ts`, `WebContext` | Tipar fbp, IP y agente de usuario para hacer explícito qué datos se conservan temporalmente. |
+| `metaJourneyQueue.test.ts` | Conservar las pruebas de restricciones y evitar duplicar la lógica de reserva que ya ejecuta `metaJourneyRecovery.test.ts`. |
+
+### 24/12/2026 · Meta · Primera compra y reintentos en webchat
+
+Primera compra significa la primera carga confirmada de un recorrido publicitario. Builder mantiene la decisión del 05/12. Volver a usar el promo_code A después del B conserva el origen y la primera fecha de A. NexoBet T8 y T9 mantienen un solo recorrido activo por jugador y gerencia. Al verificar un clic nuevo B se cierra A para las siguientes cargas. Reabrir la URL original de A mantiene B. Un nuevo clic identificable en el mismo anuncio puede iniciar otro recorrido. Las cargas ya confirmadas conservan su origen aunque se informen con demora. Los ingresos directos y las cookies guardadas por sí solos no abren un recorrido. NexoBet calcula el código internamente. El clic de Meta se valida por visita, landing y píxel. Cuando solo se recibe la combinación válida de fuente, medio pago y campaña, esa combinación agrupa la captación. No se identifica un anuncio individual a partir de una campaña genérica.
+
+El teléfono sigue siendo opcional en webchat. Al medir una primera carga de Atrio sin teléfono, la referencia de landing, asesor, jugador y gerencia comprobada permite vincular el CTA con la compra. Se mantiene InitiateCheckout en la creación de la cuenta. Lead o CompleteRegistration en el botón dependen de la configuración publicada y de un destino verificado. El resultado del casino se procesa por separado.
+
+La política común de Meta se mantiene en supabase/functions/conversions/meta_receipt.ts. La reutilizan la entrega web de Builder y Clásica y el adaptador de NexoBet. Cada proyecto usa su propia cola y sus propios permisos. La agenda de Purchase del webchat requiere aplicar en Builder la migración 20261224201000 antes de actualizar conversions y retry-failed-conversions. Las reservas cuentan despachos preparados, incluida la tanda inicial. El tratamiento de mensajes y compras de WhatsApp se conserva. Los reintentos no crean un nuevo ID de evento ni reinician su edad. Las migraciones de NexoBet se mantienen exclusivamente en su proyecto.
+
+Cuando Meta rechaza explícitamente una compra de webchat por sesión o permisos, se interrumpe la tanda y se vuelve a leer la configuración en el siguiente intento programado. Se reconocen HTTP 400, 401 o 403 con código 102, 190, 10 o 200 a 299 sin acuse positivo ni contradictorio. Las esperas sucesivas son 15 minutos, 45 minutos, 3 horas, 8 horas, 12 horas, 24 horas, 48 horas y 48 horas. La posición depende de las reservas ya usadas por el evento. Se mantienen el máximo de nueve reservas y el vencimiento a los siete días. Un error de parámetros como el código 100 sigue siendo definitivo. Se conservan las preferencias del píxel. Los eventos que ya estaban cerrados quedan fuera del cambio.
+
+Trabajo local. Antes de publicar deben confirmarse los módulos de Builder, renovarse sus manifiestos en NexoBet y verificarse las revisiones. La recepción y deduplicación definitivas de navegador y servidor se comprueban en el Administrador de eventos de Meta.

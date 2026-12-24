@@ -330,9 +330,10 @@ function renderPrivacyFooter(config: PublicLandingConfig) {
   )}.</p>${template7IdentityNotice}<p><strong>Datos tratados.</strong> Al navegar o utilizar el botón de contacto pueden procesarse datos técnicos del dispositivo y la conexión, cookies e identificadores publicitarios, la procedencia de la visita y los datos que usted proporcione voluntariamente.</p><p><strong>Finalidades.</strong> Los datos se utilizan para atender consultas por WhatsApp, operar el servicio, medir resultados y atribuir conversiones publicitarias.</p><p><strong>Meta.</strong> Esta landing puede utilizar Meta Pixel y Conversions API. En consecuencia, cierta información puede compartirse con Meta Platforms para medición, atribución y publicidad, de acuerdo con sus políticas.</p><p><strong>Derechos y contacto.</strong> Puede solicitar información, actualización o supresión de sus datos mediante el canal de WhatsApp ofrecido en esta landing.</p><p>También puede administrar las cookies desde su navegador y revisar sus preferencias publicitarias en Meta.</p><div class="public-privacy-dialog__links"><a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noreferrer noopener">Política de privacidad de Meta</a><a href="https://www.facebook.com/adpreferences/ad_settings" target="_blank" rel="noreferrer noopener">Preferencias de anuncios de Meta</a></div></div></dialog>`;
 }
 
-function pixelScriptForTemplate(pixelId: string, slug: string, phoneCountryCode: string, template: number, legacyExternalId = false): string {
-  const original = buildPixelInitScript(pixelId, slug, phoneCountryCode, legacyExternalId);
-  if (template !== 7 && template !== 9 || !original) return original;
+function pixelScriptForTemplate(pixelId: string, slug: string, phoneCountryCode: string, template: number): string {
+  const original = buildPixelInitScript(pixelId, slug, phoneCountryCode);
+  // T9 must count brief visits even if the provider is slow to select a destination.
+  if (template !== 7 || !original) return original;
   const body = original.slice("<script>".length, -"</script>".length);
   return `<script>(function(){function init(){${body}}var ready=window.__LB_IDENTITY_READY__;if(ready&&typeof ready.then==="function")ready.then(init,init);else init();})();</script>`;
 }
@@ -761,7 +762,6 @@ export function renderPublicLandingHtml(params: RenderParams, inline = false) {
     slug,
     config.tracking?.phoneCountryCode || "54",
     config.layout?.template || 0,
-    engine === 'classic' && !isTemplate7,
   )}`;
   const content = `${buildPixelNoscript(pixelId)}${renderTemplate(params)}${template7PlaceholderScript}${renderPrivacyFooter(
     config,
@@ -780,7 +780,7 @@ export function renderClassicTemplate7InlineHtml(params: RenderParams, deviceIdS
   const isTemplate8 = config.layout?.template === 8;
   const originalAsset = renderTemplate7RuntimeAsset(params.slug, config, deviceIdScript);
   const runtimeAsset = { ...originalAsset, preload: (includeTelemetryBootstrap ? `${experimentHead(config)}<script>${buildLandingEntryFunnelScript({ landingId: config.id || '', template: (config.layout?.template || 7) as EntryFunnelTemplate, engine: 'classic', captureWhatsapp: config.template7Capture?.whatsapp })}</script>` : '') + originalAsset.preload };
-  const html = `${runtimeAsset.preload}${runtimeAsset.config}${isTemplate8 ? "" : renderScriptElement(AtrioPrewarmScript({ slug: params.slug, landingId: config.id || "", deviceIdScript }))}${buildPreloadLinks(config)}<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>${pixelScriptForTemplate(pixelId, params.slug, config.tracking?.phoneCountryCode || "54", 7)}${buildPixelNoscript(pixelId)}${renderTemplate({ ...params, config, legalBasePath: `/${encodeURIComponent(params.slug)}` })}${renderPrivacyFooter(config.layout?.template === 9 ? config : { ...config, layout: { ...config.layout, template: 0 } })}${runtimeAsset.script}${resourceWarmup(config)}`;
+  const html = `${runtimeAsset.preload}${runtimeAsset.config}${isTemplate8 ? "" : renderScriptElement(AtrioPrewarmScript({ slug: params.slug, landingId: config.id || "", deviceIdScript }))}${buildPreloadLinks(config)}<style data-template7-critical>${isTemplate8 ? TEMPLATE8_CRITICAL_CSS : TEMPLATE7_CRITICAL_CSS + (config.layout?.template === 9 ? TEMPLATE9_CSS : "")}</style>${pixelScriptForTemplate(pixelId, params.slug, config.tracking?.phoneCountryCode || "54", config.layout?.template === 9 ? 9 : 7)}${buildPixelNoscript(pixelId)}${renderTemplate({ ...params, config, legalBasePath: `/${encodeURIComponent(params.slug)}` })}${renderPrivacyFooter(config.layout?.template === 9 ? config : { ...config, layout: { ...config.layout, template: 0 } })}${runtimeAsset.script}${resourceWarmup(config)}`;
   if (isTemplate8) return html;
   const reentry = buildTemplate7ReentryScript(template7GatewayOrigin(config), `/${encodeURIComponent(params.slug)}`, config.tracking?.target_provider !== "multi_skin");
   return reentry ? reentry + guardTemplate7ReentryScripts(html) : html;

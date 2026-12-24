@@ -7,6 +7,7 @@ import { ENTRY_REQUEST_RECOVERY_SCRIPT } from "@/lib/reyDeAses/request-recovery"
 import { buildEntryFunnelRuntimeScript } from "@/lib/landing/entryFunnel.client";
 import { buildLandingFbcFactoryScript } from "@/lib/tracking/landingFbc";
 import { META_EBP_COLLECTOR_URL } from "@/lib/meta/ebpAssetManifest";
+import { buildMetaBrowserHelpers } from "@/lib/tracking/metaBrowser";
 import { buildLandingPhoneRequestFactoryScript } from "@/lib/landing/landingPhoneRequest.client";
 import { fitTemplate4Messages } from "./template4Motion";
 import { usesAtrioTemplate } from "../../lib/landing/template-classification";
@@ -150,7 +151,8 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       ${includeEntryFunnel ? buildEntryFunnelRuntimeScript() : ""}
       var clickLocked = false;
       var landingResolution = (${captureLandingResolution.toString()})(cfg.slug, cfg.automaticLandingSelection === true);
-      var template7ContactSent = false;
+      ${buildMetaBrowserHelpers()}
+      var currentExternalId;
       var template7AttemptContext = null;
       var noPhoneTimer = null;
       var phoneRequests = null;
@@ -171,8 +173,6 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       var journeyStartInFlight = false;
       var leadCaptureModal = null;
       var pendingLeadCaptureButton = null;
-      var CONTACT_DEDUP_TTL_MS = 5 * 60 * 1000;
-      var JOURNEY_START_DEDUP_TTL_MS = CONTACT_DEDUP_TTL_MS;
       var SOCIAL_PROOF_INTERVAL_MS = 5000;
 
       function queryParams() {
@@ -226,6 +226,34 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         throw error;
       }
 
+      // /prepare and /start accept 4096 UTF-8 bytes including the account
+      // fields. Optional campaign labels cannot prevent an account entry.
+      function serializeTemplate7Entry(payload) {
+        var attribution = payload.attribution;
+        var optional = ["utm_term", "utm_content", "anuncio", "conjunto", "campana", "cp", "portofolio", "facebook", "utm_medium", "utm_campaign", "utm_source"];
+        optional.forEach(function (key) {
+          if (typeof attribution[key] === "string") {
+            var value = attribution[key].replace(/[\\x00-\\x1f\\x7f]/g, "").slice(0, 500).replace(/[\\uD800-\\uDBFF]$/, "");
+            if (value) attribution[key] = value;
+            else delete attribution[key];
+          }
+        });
+        ["fbp", "fbc"].forEach(function (key) {
+          if (attribution[key] && attribution[key].length > 500) delete attribution[key];
+        });
+        var body = JSON.stringify(payload);
+        var encoder = new TextEncoder();
+        var removable = optional.concat(["fbp", "fbc", "landing_attribution", "external_id"]);
+        for (var i = 0; i < removable.length && encoder.encode(body).length > 4096; i++) {
+          var key = removable[i];
+          if (key in attribution) {
+            delete attribution[key];
+            body = JSON.stringify(payload);
+          }
+        }
+        return body;
+      }
+
       function accountRetryMessage(button) {
         var cta = button || document.querySelector("[data-public-landing-rest-label]");
         var label = String((cta && getRestButtonText(cta)) || cfg.ctaText || "").trim();
@@ -251,7 +279,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           credentials: "same-origin",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+          body: serializeTemplate7Entry({
             landing_id: cfg.landingId,
             landing_slug: cfg.slug,
             experiment_cohort: window.__T9_ENTRY_COHORT__,
@@ -279,6 +307,8 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
               utm_term: params.get("utm_term") || "",
               target_provider: cfg.targetProvider,
               skin_code: cfg.targetProvider === "multi_skin" ? cfg.skinCode : "",
+              external_id: getOrCreateExternalId(),
+              landing_attribution: tracking.landing_attribution,
               fbp: tracking.fbp || "",
               fbc: tracking.fbc || ""
             }
@@ -352,11 +382,13 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       }
 
       function getOrCreateExternalId() {
-        var existing = getLocalStorageValue("external_id");
-        if (existing) return existing;
-        var created = safeUUID();
-        setLocalStorageValue("external_id", created);
-        return created;
+        if (currentExternalId) return currentExternalId;
+        var meta = readMeta();
+        var existing = meta.scope === cfg.storageNamespace ? meta.externalId : getLocalStorageValue("external_id");
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing || "")) return currentExternalId = existing;
+        currentExternalId = safeUUID();
+        setLocalStorageValue("external_id", currentExternalId);
+        return currentExternalId;
       }
 
       function firstNonEmpty(values) {
@@ -380,55 +412,19 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
 
       function resolveIdentity(params) {
         var meta = readMeta();
-        function getParam(name) { return params.get(name) || ""; }
-
-        var emailRaw = firstNonEmpty([
-          getParam("email"),
-          getParam("em"),
-          getLocalStorageValue("em"),
-          meta.userEmail || ""
-        ]);
-        var phoneRaw = firstNonEmpty([
-          getParam("phone"),
-          getParam("ph"),
-          getLocalStorageValue("ph"),
-          meta.userPhone || ""
-        ]);
-        var externalId = firstNonEmpty([
-          meta.externalId || "",
-          getLocalStorageValue("external_id"),
-          cfg.engine === "classic" ? getParam("external_id") : "",
-          cfg.engine === "classic" ? getParam("eid") : ""
-        ]) || getOrCreateExternalId();
-        var fn = firstNonEmpty([getParam("fn"), getLocalStorageValue("fn"), meta.userFn || ""]);
-        var ln = firstNonEmpty([getParam("ln"), getLocalStorageValue("ln"), meta.userLn || ""]);
-        var ct = firstNonEmpty([getParam("ct"), getLocalStorageValue("ct")]);
-        var st = firstNonEmpty([getParam("st"), getLocalStorageValue("st")]);
-        var zip = firstNonEmpty([getParam("zip"), getLocalStorageValue("zip")]);
-        var country = firstNonEmpty([getParam("country"), getLocalStorageValue("country")]);
-
-        setLocalStorageValue("external_id", externalId);
-        if (emailRaw) setLocalStorageValue("em", normalizeEmail(emailRaw));
-        if (phoneRaw) setLocalStorageValue("ph", normalizePhone(phoneRaw, cfg.phoneCountryCode));
-        if (fn) setLocalStorageValue("fn", fn);
-        if (ln) setLocalStorageValue("ln", ln);
-        if (ct) setLocalStorageValue("ct", ct);
-        if (st) setLocalStorageValue("st", st);
-        if (zip) setLocalStorageValue("zip", zip);
-        if (country) setLocalStorageValue("country", country);
-
+        var current = metaBrowser.identity(params, cfg.storageNamespace, meta.scope === cfg.storageNamespace ? meta.current : null);
         return {
-          emailRaw: emailRaw,
-          phoneRaw: phoneRaw,
-          ct: ct,
-          st: st,
-          zip: zip,
-          country: country,
-          email: emailRaw ? normalizeEmail(emailRaw) : "",
-          ph: phoneRaw ? normalizePhone(phoneRaw, cfg.phoneCountryCode) : "",
-          fn: fn,
-          ln: ln,
-          externalId: externalId
+          emailRaw: current.email,
+          phoneRaw: current.phone,
+          ct: current.ct,
+          st: current.st,
+          zip: current.zip,
+          country: current.country,
+          email: current.email,
+          ph: current.phone ? normalizePhone(current.phone, cfg.phoneCountryCode) : "",
+          fn: current.fn,
+          ln: current.ln,
+          externalId: getOrCreateExternalId()
         };
       }
 
@@ -839,19 +835,45 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         } catch (e) {}
       }
 
-      function sendTrackBestEffort(body) {
-        if (navigator && "sendBeacon" in navigator) {
-          try {
-            var blob = new Blob([body], { type: "application/json" });
-            if (navigator.sendBeacon((cfg.apiBase || "/api") + "/track", blob)) return Promise.resolve();
-          } catch (e) {}
+      // The request outlives navigation. Only an HTTP acknowledgement starts
+      // the suppression window. A retry always carries the same serialized event.
+      function sendTrackBestEffort(body, key, attempt) {
+        var endpoint = (cfg.apiBase || "/api") + "/track";
+        var tries = 0, finished = false, retryTimer;
+        function close(delivered) {
+          if (finished) return;
+          finished = true;
+          window.clearTimeout(retryTimer);
+          window.removeEventListener("pagehide", flush);
+          if (delivered && key) markContactSent(key, attempt);
         }
-        return fetch((cfg.apiBase || "/api") + "/track", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: body,
-          keepalive: true
-        }).catch(function () {});
+        function flush() {
+          // If a retry is scheduled, give it one chance to leave before the
+          // page is frozen. A queued beacon alone never acknowledges delivery.
+          if (!retryTimer || finished) return;
+          try { navigator.sendBeacon(endpoint, new Blob([body], { type: "application/json" })); } catch (_) {}
+          close(false);
+        }
+        function retry() {
+          if (tries >= 3) { close(false); return; }
+          retryTimer = window.setTimeout(dispatch, tries === 1 ? 50 : 350);
+        }
+        function dispatch() {
+          retryTimer = null;
+          tries++;
+          try {
+            fetch(endpoint, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: body, keepalive: true, redirect: "error"
+            }).then(function(response) {
+              if (response.ok) close(true);
+              else if (response.status >= 500 || response.status === 408) retry();
+              else close(false);
+            }, retry);
+          } catch (_) { retry(); }
+        }
+        window.addEventListener("pagehide", flush);
+        dispatch();
       }
 
       function sendJourneyStartBestEffort(body) {
@@ -873,34 +895,47 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         });
       }
 
-      function contactDedupKey(slug, externalId) {
-        return (cfg.engine === "classic" ? cfg.storageNamespace + ":" : "") + "contact_sent:" + slug + ":" + externalId;
+      // A reservation is only a browser retry key. No form data, URL or
+      // payload is persisted. The server queue owns delivery after its 2xx.
+      var contactAttempts = Object.create(null);
+      function contactDedupKey(externalId) {
+        var card = cfg.template8 ? ":" + cfg.cardIndex + ":" + cfg.targetProvider + ":" + (cfg.skinCode || "") : "";
+        return (cfg.engine === "classic" ? cfg.storageNamespace + ":" : "") + "contact_sent:" + cfg.slug + ":" + externalId + card;
       }
-
-      function wasContactRecentlySent(slug, externalId) {
-        if (!slug || !externalId) return false;
+      function currentContactAttempt(key) {
+        if (!key) return null;
+        var now = Date.now();
+        function fresh(at) { return metaBrowser.recent(at, now); }
         try {
-          var key = contactDedupKey(slug, externalId);
-          var raw = window.localStorage.getItem(key);
-          if (!raw) return false;
-          var sentAt = Number(raw);
-          if (!isFinite(sentAt)) {
-            window.localStorage.removeItem(key);
-            return false;
-          }
-          var isFresh = Date.now() - sentAt < CONTACT_DEDUP_TTL_MS;
-          if (!isFresh) window.localStorage.removeItem(key);
-          return isFresh;
-        } catch (e) {
-          return false;
+          var sent = Number(window.localStorage.getItem(key));
+          if (fresh(sent)) return { sent: true };
+        } catch (_) {}
+        var attempt = contactAttempts[key];
+        if (!attempt) {
+          try { attempt = JSON.parse(window.sessionStorage.getItem(key + ":pending")); } catch (_) {}
         }
+        if (attempt && fresh(attempt.at) &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(attempt.id) &&
+            /^[0-9a-f]{1,12}$/.test(attempt.suffix)) return attempt;
+        return null;
       }
-
-      function markContactSent(slug, externalId) {
-        if (!slug || !externalId) return;
+      function reserveContact(key, eventId, promoCode) {
+        var attempt = { id: eventId, at: Date.now(), suffix: promoCode.split("-").pop() };
+        if (key) {
+          contactAttempts[key] = attempt;
+          try { window.sessionStorage.setItem(key + ":pending", JSON.stringify(attempt)); } catch (_) {}
+        }
+        return attempt;
+      }
+      function markContactSent(key, attempt) {
+        var current = contactAttempts[key];
+        if (!current || current.id !== attempt.id) return;
+        current.sent = true;
+        try { window.localStorage.setItem(key, String(attempt.at)); } catch (_) {}
         try {
-          window.localStorage.setItem(contactDedupKey(slug, externalId), String(Date.now()));
-        } catch (e) {}
+          var pending = JSON.parse(window.sessionStorage.getItem(key + ":pending"));
+          if (pending && pending.id === attempt.id) window.sessionStorage.removeItem(key + ":pending");
+        } catch (_) {}
       }
 
       function journeyStartDedupKey(slug, externalId) {
@@ -918,7 +953,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
             window.localStorage.removeItem(key);
             return false;
           }
-          var isFresh = Date.now() - sentAt < JOURNEY_START_DEDUP_TTL_MS;
+          var isFresh = metaBrowser.recent(sentAt, Date.now());
           if (!isFresh) window.localStorage.removeItem(key);
           return isFresh;
         } catch (e) {
@@ -1040,12 +1075,12 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           } catch (_) {}
           fetch((cfg.apiBase || "/api") + "/journey-start", { method: "POST", keepalive: true,
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-              event_name: "AtrioMetaView", landing_id: cfg.landingId, slug: cfg.slug, sessionId: session, fbc: tracking.fbc, fbp: tracking.fbp, provenance: scope
+              event_name: "AtrioMetaView", landing_id: cfg.landingId, slug: cfg.slug, sessionId: session,
+              fbc: tracking.fbc, fbp: tracking.fbp, provenance: scope, external_id: getOrCreateExternalId()
             })
           }).then(function (response) { return response.ok ? response.json() : null; }).then(function (event) {
             if (!event || !event.eventId || event.pixel !== cfg.pixelId ||
-              typeof window.fbq !== "function" || sessionStorage.getItem(sentKey)) return;
-            window.fbq("trackSingle", event.pixel, "ViewContent", {}, { eventID: event.eventId });
+              sessionStorage.getItem(sentKey) || !metaBrowser.track(event.pixel, "ViewContent", {}, event.eventId)) return;
             sessionStorage.setItem(sentKey, event.eventId);
           }).catch(function () {});
         } catch (_) {}
@@ -1246,7 +1281,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         var promoCode = generatePromoCode(cfg.landingTag || "LP");
         var identity = resolveIdentity(params);
         var tracking = collectMetaTrackingParams(params);
-        var testEventCode = params.get("test_event_code") || "";
+        var testEventCode = metaBrowser.testCode(params);
         sanitizeSensitiveQueryParams();
 
         return {
@@ -1257,7 +1292,6 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
           identity: identity,
           tracking: tracking,
           testEventCode: testEventCode,
-          shouldSkipContact: testEventCode ? false : wasContactRecentlySent(cfg.slug, identity.externalId),
           createdAt: Date.now()
         };
       }
@@ -1518,9 +1552,13 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         window.requestAnimationFrame(function () {
           var context = consumeContactContext();
           var params = context.params;
-          var promoCode = context.promoCode;
-          var message = context.message;
-          var eventId = context.eventId;
+          var contactKey = context.testEventCode ? "" : contactDedupKey(context.identity.externalId);
+          var previous = currentContactAttempt(contactKey);
+          var shouldSkipContact = !!(previous && previous.sent);
+          var pending = previous && !previous.sent ? previous : null;
+          var promoCode = pending ? String(cfg.landingTag || "LP") + "-" + pending.suffix : context.promoCode;
+          var message = pending ? buildMessage(promoCode) : context.message;
+          var eventId = pending ? pending.id : context.eventId;
           var inlineEmail = readInlineEmail();
           var safeCapture = leadCaptureValues;
           if (safeCapture && cfg.emailCapture && cfg.emailCapture.enabled === true) {
@@ -1552,7 +1590,6 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
             : "";
           var tracking = context.tracking;
           var testEventCode = context.testEventCode;
-          var shouldSkipContact = context.shouldSkipContact || (cfg.template === 7 && template7ContactSent);
 
           var phoneResult = null;
           Promise.all([
@@ -1614,7 +1651,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
                 return;
               }
 
-              if (!shouldSkipContact) {
+              if (!shouldSkipContact && !pending) {
                 firePixelContact(eventId);
               }
 
@@ -1709,17 +1746,13 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
                 api_meta: null
               };
 
-              try {
-                if (!shouldSkipContact) {
-                  sendTrackBestEffort(JSON.stringify({
-                    postUrl: cfg.postUrl,
-                    payload: payload
-                  }));
-                }
-              } catch (e) {}
-
-              if (!shouldSkipContact) markContactSent(cfg.slug, identity.externalId);
-              if (gatewayMode && !shouldSkipContact) template7ContactSent = true;
+              if (!shouldSkipContact) {
+                try {
+                  var attempt = pending || reserveContact(contactKey, eventId, promoCode);
+                  if (contactKey && pending) contactAttempts[contactKey] = pending;
+                  sendTrackBestEffort(JSON.stringify({ postUrl: cfg.postUrl, payload: payload }), contactKey, attempt);
+                } catch (_) {}
+              }
 
               if (gatewayMode) {
                 startTemplate7Gateway(formFn, formPhone, promoCode, atrioData, tracking, params, playerPassword)
@@ -1756,7 +1789,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
         // Al volver de WhatsApp con la pagina restaurada desde bfcache, un CTA nuevo
         // necesita una asignacion nueva; la deduplicacion de Contact sigue en storage.
         window.addEventListener("pageshow", function (event) {
-          if (!event.persisted || cfg.template !== 6) return;
+          if (!event.persisted || isAtrioDestination()) return;
           phoneVisualAttempt++;
           clickLocked = false;
           ctas.forEach(function (button) {
@@ -2074,7 +2107,7 @@ export function buildPublicLandingRuntimeSource(includeEntryFunnel = false, acco
       }
 
       function init() {
-        if (cfg.template === 7 && window.__LB_IDENTITY_READY__) {
+        if (cfg.template === 7 && cfg.entryTemplate !== 9 && window.__LB_IDENTITY_READY__) {
           window.__LB_IDENTITY_READY__.then(function () {
             recordLandingJourneyStart();
             prearmContactContext();

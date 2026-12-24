@@ -24,7 +24,7 @@ export async function captureAtrioMetaView(request: NextRequest, input: Record<s
     if (!landing) return reply();
     const event = await reserveAtrioMetaJourney({
       request, landing, name: "ViewContent", key: input.sessionId,
-      fbc: input.fbc, fbp: input.fbp, provenance: input.provenance,
+      fbc: input.fbc, fbp: input.fbp, provenance: input.provenance, externalId: input.external_id,
     });
     if (!event) return reply();
     after(async () => { try { await event.deliver(); } catch { /* Independent from the landing. */ } });

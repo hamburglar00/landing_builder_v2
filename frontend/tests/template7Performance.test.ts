@@ -108,7 +108,7 @@ for (const provider of ["rey_de_ases", "ases_del_norte", "ganamos_net", "multi_s
       assert.match(html, /form_phone: formPhone/);
       assert.match(html, /promo_code: promoCode/);
       assert.match(html, /event_id: eventId/);
-      assert.match(html, /shouldSkipContact = context.shouldSkipContact/);
+      assert.match(html, /shouldSkipContact = !!\(previous && previous.sent\)/);
       for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) new Script(match[1]);
       const runtime = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].at(-1)![1];
       assert.doesNotMatch(runtime, /addEventListener\("DOMContentLoaded", init/);

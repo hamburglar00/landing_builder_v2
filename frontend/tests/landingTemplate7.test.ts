@@ -97,7 +97,7 @@ test("la plantilla 7 publica un formulario de nombre con asesor de Atrio", () =>
   assert.doesNotMatch(source, /device_id: deviceId|localStorage\.setItem\("lb_cid"/);
   assert.match(source, /notifyAtrioClick\(atrioData\)/);
   assert.doesNotMatch(html, /landing-phone\?name=prueba-7/);
-  assert.match(source, /template7ContactSent = true/);
+  assert.match(source, /contactAttempts\[key\] = attempt/);
   assert.match(source, /target_provider: gatewayMode \? cfg.targetProvider/);
   assert.match(source, /cfg\.targetProvider === "multi_skin"/);
   assert.match(source, /"ases_del_norte_gateway"/);
@@ -185,9 +185,9 @@ test("Template 7 inicia bootstrap antes del Pixel y conserva Contact sin duplica
   assert.match(publicRuntime, /recordLandingJourneyStart\(\);/);
   assert.equal(html.match(/fbq\('trackSingle', "123456", 'PageView'\)/g)?.length, 1);
   assert.match(html, /ready\.then\(init,init\)/);
-  assert.match(publicRuntime, /shouldSkipContact = context\.shouldSkipContact \|\| \(cfg\.template === 7 && template7ContactSent\)/);
-  assert.match(publicRuntime, /if \(!shouldSkipContact\) markContactSent/);
-  assert.match(publicRuntime, /if \(gatewayMode && !shouldSkipContact\) template7ContactSent = true/);
+  assert.match(publicRuntime, /shouldSkipContact = !!\(previous && previous.sent\)/);
+  assert.match(publicRuntime, /if \(delivered && key\) markContactSent\(key, attempt\)/);
+  assert.match(publicRuntime, /if \(!shouldSkipContact && !pending\) \{\s*firePixelContact\(eventId\)/);
   for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) new Script(match[1]);
   new Script(publicRuntime);
 });

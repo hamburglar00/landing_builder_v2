@@ -26,6 +26,107 @@ const landing=s=>({...s.landing,id:'',name:''});
 const input=(action,promo,id)=>({action,promo_code:promo,phone:'00000001',agency_id:147,manager_id:635,
  bot_phone:'00000002',action_event_id:id,event_time:h.now-100,dateTime:new Date((h.now-100)*1000).toISOString()});
 let checks=0;
+// T9 supports signup without a phone. The root must be the exact first
+// purchase for this account, including when CAPI delivery is retried.
+{
+  const advisor='19000000-0000-4000-8000-000000000004';
+  const player='19000000-0000-4000-8000-000000000005';
+  const client='19000000-0000-4000-8000-000000000006';
+  const other='19000000-0000-4000-8000-000000000007';
+  const {s,a}=fixture();
+  const cfg={...h.config,repeat_purchase_capi_window_days:7,meta_ads_only_capi:false};
+  const pixels=[{...cfg,is_default:true}];
+  s.tables.conversions_config=[cfg];
+  s.tables.conversions_pixel_configs=pixels;
+  const payment=id=>({
+    ...input('PURCHASE',bCode,'event-'+id),phone:'',agency_id:'',bot_phone:'',manager_id:'',
+    amount:1000,transaction_id:'payment-'+id,source_platform:'atrio',emitter_platform:'atrio',
+    atrio_id:advisor,players_id:player,atrio_client_id:client,player_username:'ana',
+    full_name:'Otra Persona',event_time:h.now-250+id,
+  });
+  const run=async(id,override={})=>{
+    const ctx={};
+    const res=await h.api.handlePurchase(s.db,{...payment(id),...override},landing(s),cfg,pixels,ctx);
+    await h.api.completePurchaseEventClaim(s.db,ctx,ctx.inboxStatus??(res.ok?'processed':'error'));
+    return res.status;
+  };
+  assert.equal(await run(10),400,'without a durable job there is no implicit retry');
+  assert.equal(s.sent.length,0);
+  checks++;
+  Object.assign(a,{
+    source_platform:'landing',phone:'',assigned_gerencia_id:null,lead_gerencia_id:null,lead_agency_id:'',
+    atrio_id:advisor,atrio_players_id:player,atrio_client_id:client,promo_code:bCode,
+    fn:'',form_fn:'Ana',ln:'',fbp:a.fbp+'.YXBw_Q',
+  });
+  assert.equal(await run(1),200);
+  assert.equal(a.purchase_type,'first');
+  assert.equal(JSON.parse(a.purchase_payload_raw).full_name,'Otra Persona');
+  assert.equal(a.fn,'');assert.equal(a.ln,'');
+  assert.equal(a.form_fn,'Ana');
+  assert.equal(await run(1),200);
+  assert.equal(s.sent.length,1,'same event cannot be emitted twice');
+  checks++;
+  for(const [i,override] of [{atrio_id:other},{players_id:other},{atrio_client_id:other},{player_username:'another'}].entries()){
+    assert.equal(await run(i+20,override),400);
+    assert.equal(s.sent.length,1,'a real identity conflict must not be retried');
+    checks++;
+  }
+  assert.equal(await run(2),200);
+  const repeat=s.tables.conversions.at(-1);
+  assert.equal(repeat.purchase_type,'repeat');
+  assert.equal(repeat.purchase_journey_start_id,a.id);
+  assert.equal(repeat.purchase_status_capi,'enviado');
+  assert.equal(repeat.atrio_purchase_capi_claims,1);
+  assert.equal(repeat.atrio_purchase_capi_due_at,null);
+  assert.equal(s.sent.length,2);
+  const event=s.sent.at(-1).payload.data[0];
+  assert.equal(event.action_source,'chat');
+  assert.equal(event.user_data.fn,s.sent[0].payload.data[0].user_data.fn);
+  assert.ok(event.user_data.fn);
+  assert.ok(!event.user_data.ln&&!event.user_data.ph);
+  assert.equal(event.user_data.fbp,a.fbp);
+  assert.equal(event.user_data.fbc,a.fbc);
+  checks++;
+  const retry=async()=>{
+    repeat.purchase_status_capi='error';
+    // Recreate an eligible past deadline. A terminal receipt alone cannot
+    // be reopened by changing the display status.
+    repeat.atrio_purchase_capi_due_at=new Date((h.now-1)*1000).toISOString();
+    const res=await h.handlers['retry-failed-conversions'](new Request('https://fixture.invalid/retry',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cron_secret:'synthetic-cron'}),
+    }));
+    assert.equal(res.status,200,await res.text());
+    return repeat.purchase_status_capi;
+  };
+  Object.assign(repeat,{fn:'Otra',ln:'Persona'}); // Legacy rows copied the receipt holder.
+  assert.equal(await retry(),'enviado');
+  const replay=s.sent.at(-1).payload.data[0];
+  assert.equal(replay.event_id,event.event_id);
+  assert.equal(replay.event_time,event.event_time);
+  assert.deepEqual(replay.user_data,event.user_data);
+  checks++;
+  repeat.created_at=new Date((h.now-60)*1000).toISOString();
+  for(const invalid of [
+    {atrio_id:other},{purchase_atrio_players_id:other},{atrio_client_id:other},
+    {registration_atrio_players_id:other},{user_id:other},{landing_id:other},{currency:'USD'},
+    {purchase_type:'repeat'},{purchase_event_time:null},{promo_code:aCode},{purchase_player_username:'another'},
+  ]){
+    const original=structuredClone(a);
+    Object.assign(a,invalid);
+    assert.equal(await retry(),'error',JSON.stringify(invalid));
+    assert.equal(s.sent.length,3);
+    for(const key of Object.keys(invalid))a[key]=original[key];
+    checks++;
+  }
+  const firstAt=a.purchase_event_time;
+  a.purchase_event_time=null;
+  repeat.created_at=new Date((h.now-7300)*1000).toISOString();
+  assert.equal(await retry(),'skipped_repeat_missing_first_time');
+  assert.equal(s.sent.length,3);
+  a.purchase_event_time=firstAt;
+  assert.equal(await retry(),'enviado','an old Repeat with a valid date remains eligible');
+  checks++;
+}
 for(const onlyAds of [true,false]){
  const {s,a}=fixture();const before=structuredClone(a),ctx={};
  const res=await h.api.handleLead(s.db,input('LEAD',bCode,'new-B'),landing(s),{...h.config,send_lead_capi:true,meta_ads_only_capi:onlyAds},[{...h.config,pixel_id:'19000002'}],ctx);

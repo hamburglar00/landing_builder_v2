@@ -14,6 +14,7 @@ export type StartRequest = {
   advisor_id: string;
   advisor_slug: string;
   promo_code: string;
+  metaVisit?: ReturnType<typeof import("../tracking/metaVisit").metaVisit>;
   attribution?: Record<string, string>;
 };
 

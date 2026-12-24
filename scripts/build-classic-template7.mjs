@@ -25,6 +25,13 @@ const registrationStatsSource = '// GENERATED from landing-builder/frontend/lib/
 // Both landing engines send into the same Builder ledger.
 for (const [source, target] of [
   ['frontend/lib/tracking/atrioMetaJourney.server.ts', 'lib/tracking/atrioMetaJourney.server.ts'],
+  ['frontend/lib/tracking/atrioMetaView.server.ts', 'lib/tracking/atrioMetaView.server.ts'],
+  ['frontend/lib/tracking/metaVisit.ts', 'lib/tracking/metaVisit.ts'],
+  ['supabase/functions/conversions/meta_cookies.ts', 'lib/tracking/metaCookies.ts'],
+  ['supabase/functions/conversions/meta_receipt.ts', 'lib/tracking/metaReceipt.ts'],
+  ['frontend/lib/tracking/queue.ts', 'lib/tracking/queue.ts'],
+  ['frontend/lib/tracking/retryDelivery.ts', 'lib/tracking/retryDelivery.ts'],
+  ['frontend/app/api/track/retry/route.ts', 'app/api/track/retry/route.ts'],
   ['supabase/functions/_shared/landing-template.ts', 'lib/landing/template-classification.ts'],
   ['supabase/functions/_shared/meta-journey-receipt.ts', 'lib/tracking/metaJourneyReceipt.ts'],
 ]) {

@@ -20,13 +20,13 @@ export function productionGatewayLandingDependencies(): GatewayLandingDependenci
     // The private invoker RPC includes the current is_client_access_blocked result.
     async blocked() { return false; },
     async render(row, claims) { return (await import("./gatewayLanding.render")).renderGatewayLanding(row, claims); },
-    async dispatch(operation, request) {
+    async dispatch(operation, request, verifiedLandingSource) {
       const input = new NextRequest(request);
       switch (operation) {
         case "client-identity/bootstrap": return (await import("../../app/api/client-identity/bootstrap/route")).POST(input);
         case "template7/destination": return (await import("../../app/api/template7/destination/route")).POST(input);
         case "template7/warm": return (await import("../../app/api/template7/warm/route")).POST(input);
-        case "template7/prepare": return (await import("../../app/api/template7/prepare/route")).POST(input);
+        case "template7/prepare": return (await import("../reyDeAses/web-preparation.server")).issueWebPreparation(input, verifiedLandingSource);
         case "track": return (await import("../../app/api/track/route")).POST(input);
         case "journey-start": return (await import("../../app/api/journey-start/route")).POST(input);
         case "entry-funnel": return (await import("../../app/api/entry-funnel/route")).POST(input);

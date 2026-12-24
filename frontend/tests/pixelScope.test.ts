@@ -3,6 +3,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { buildPixelInitScript } from "../components/public-landing/metaPixelHtml";
 import { buildPublicLandingRuntimeSource, buildRuntimeConfig } from "../components/public-landing/PublicLandingRuntimeScript";
+import { renderClassicPublicLandingHtml, renderPublicLandingHtml } from "../components/public-landing/renderPublicLandingHtml";
 import { buildTemplate7FastRuntime } from "../components/public-landing/template7FastRuntime";
 import type { PublicLandingConfig } from "../components/public-landing/types";
 
@@ -40,7 +41,7 @@ for (const engine of ["constructor", "classic"] as const) {
           id: "a0000000-0000-4000-8000-000000000001", name: "fixture", schemaVersion: 1,
           layout: { template }, tracking: { pixelId: "123456", sendContactPixel: true, ctaMetaEvent: selectedEvent },
         } as PublicLandingConfig;
-        const init = buildPixelInitScript(config.tracking.pixelId, "fixture", "54", engine === "classic");
+        const init = buildPixelInitScript(config.tracking.pixelId, "fixture", "54");
         runInNewContext(init.replace(/^<script>/, "").replace(/<\/script>$/, ""), context);
         const source = usesAtrio
           ? buildTemplate7FastRuntime("fixture", config, engine === "classic" ? "function getOrCreateDeviceId(){return 'device';}" : "", false)
@@ -56,6 +57,37 @@ for (const engine of ["constructor", "classic"] as const) {
     }
   });
 }
+
+test("T7 and Classic T8 respect a pending identity, T9 starts Pixel immediately", async () => {
+  for (const engine of ["constructor", "classic"] as const) for (const template of [7, 8, 9] as const) {
+    const label = engine + " T" + template;
+    const config = {
+      id: "a0000000-0000-4000-8000-000000000001", name: "fixture", schemaVersion: 1,
+      layout: { template }, tracking: { pixelId: "123456", target_provider: "ganamos_net" },
+      content: { title: ["Fixture"], subtitle: [""], ctaText: "Entrar" },
+    } as PublicLandingConfig;
+    const params = { slug: "fixture", config };
+    const html = engine === "classic"
+      ? renderClassicPublicLandingHtml(params, "function getOrCreateDeviceId(){return 'device';}")
+      : renderPublicLandingHtml(params);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+      .map(match => match[1]).filter(source => source.includes("fbevents.js"));
+    assert.equal(scripts.length, 1, label);
+    const { context, deliveries } = pixelHarness();
+    let release!: () => void;
+    const ready = new Promise<void>(resolve => { release = resolve; });
+    Object.assign(context.window, { __LB_IDENTITY_READY__: ready });
+    runInNewContext(scripts[0], context);
+    const waitsForIdentity = template === 7 || (engine === "classic" && template === 8);
+    assert.equal(deliveries.length, waitsForIdentity ? 0 : 1, label + " while waiting");
+    release();
+    await ready;
+    assert.deepEqual(deliveries.map(item => item.event), ["PageView"], label + " once ready");
+    const withoutIdentity = pixelHarness();
+    runInNewContext(scripts[0], withoutIdentity.context);
+    assert.equal(withoutIdentity.deliveries.length, 1, label + " without bootstrap");
+  }
+});
 
 test("CTA without its own configured pixel never falls back to another initialized pixel", () => {
   const { context, deliveries } = pixelHarness();

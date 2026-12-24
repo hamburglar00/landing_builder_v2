@@ -15,6 +15,35 @@ function recoveryRuntime(source: string) {
   return source.slice(start, end + "\n      }".length) + "\n";
 }
 
+test("long campaigns fit the same start and recovery envelope without losing the selected skin or card", () => {
+  for (const classic of [false, true]) {
+    const source = buildTemplate7FastRuntime("fixture", { id: "landing", layout: { template: 8 } } as never,
+      classic ? "function getOrCreateDeviceId(){return 'device';}" : "");
+    const payload = {
+      card_index: 2, landing_slug: "fixture", promo_code: "TEST-cafe",
+      attribution: {
+        card_index: "2", target_provider: "multi_skin", skin_code: "ganamos_plus",
+        fbc: "fb.1.1760000000000.from-click", external_id: "a0000000-0000-4000-8000-000000000009",
+        landing_attribution: { fbc_source: "url" }, utm_source: "meta",
+        utm_campaign: "a\n".repeat(900), utm_term: "💡".repeat(900), utm_content: "漢".repeat(500),
+        conjunto: "b".repeat(500), anuncio: "🧪".repeat(550), campana: "🧪".repeat(550),
+      },
+    };
+    const serialized = new Script(recoveryRuntime(source) + "\nserializeTemplate7Entry(payload);")
+      .runInNewContext({ payload, TextEncoder });
+    assert.ok(Buffer.byteLength(serialized) <= 4096);
+    const body = JSON.parse(serialized);
+    assert.equal(body.card_index, 2);
+    assert.equal(body.attribution.card_index, "2");
+    assert.equal(body.attribution.target_provider, "multi_skin");
+    assert.equal(body.attribution.skin_code, "ganamos_plus");
+    assert.equal(body.attribution.utm_campaign, "a".repeat(500));
+    assert.equal(body.attribution.utm_source, "meta");
+    assert.equal(body.attribution.fbc, "fb.1.1760000000000.from-click");
+    assert.equal(body.attribution.external_id, "a0000000-0000-4000-8000-000000000009");
+  }
+});
+
 test("a previous preparation only hides its own form, releases on lookup failure and tolerates a missing asset", async () => {
   const storage = new Map<string, string>();
   const localStorage = { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) };
@@ -61,9 +90,9 @@ test("a previous preparation only hides its own form, releases on lookup failure
     const failedPage = visit();
     failedPage.window.__T7_RETURN_CHECK__!.paint();
     new Script(recoveryRuntime(warm) + warm.slice(begin, end) + "\nwarmTemplate7Entry();").runInNewContext({
-      window: failedPage.window, cfg, template7EntryGeneration: 0, template7DestinationKey: () => cfg.slug,
+      TextEncoder, window: failedPage.window, cfg, template7EntryGeneration: 0, template7DestinationKey: () => cfg.slug,
       ensureAtrioPromise: async () => failed, fetchWithEntryRecovery: async () => { throw Error("offline"); },
-      collectMetaTrackingParams: () => ({}), queryParams: () => new URLSearchParams(), landingResolution: "",
+      getOrCreateExternalId: () => "a0000000-0000-4000-8000-000000000009", collectMetaTrackingParams: () => ({}), queryParams: () => new URLSearchParams(), landingResolution: "",
       template7Transition: null, document: { querySelector: () => null }, setTemplate7Error() {},
     });
     await new Promise(resolve => setImmediate(resolve));
@@ -139,7 +168,7 @@ async function runWarm(value: object, classic = false, warmResult: object = {rea
     return { ok: true, json: async () => url.includes('/warm') ? warmResult : {handoff_url:`https://casino.test/${classic ? 'start' : 'prepare'}?t=opaque`} };
   };
   new Script(recoveryRuntime(source) + buildTemplate7HandoffRuntimeScript() + source.slice(transitionStart, transitionEnd) + source.slice(start, end) + "\nwarmTemplate7Entry();").runInNewContext({
-    Promise, URL, cfg: { landingId: "landing", slug: "test", targetProvider: "ganamos_net" },
+    TextEncoder, Promise, URL, cfg: { landingId: "landing", slug: "test", targetProvider: "ganamos_net" },
     window: { __T9_ENTRY_COHORT__: cohort, location: { assign: (url: string) => redirects.push(url) } },
     ensureAtrioPromise: async () => ({...value}), getOrCreateDeviceId: () => "device",
     template7DestinationKey: () => 'test',
@@ -148,7 +177,7 @@ async function runWarm(value: object, classic = false, warmResult: object = {rea
     set template7EntryGeneration(value: number) { state.template7EntryGeneration = value; },
     document: {querySelector: () => null}, setTemplate7Error: () => {},
     queryParams: () => new URLSearchParams('landing=diana&fbclid=original-click&utm_source=facebook&new_meta_field=x&target_provider=evil&advisor_id=foreign'),
-    collectMetaTrackingParams: () => ({fbc:'fb.1.123.original-click',fbp:'fb.1.123.original-browser'}), landingResolution:'url_parameter',
+    getOrCreateExternalId: () => "a0000000-0000-4000-8000-000000000009", collectMetaTrackingParams: () => ({landing_attribution:{fbc_source:'url'},fbc:'fb.1.123.original-click',fbp:'fb.1.123.original-browser'}), landingResolution:'url_parameter',
   });
   await new Promise(resolve => setImmediate(resolve));
   return { requests, redirects };
@@ -163,7 +192,7 @@ test("returning pool visitor uses existing identity/name and promo without anoth
   assert.equal(Reflect.get(requests[0].payload, "name"), "Existing");
   assert.equal(Reflect.get(requests[0].payload, "promo_code"), "PROMO");
   assert.equal(Reflect.has(requests[0].payload, "device_id"), false);
-  assert.deepEqual(Reflect.get(requests[0].payload,"attribution"),{landing:'test',landing_resolution:'url_parameter',target_provider:'ganamos_net',skin_code:'',fbp:'fb.1.123.original-browser',fbc:'fb.1.123.original-click',utm_source:'facebook'});
+  assert.deepEqual(Reflect.get(requests[0].payload,"attribution"),{external_id:"a0000000-0000-4000-8000-000000000009",landing_attribution:{fbc_source:'url'},landing:'test',landing_resolution:'url_parameter',target_provider:'ganamos_net',skin_code:'',fbp:'fb.1.123.original-browser',fbc:'fb.1.123.original-click',utm_source:'facebook'});
   assert.deepEqual(redirects, ["https://casino.test/prepare?t=opaque"]);
 });
 test("classic pool recovery preserves its stable device identifier and preparation endpoint", async () => {

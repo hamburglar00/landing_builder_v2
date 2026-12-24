@@ -94,10 +94,9 @@ test("mantiene estable el bloque activo de Meta Pixel", () => {
   const pixelScript = buildPixelInitScript("abc123456", "slug-test");
   const pixelNoscript = buildPixelNoscript("abc123456");
 
-  assert.equal(
-    sha256(pixelScript),
-    "c5778e931b54be88c18d2ac04310a48a737d1f0b0b713fe8e52ac026c4c128eb",
-  );
+  assert.match(pixelScript, /metaBrowser\.identity\(params, storageNamespace\)/);
+  assert.match(pixelScript, /safeUUID\(\)/);
+  assert.doesNotMatch(pixelScript, /params\.get\(['"](?:external_id|eid)['"]\)|document\.cookie\s*=/);
   assert.equal(
     sha256(pixelNoscript),
     "2c57ae4dcb0eda01ead14e7ca178241ed91c0ca61bef0f370705d8b5145e142c",

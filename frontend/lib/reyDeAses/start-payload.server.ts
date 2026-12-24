@@ -1,3 +1,4 @@
+import { metaVisit, visitCookie } from "../tracking/metaVisit";
 import type { StartRequest } from "./contracts";
 import { validExperimentCohort, validateEntryFunnelContext } from "../landing/entryFunnel";
 import { entryFunnelGatewayOrigins } from "../landing/entryFunnel.origins.server";
@@ -32,11 +33,17 @@ export function parseTemplate7StartPayload(value: unknown): StartRequest | null 
   const attribution: Record<string, string> = {};
   for (const key of ATTRIBUTION_KEYS) {
     const field = (rawAttribution as Record<string, unknown> | undefined)?.[key];
+    if (key === "fbc" || key === "fbp") {
+      const cookie = visitCookie(key, field);
+      if (cookie) attribution[key] = cookie;
+      continue;
+    }
     if (field !== undefined && (typeof field !== "string" || field.length > 500 || /[\x00-\x1f\x7f]/.test(field))) return null;
     if (key === "landing_resolution" && field && !["url_parameter", "path", "automatic"].includes(String(field))) return null;
     if (field) attribution[key] = field;
   }
   return {
+    metaVisit: metaVisit(data.attribution, data.metaVisit),
     ...(validExperimentCohort(data.experiment_cohort) ? { experiment_cohort: data.experiment_cohort } : {}),
     ...(funnel && funnel.landing_id === data.landing_id ? { entry_funnel: funnel } : {}),
     ...(data.card_index !== undefined ? { card_index: Number(data.card_index) } : {}),
