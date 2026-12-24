@@ -6,6 +6,7 @@ import { metaDeliveryExpired, metaDeliveryLimit, nextMetaDelivery } from "./meta
 type Purchase = Pick<ConversionRow, "user_id" | "source_platform" | "purchase_payload_raw" |
   "atrio_id" | "purchase_atrio_id" | "atrio_players_id" | "purchase_atrio_players_id"> & {
   atrio_purchase_capi_claims?: number | null;
+  repeat_anchor_due_at?: string | null;
 };
 
 // A WhatsApp purchase may inherit an Atrio contact. Only the payment
@@ -18,7 +19,9 @@ export function isAtrioWebPurchase(row: Purchase) {
 }
 
 export function duePurchaseFilter(now = Date.now()) {
-  return "atrio_purchase_capi_claims.is.null,atrio_purchase_capi_due_at.lte." + new Date(now).toISOString();
+  // Applied by PostgREST before LIMIT. Neither clock can reopen the other.
+  const iso = new Date(now).toISOString();
+  return `and(or(atrio_purchase_capi_claims.is.null,atrio_purchase_capi_due_at.lte.${iso}),or(repeat_anchor_due_at.is.null,repeat_anchor_due_at.lte.${iso}))`;
 }
 
 /** Called only after building the complete request. The conditional PATCH
@@ -38,10 +41,15 @@ export async function claimAtrioPurchase(
   const query = update({
     atrio_purchase_capi_claims: attempt,
     atrio_purchase_capi_due_at: due,
+    repeat_anchor_due_at: null,
     // On the last claim a lost worker must remain visible as unconfirmed
     // without allowing a tenth dispatch.
     ...(!due ? { purchase_status_capi: "error" } : {}),
   });
+  // Compare the exact snapshot. A competing worker may have deferred this
+  // lookup after selection, without changing the HTTP attempt count.
+  if (row.repeat_anchor_due_at == null) query.is("repeat_anchor_due_at", null);
+  else query.eq("repeat_anchor_due_at", row.repeat_anchor_due_at).lte("repeat_anchor_due_at", new Date().toISOString());
   const { data, error } = await (previous === null ? query.is("atrio_purchase_capi_claims", null)
     : query.eq("atrio_purchase_capi_claims", previous).lte("atrio_purchase_capi_due_at", new Date().toISOString()))
     .select("id").maybeSingle();

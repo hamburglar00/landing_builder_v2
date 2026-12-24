@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import type { LandingPurchaseOptions } from "../_shared/landing-purchase-options.ts";
 import { frozenLandingCtaEvent } from "./landing_cta_event.ts";
+import { META_CAPI_DELIVERY } from "./meta_receipt.ts";
 import { normalizeMetaFbc, normalizeMetaFbp } from "./meta_cookies.ts";
 import { resolveMetaActionSource } from "./meta_action_source.ts";
 import { sanitizeMetaEventSourceUrl } from "./meta_source_url.ts";
@@ -282,14 +283,21 @@ export function repeatWindowRejection(
   reason: RepeatPurchaseCapiWindowDecision["reason"],
   repeat?: { created_at?: string; purchase_event_time?: number | null },
   nowMs = Date.now(),
-) {
-  // Allow the first purchase to arrive out of order (the ingest queue retries
-  // for ~91 min). A missing anchor must not monopolize the oldest 100 jobs.
+): { status: string; note: string; definitive: boolean; retryAt?: string } {
+  // Preserve every cron pass during ingestion (~91 min), then space out
+  // missing anchors. Late inserts do not restart the Meta delivery window.
   if (reason === "missing_event_time" && repeat) {
-    const recorded = Date.parse(repeat.created_at ?? "") || Number(repeat.purchase_event_time) * 1000;
-    if (!Number.isFinite(recorded) || recorded <= nowMs - 2 * 60 * 60 * 1000) {
+    const eventMs = (eventTimeOfPurchase(repeat) ?? 0) * 1000;
+    const expires = eventMs + META_CAPI_DELIVERY.standardTtlSeconds * 1000;
+    if (eventMs <= 0 || nowMs >= expires) {
       return { status: "skipped_repeat_missing_first_time", note: "REPEAT PURCHASE CAPI OMITIDO: SIN FECHA VERIFICABLE DE PRIMERA COMPRA", definitive: true };
     }
+    const hours = (nowMs - eventMs) / 3_600_000;
+    const minutes = hours < 2 ? 0 : hours < 6 ? 30 : hours < 24 ? 120 : hours < 72 ? 360 : 720;
+    return {
+      status: "error", note: "REPEAT PURCHASE CAPI PENDIENTE POR FECHA DE PRIMERA COMPRA", definitive: false,
+      retryAt: new Date(Math.min(expires, nowMs + minutes * 60_000)).toISOString(),
+    };
   }
   if (reason === "outside_window") {
     return { status: "skipped_repeat_purchase_outside_window", note: "REPEAT PURCHASE CAPI OMITIDO FUERA DEL PLAZO", definitive: true };

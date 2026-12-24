@@ -4004,16 +4004,19 @@ async function sendToMetaCAPI(
       purchaseConfig.repeat_purchase_capi_calendar_timezone,
     );
     if (!windowDecision.enabled) {
-      const rejection = repeatWindowRejection(windowDecision.reason, row);
+      const rejection = repeatWindowRejection(windowDecision.reason, { ...row, purchase_event_time: eventTime });
       const { data: current } = await db.from("conversions")
         .select("observaciones").eq("id", rowId).single();
-      await db.from("conversions").update({
+      const { error: scheduleError } = await db.from("conversions").update({
         purchase_status_capi: rejection.status,
+        repeat_anchor_due_at: rejection.retryAt ?? null,
         observaciones: appendObservation(
           current?.observaciones ?? "",
           rejection.note,
         ),
-      }).eq("id", rowId);
+      }).eq("id", rowId).eq("user_id", row.user_id).eq("purchase_event_id", eventId)
+        .in("purchase_status_capi", ["", "error"]).is("atrio_purchase_capi_claims", null).is("repeat_anchor_due_at", null);
+      if (scheduleError) throw Error("Repeat Purchase schedule unavailable");
       await writeLog(db, row.user_id, "sendToMetaCAPI",
         rejection.definitive ? "INFO" : "ERROR", rejection.note,
         JSON.stringify({
@@ -4023,6 +4026,7 @@ async function sendToMetaCAPI(
           calendar_timezone: purchaseConfig.repeat_purchase_capi_calendar_timezone,
           first_event_time: firstPurchaseEventTime,
           repeat_event_time: eventTime,
+          retry_at: rejection.retryAt,
           reason: windowDecision.reason,
         }), rowId);
       return rejection.definitive;

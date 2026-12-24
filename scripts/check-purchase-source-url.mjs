@@ -10,7 +10,7 @@ import { runInNewContext } from 'node:vm';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const ts = createRequire(path.join(root, 'frontend/package.json'))('typescript');
 const now = Math.floor(Date.now() / 1000);
-class Clock extends Date { constructor(...args) { super(...(args.length ? args : [now * 1000])); } static now() { return now * 1000; } }
+class Clock extends Date { constructor(...args) { super(...(args.length ? args : [Clock.now()])); } static now() { return now * 1000; } }
 const owner = '19000000-0000-4000-8000-000000000001';
 const landingId = '19000000-0000-4000-8000-000000000002';
 const pixel = '19000001', sourceUrl = 'https://landing.example.invalid/gast';

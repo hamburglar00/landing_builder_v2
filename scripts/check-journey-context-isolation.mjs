@@ -6,6 +6,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const source=readFileSync(new URL('./check-meta-receipts.mjs',import.meta.url),'utf8');
 const boundary=source.indexOf('const cases = [');assert.ok(boundary>0);
 let setup=source.slice(0,boundary)
+ .replace("export const harness={api,", "export const harness={setAge(seconds){Clock.now=()=>1000*(now+seconds)},api,")
  .replace("const root = fileURLToPath(new URL('../', import.meta.url));",`const root = ${JSON.stringify(root)};`)
  .replace('exports.fixtureApi={sendToMetaCAPI,','exports.fixtureApi={handleLead,sendToMetaCAPI,');
 setup+='\nexport {h};';
@@ -121,10 +122,21 @@ let checks=0;
   const firstAt=a.purchase_event_time;
   a.purchase_event_time=null;
   repeat.created_at=new Date((h.now-7300)*1000).toISOString();
-  assert.equal(await retry(),'skipped_repeat_missing_first_time');
+  h.setAge(7300);
+  const claims=repeat.atrio_purchase_capi_claims;
+  assert.equal(await retry(),'error');
+  assert.equal(repeat.repeat_anchor_due_at,new Date((h.now+7300+1800)*1000).toISOString());
+  assert.equal(repeat.atrio_purchase_capi_claims,claims);
   assert.equal(s.sent.length,3);
   a.purchase_event_time=firstAt;
+  assert.equal(await retry(),'error','the first date is not looked up again before the next deadline');
+  h.setAge(7300+1800);
   assert.equal(await retry(),'enviado','an old Repeat with a valid date remains eligible');
+  assert.equal(repeat.repeat_anchor_due_at,null);
+  assert.equal(s.sent.length,4);
+  assert.equal(s.sent.at(-1).payload.data[0].event_id,event.event_id);
+  assert.equal(s.sent.at(-1).payload.data[0].event_time,event.event_time);
+  h.setAge(0);
   checks++;
 }
 for(const onlyAds of [true,false]){
@@ -454,6 +466,49 @@ for(const simple of [true,false]){
   assert.equal(local.purchase_type,"first");
   assert.notEqual(local.id,a.id);
   assert.ok(!local.purchase_journey_start_id && !local.fbc,"A receiver's lookup cannot use a Lead from another currency");
+  checks++;
+}
+// WhatsApp can also receive the repeat before the first payment is visible.
+// Simulate the gap at dispatch, then recover using the original event identity.
+for (const expired of [false,true]) {
+  const {s}=fixture();
+  const first=await pay(s,"ana","wa-first",{promo:aCode,time:h.now-200});
+  const repeat=await pay(s,"ana","wa-repeat");
+  assert.equal(repeat.purchase_type,"repeat");
+  assert.equal(repeat.atrio_purchase_capi_claims,undefined);
+  s.tables.conversions.splice(s.tables.conversions.indexOf(first),1);
+  s.sent.length=0;
+  repeat.purchase_status_capi="";
+  const pixels=[{...h.config,is_default:true}];
+  s.tables.conversions_pixel_configs=pixels;
+  h.setAge(8*3600);
+  await h.api.sendToMetaCAPI(s.db,h.config,pixels,repeat,repeat.id,"Purchase",repeat.purchase_event_id,
+    repeat.purchase_event_time,{value:1000,currency:"ARS",purchase_type:"repeat"});
+  assert.equal(repeat.purchase_status_capi,"error");
+  assert.equal(repeat.repeat_anchor_due_at,new Date((h.now+10*3600)*1000).toISOString());
+  s.tables.conversions.push(first);
+  const cron=async()=>{
+    const res=await h.handlers["retry-failed-conversions"](new Request("https://fixture.invalid/cron",{
+      method:"POST",body:JSON.stringify({cron_secret:"synthetic-cron"}),headers:{"Content-Type":"application/json"},
+    }));
+    assert.equal(res.status,200,await res.text());
+  };
+  await cron();
+  assert.equal(s.sent.length,0);
+  h.setAge(expired ? 7*86400 : 10*3600);
+  if(expired)s.tables.conversions_config=[];
+  await cron();
+  await cron();
+  assert.equal(repeat.purchase_status_capi,expired?"skipped_repeat_missing_first_time":"enviado");
+  assert.equal(repeat.repeat_anchor_due_at,null);
+  assert.equal(repeat.atrio_purchase_capi_claims,undefined);
+  assert.equal(s.sent.length,expired?0:1);
+  if(!expired){
+    const event=s.sent[0].payload.data[0];
+    assert.equal(event.event_time,h.now-100);
+    assert.equal(event.event_id,repeat.purchase_event_id);
+  }
+  h.setAge(0);
   checks++;
 }
 async function retry(s) {

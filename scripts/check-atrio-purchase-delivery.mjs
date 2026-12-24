@@ -161,7 +161,8 @@ if(process.argv.includes('--postgres')){
       grant usage on schema public to service_role;
       grant select, update on public.conversions to service_role;
       insert into public.conversions values ('${row.id}','${row.user_id}','purchase','stable-purchase',${row.purchase_event_time},'error');
-      ${readFileSync(root+'supabase/migrations/20261224201000_atrio_purchase_meta_recovery.sql','utf8')}`);
+      ${readFileSync(root+'supabase/migrations/20261224201000_atrio_purchase_meta_recovery.sql','utf8')}
+      ${readFileSync(root+'supabase/migrations/20261225010000_repeat_purchase_anchor_recovery.sql','utf8')}`);
     api=await localApi({name,password},'service_role',row.user_id);
     const {createClient}=createRequire(root+'frontend/package.json')('@supabase/supabase-js');
     const db=createClient(api.url,api.jwt,{auth:{persistSession:false,autoRefreshToken:false},
@@ -184,7 +185,14 @@ if(process.argv.includes('--postgres')){
       assert.equal(result.error,null);return result.data.length;
     };
     assert.equal(await visible(),1);
-    const lost=await race(row);
+    sql("update public.conversions set repeat_anchor_due_at=now()+interval '1 hour'");
+    assert.equal(await visible(),0);
+    assert.equal(await h.claimAtrioPurchase(db,row,row.id,row.purchase_event_id,row.purchase_event_time,false),null);
+    sql("update public.conversions set repeat_anchor_due_at=now()-interval '1 minute'");
+    assert.equal(await visible(),1);
+    const due=await db.from('conversions').select('repeat_anchor_due_at').single();
+    const lost=await race({...row,...due.data});
+    assert.equal(sql("select repeat_anchor_due_at is null from public.conversions"),"t");
     assert.equal(await visible(),0);
     sql("update public.conversions set atrio_purchase_capi_due_at=now()-interval '1 day'");
     assert.equal(await visible(),1);
@@ -193,6 +201,12 @@ if(process.argv.includes('--postgres')){
     await winner.finish({purchase_status_capi:'error'},false);
     assert.equal(await visible(),0);
     assert.equal(sql('select atrio_purchase_capi_claims,atrio_purchase_capi_due_at is null,purchase_status_capi from public.conversions'),'2|t|error');
+    sql(`insert into public.conversions(id,user_id,estado,purchase_event_id,purchase_event_time,purchase_status_capi,repeat_anchor_due_at)
+       select gen_random_uuid(),'${row.user_id}','purchase','next-'||n,${row.purchase_event_time}+n,'error',
+         case when n <= 120 then now()+interval '1 hour' end from generate_series(1,121) n`);
+    const queue=await db.from('conversions').select('purchase_event_id').or(h.duePurchaseFilter())
+      .order('purchase_event_time').limit(100);
+    assert.deepEqual(queue.data,[{purchase_event_id:'next-121'}],'deferred lookups must not hide the next actionable row');
     console.log('PASS PostgreSQL 17 + PostgREST: one winner out of five, dead worker recovery, stale acknowledgement rejected');
   } finally {
     try{api?.close();}finally{

@@ -185,6 +185,27 @@ Deno.test("Repeat Purchase calendar mode uses the ad account midnight and origin
   assert(resolveRepeatPurchaseCapiWindowDecision(1, first, midnight).enabled, "Does not change the 24-hour option");
 });
 
+Deno.test("Repeat waits for its own first payment until the original event expires", () => {
+  const event = 1_700_000_000;
+  const minute = 60_000;
+  for (const [age, delay] of [
+    [119, 0], [120, 30], [359, 30], [360, 120], [1439, 120],
+    [1440, 360], [4319, 360], [4320, 720], [10079, 1],
+  ]) {
+    const now = event * 1000 + age * minute;
+    const result = repeatWindowRejection("missing_event_time", {
+      created_at: new Date(now).toISOString(), purchase_event_time: event,
+    }, now);
+    assert(!result.definitive && result.status === "error", "A late insertion keeps its original retry budget");
+    assert(result.retryAt === new Date(now + delay * minute).toISOString(), "Expected retry at age " + age);
+  }
+  const deadline = event * 1000 + 7 * 86400_000;
+  for (const row of [{ purchase_event_time: event }, { created_at: new Date(event * 1000).toISOString() }, {}]) {
+    const expired = repeatWindowRejection("missing_event_time", row, deadline);
+    assert(expired.status === "skipped_repeat_missing_first_time" && expired.definitive, "Missing anchors expire");
+  }
+});
+
 Deno.test("Repeat Purchase reports an invalid timezone separately from dates", () => {
   for (const zone of ["Invalid/Zone", "", "+03:00"]) {
     for (const firstTime of [1_700_000_000, null, 0]) {

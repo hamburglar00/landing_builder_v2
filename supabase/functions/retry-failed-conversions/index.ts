@@ -182,7 +182,7 @@ Deno.serve(async (req) => {
     const { data: rows, error } = await db
       .from("conversions")
       .select(
-        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, atrio_purchase_capi_claims, atrio_purchase_capi_due_at, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_client_id, atrio_players_id, lead_atrio_id, lead_atrio_players_id, registration_atrio_id, registration_atrio_players_id, purchase_atrio_id, purchase_atrio_players_id, form_fn, form_ln, client_ip, agent_user, external_id, observaciones",
+        "id, created_at, landing_id, landing_name, user_id, phone, source_platform, ctwa_clid, pixel_id, dataset_id, meta_pixel_id, pixel_attribution_source, pixel_attribution_conversion_id, purchase_attribution_conversion_id, contact_event_id, contact_event_time, contact_payload_raw, landing_meta_matrix, lead_event_time, lead_payload_raw, purchase_payload_raw, promo_code, purchase_event_id, purchase_event_time, atrio_purchase_capi_claims, atrio_purchase_capi_due_at, repeat_anchor_due_at, purchase_type, purchase_capi_route, purchase_capi_route_reason, valor, currency, event_source_url, email, fn, ln, ct, st, zip, country, fbp, fbc, from_meta_ads, meta_origin_evidence, assigned_gerencia_id, lead_gerencia_id, registration_gerencia_id, purchase_gerencia_id, purchase_player_username, purchase_journey_start_id, pbadmin_administration_id, pbadmin_user_id, pbadmin_attribution_conversion_id, purchase_pbadmin_administration_id, purchase_pbadmin_user_id, purchase_pbadmin_journey_id, atrio_id, atrio_client_id, atrio_players_id, lead_atrio_id, lead_atrio_players_id, registration_atrio_id, registration_atrio_players_id, purchase_atrio_id, purchase_atrio_players_id, form_fn, form_ln, client_ip, agent_user, external_id, observaciones",
       )
       .eq("estado", "purchase")
       .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES)
@@ -294,13 +294,30 @@ Deno.serve(async (req) => {
       // Two cron workers can finish preparing the same candidate. Once a
       // worker claims it, stale preparation must not overwrite its outcome.
       const updateCandidate = (fields: Record<string, unknown>) => {
-        const update = db.from("conversions").update(fields).eq("id", row.id);
-        if (!webPurchase) return update;
+        const update = db.from("conversions").update({
+          ...(row.repeat_anchor_due_at && fields.purchase_status_capi ? { repeat_anchor_due_at: null } : {}),
+          ...fields,
+        }).eq("id", row.id);
+        if (!webPurchase && !row.repeat_anchor_due_at && !("repeat_anchor_due_at" in fields)) return update;
         const pending = update.eq("user_id", row.user_id)
-          .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES).or(duePurchaseFilter());
+          .in("purchase_status_capi", PURCHASE_CAPI_RETRYABLE_STATUSES);
+        if (row.repeat_anchor_due_at == null) pending.is("repeat_anchor_due_at", null);
+        else pending.eq("repeat_anchor_due_at", row.repeat_anchor_due_at);
         return row.atrio_purchase_capi_claims == null ? pending.is("atrio_purchase_capi_claims", null)
-          : pending.eq("atrio_purchase_capi_claims", row.atrio_purchase_capi_claims);
+          : pending.eq("atrio_purchase_capi_claims", row.atrio_purchase_capi_claims)
+            .lte("atrio_purchase_capi_due_at", new Date().toISOString());
       };
+      // Close an expired lookup even if the pixel configuration is no longer available.
+      if (row.repeat_anchor_due_at) {
+        const expiry = repeatWindowRejection("missing_event_time", row);
+        if (expiry.definitive) {
+          await updateCandidate({
+            purchase_status_capi: expiry.status,
+            observaciones: appendObs(row.observaciones ?? "", expiry.note),
+          });
+          continue;
+        }
+      }
       if (webPurchase && row.purchase_event_time && metaDeliveryExpired("Purchase", Number(row.purchase_event_time))) {
         await updateCandidate({ purchase_status_capi: "skipped_old_event_time" });
         continue;
@@ -694,10 +711,12 @@ Deno.serve(async (req) => {
         );
         if (!windowDecision.enabled) {
           const rejection = repeatWindowRejection(windowDecision.reason, row);
-          await updateCandidate({
+          const { error: scheduleError } = await updateCandidate({
             purchase_status_capi: rejection.status,
+            repeat_anchor_due_at: rejection.retryAt ?? null,
             observaciones: appendObs(row.observaciones ?? "", rejection.note),
           });
+          if (scheduleError) throw Error("Repeat Purchase schedule unavailable");
           await writeConversionLog(db, row.user_id, row.id,
             rejection.definitive ? "INFO" : "ERROR", rejection.note,
             JSON.stringify({
@@ -706,6 +725,7 @@ Deno.serve(async (req) => {
               calendar_timezone: repeatCalendarTimezone,
               first_event_time: firstPurchaseEventTime,
               repeat_event_time: originalEventTime,
+              retry_at: rejection.retryAt,
               reason: windowDecision.reason,
             }), "", "");
           continue;
@@ -994,7 +1014,10 @@ Deno.serve(async (req) => {
       if (atrioClaim === null) continue;
       const finish = (fields: Record<string, unknown>, retryable: boolean, accessRejected = false) => atrioClaim
         ? atrioClaim.finish(fields, retryable, accessRejected)
-        : db.from("conversions").update(fields).eq("id", row.id);
+        : db.from("conversions").update({
+          ...fields,
+          ...(row.repeat_anchor_due_at ? { repeat_anchor_due_at: null } : {}),
+        }).eq("id", row.id);
       if (atrioClaim && metaDeliveryExpired("Purchase", eventTime)) {
         await finish({ purchase_status_capi: "skipped_old_event_time" }, false);
         continue;
@@ -1604,6 +1627,7 @@ async function purchaseRetryStillPending(
 ): Promise<boolean> {
   const query = db.from("conversions")
     .select("id, user_id, purchase_event_id, purchase_status_capi")
+    .or(duePurchaseFilter())
     .eq("id", snapshot.id)
     .eq("user_id", snapshot.user_id);
   const { data, error } = await (snapshot.purchase_event_id == null
