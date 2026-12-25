@@ -13,6 +13,12 @@ Cada ficha conserva síntomas, fecha, evidencia, última versión confirmada, ca
 
 Para errores entre servicios, guardar el código y el mensaje del cuerpo de la respuesta junto con la operación, el estado HTTP, el entorno y la referencia de la solicitud cuando esté disponible. Quitar credenciales, cookies, tokens, datos personales y enlaces de acceso antes de escribir el log. Si el proveedor no envía un cuerpo aprovechable, dejar registrado por qué. Este criterio aplica a los proyectos del workspace.
 
+## Builder — diagnóstico de reintentos de recargas
+
+**25/12/2026, Argentina.** En la versión local `d510efdb`, la agenda de `bcafe90d` podía registrar una próxima consulta que una escritura condicional no había guardado. Al vencer los siete días, la observación afirmaba que seguía faltando la fecha de la primera compra aun si ya estaba disponible. Se reprodujeron ambos casos en las funciones de Builder con datos sintéticos. Esa agenda todavía no forma parte de la referencia local de `origin/main` en `500c5013`. No se consultó producción.
+
+El cambio local `13eddf21` comprueba el identificador de la fila actualizada antes de registrar la agenda en el envío inicial y en el cron. El vencimiento indica que terminó el plazo de envío. Se conservaron los estados y el límite de siete días. La [ficha del lote 13](validation/repeat-anchor-recovery-20261224.md) detalla las pruebas y la publicación pendiente.
+
 ## Builder — reintento de Purchase con el píxel de la cuenta
 
 **18/12/2026, Argentina.** La revisión de `27a3f39b` identificó una diferencia cuando el píxel atribuido figuraba en la cuenta y faltaba su fila individual. Se cotejó el código de producción de `conversions` v201 y `retry-failed-conversions` v68. Con datos simulados, el reintento envió una compra de $700 pese al mínimo de $1.200 de la landing. Con otro píxel predeterminado, el envío inicial podía elegir ese otro destino. No se identificó una compra real afectada.
