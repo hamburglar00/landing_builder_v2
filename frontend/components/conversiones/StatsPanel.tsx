@@ -1321,7 +1321,7 @@ function ChannelStatsPanel({
       {/*  RESUMEN GENERAL  */}
       <div>
         <SectionTitle>Resumen general</SectionTitle>
-        <div data-testid="statistics-summary" className={`mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 ${channel === "atrio" ? "lg:grid-cols-8" : "lg:grid-cols-7"}`}>
+        <div data-testid="statistics-summary" className={`mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 ${channel === "atrio" ? "lg:grid-cols-9 lg:gap-2 lg:[&>div]:px-2" : "lg:grid-cols-7"}`}>
           {showJourneyStartMetrics && (
             <KpiCard
               label={startSummaryLabel}

@@ -9,7 +9,7 @@ let playwright=require('playwright');
 try{playwright=require(path.join(process.env.APPDATA,'npm/node_modules/playwright'))}catch{}
 const directory=process.env.STATS_CHECK_DIR||path.join(tmpdir(),'conversion-statistics-refinements-20261104');
 await mkdir(directory,{recursive:true});
-const compiled=await build({absWorkingDir:process.cwd(),stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+const compiled=await build({absWorkingDir:process.cwd(),outfile:'fixture.js',stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
 import React from 'react';import{createRoot}from'react-dom/client';
 import StatsPanel from './components/conversiones/StatsPanel';
 import ConversionFiltersModal from './components/conversiones/ConversionFiltersModal';
@@ -24,6 +24,12 @@ rows.push(...['chatrace','whatsapp_cloud_api'].map((source,index)=>({...rows[1],
 const starts=['whatsapp','atrio'].map((channel,i)=>({...base,id:'s'+i,start_identity_key:'s'+i,journey_destination:channel,first_seen_at:new Date(t*1000).toISOString()}));
 const params=new URLSearchParams(location.search);
 if(params.has('empty')){rows.length=0;starts.length=0}
+if(params.has('measured'))Object.assign(rows[1],{
+ internal_events_version:1,cta_clicked_event_id:'at-contact',cta_clicked_event_time:t,
+ contact_payload_raw:JSON.stringify({cta_destination:'atrio',landing_cta_meta_event:'Lead'}),
+ lead_event_id:'at-advertising-lead',lead_event_time:t,lead_status_capi:'enviado',
+ purchase_confirmed_event_id:'at-purchase',purchase_confirmed_event_time:t+3,
+});
 if(params.has('players')){
  rows.splice(0,rows.length,...Array.from({length:51},(_,index)=>({...base,id:'first-'+index,external_id:'player-'+index,promo_code:'P-'+index,contact_event_id:'c-'+index,contact_event_time:t,contact_payload_raw:JSON.stringify({cta_destination:'whatsapp'}),telefono_asignado:'5491111111111',lead_event_id:'l-'+index,lead_event_time:t+1,purchase_event_id:'first-'+index,purchase_event_time:t+2,purchase_type:'first',purchase_player_username:'player-'+index,purchase_agency_id:'184',valor:1000})),
  ...Array.from({length:38},(_,index)=>({...base,id:'repeat-'+index,external_id:'player-'+index%16,promo_code:'P-'+index%16,purchase_event_id:'repeat-'+index,purchase_event_time:t+3+index,purchase_type:'repeat',purchase_player_username:'player-'+index%16,purchase_agency_id:'184',purchase_bot_phone:'5491111111111',valor:1000})));
@@ -44,15 +50,17 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
  b.onResolve({filter:/^@\/lib\/supabaseClient$/},args=>({path:args.path,namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:'export const supabase={auth:{getSession:async()=>({data:{session:null}})}}'}));
 }}]});
+const javascript=compiled.outputFiles.find(file=>file.path.endsWith('.js')).text;
+const moduleCss=compiled.outputFiles.find(file=>file.path.endsWith('.css'))?.text ?? '';
 const css=(await require('postcss')([require('@tailwindcss/postcss')()]).process(await readFile('app/globals.css','utf8'),{from:path.resolve('app/globals.css')})).css;
 const geo=await readFile('public/argentina-provinces.json','utf8');
-const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><main style="padding:16px;min-width:0"><div id="root"></div></main><script src="/fixture.js"></script></body></html>`;
+const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}\n${moduleCss}</style></head><body><div class="panel-shell"><div class="min-w-0 md:ml-56"><main class="panel-main-content px-3 py-5 sm:px-6 sm:py-8 lg:px-10"><div id="root"></div></main></div></div><script src="/fixture.js"></script></body></html>`;
 const results=[];
 for(const [name,engine]of [['Chromium',playwright.chromium],['WebKit',playwright.webkit]].filter(([name])=>!process.env.STATS_ENGINE||process.env.STATS_ENGINE===name)){
  const browser=await engine.launch({headless:true});
  try{for(const width of process.env.STATS_WIDTH?[Number(process.env.STATS_WIDTH)]:[1280,1024,768,390,320]){
   console.log(name,width);
-  const context=await browser.newContext({viewport:{width,height:900},hasTouch:width<600});
+  const context=await browser.newContext({viewport:{width,height:900},hasTouch:width<600,colorScheme:name==='Chromium'?'dark':'light'});
   try{
    const page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
@@ -60,7 +68,7 @@ for(const [name,engine]of [['Chromium',playwright.chromium],['WebKit',playwright
     const url=new URL(route.request().url());
     assert.equal(url.origin,'https://statistics.invalid','all requests stay in the isolated fixture');
     assert.equal(route.request().method(),'GET','statistics do not send tracking or mutate data');
-    return route.fulfill({contentType:url.pathname==='/fixture.js'?'text/javascript':url.pathname.endsWith('.json')?'application/json':'text/html',body:url.pathname==='/fixture.js'?compiled.outputFiles[0].text:url.pathname.endsWith('.json')?geo:html});
+    return route.fulfill({contentType:url.pathname==='/fixture.js'?'text/javascript':url.pathname.endsWith('.json')?'application/json':'text/html',body:url.pathname==='/fixture.js'?javascript:url.pathname.endsWith('.json')?geo:html});
    });
    await page.goto('https://statistics.invalid/');
    const panel=page.getByTestId('channel-statistics');
@@ -81,12 +89,20 @@ for(const [name,engine]of [['Chromium',playwright.chromium],['WebKit',playwright
     assert.match(await total('Total cargado').innerText(),atrio?/2[.,]500/:/1[.,]000/);
     if(atrio){assert.equal((await total('Crearon usuario').innerText()).trim(),'Sin medición');assert.equal(await total('Crearon usuario').evaluate(el=>getComputedStyle(el).fontSize),'10px')}
     else assert.equal(await panel.locator('[data-stat-label="Crearon usuario"]').count(),0);
-    assert.equal(await panel.locator('[data-stat-label="Mensajes recibidos"]').count(),atrio?0:1);
+    assert.equal(await panel.locator('[data-stat-label="Mensajes recibidos"]').count(),1);
+    assert.equal((await total('Mensajes recibidos').innerText()).trim(),atrio?'Sin medición':'1',
+     'a legacy Atrio purchase cannot supply evidence of a message or inherit the WhatsApp lead');
     assert.equal(await page.getByLabel('Importe gastado (ARS)',{exact:true}).inputValue(),atrio?'':'100','advertising spend remains separate per channel');
     assert.equal(await page.getByText('Frecuencia de mensajes por cliente',{exact:true}).count(),0);
     if(width>=1024)for(const id of ['statistics-summary','statistics-funnel']){
-     const tops=await page.getByTestId(id).locator(':scope > div').evaluateAll(elements=>[...new Set(elements.map(el=>Math.round(el.getBoundingClientRect().top)))]);
-     assert.equal(tops.length,1,id+' fits on one desktop row');
+     const cards=await page.getByTestId(id).locator(':scope > div').evaluateAll(elements=>elements.map(el=>{
+      const {left,right,top}=el.getBoundingClientRect();
+      return {left,right,top:Math.round(top),overflow:el.scrollWidth>el.clientWidth+1};
+     }));
+     assert.equal(cards.length,id==='statistics-funnel'?4:atrio?9:7,channel+' '+id+' keeps every indicator');
+     assert.equal(new Set(cards.map(card=>card.top)).size,1,channel+' '+id+' fits on one desktop row');
+     assert.ok(cards.every((card,i)=>!card.overflow && (i===0 || card.left>=cards[i-1].right)),
+      channel+' '+id+' cards stay within their columns '+JSON.stringify(cards));
     }
    }
    await page.getByRole('button',{name:'Filtros de prueba',exact:true}).click();
@@ -100,6 +116,10 @@ for(const [name,engine]of [['Chromium',playwright.chromium],['WebKit',playwright
    assert.ok(overflow.doc<=overflow.viewport+1,JSON.stringify(overflow));
    assert.deepEqual(overflow.labels,[],JSON.stringify(overflow));
    assert.deepEqual(errors,[]);
+   await page.goto('https://statistics.invalid/?atrio-selected&measured');
+   assert.equal((await total('Mensajes recibidos').innerText()).trim(),'0','a measured CTA with a Meta Lead is not a human message');
+   await panel.getByRole('button',{name:'WhatsApp',exact:true}).click();
+   assert.equal((await total('Mensajes recibidos').innerText()).trim(),'1');
    await page.goto('https://statistics.invalid/?no-atrio&atrio-selected&no-visits');
    await page.getByLabel('Importe gastado (ARS)',{exact:true}).waitFor();
    assert.equal(await panel.getAttribute('data-channel'),'whatsapp','hidden Atrio forces WhatsApp even with a stale choice');
