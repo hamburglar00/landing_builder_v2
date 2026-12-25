@@ -2258,3 +2258,9 @@ Límite de la medición en los dos Ganamos. Al simular un salto interno con `pus
 - El lote 6.4 reemplaza el cierre a las dos horas de las recargas de WhatsApp y Atrio cuya ventana exige una fecha de primera compra que todavía falta. Se consulta con frecuencia decreciente hasta siete días desde el evento original. La búsqueda de fecha no consume intentos de entrega. Se mantienen las reglas por recorrido y los cierres previos. Ver [agenda y pruebas](validation/repeat-anchor-recovery-20261224.md).
 - El lote 7 incorpora [inversión manual por día y landing](INVERSION_MANUAL_ESTADISTICAS.md) en Estadísticas. Builder es la fuente de la vista y de sus cálculos. NexoBet guarda sus gastos por separado. La cotización del gasto en USD corresponde al día del gasto. La opción de convertir Purchase automáticamente con CriptoYa pertenece a NexoBet.
 - Se conservan los eventos del CTA y el momento de InitiateCheckout. La opción de landing sin Meta pertenece únicamente a NexoBet.
+
+## Lote 18 · 25/12/2026 · Regreso al catálogo
+
+Los cuatro gateways conservan el destino por tarjeta y posición. Si una tarjeta única se desplaza, deben coincidir tres lecturas consecutivas de la misma tarjeta, contenedor, altura y posición. Al perder la referencia inferior se acorta la espera solo cuando la tarjeta sigue siendo única y estable. Un duplicado conocido conserva la espera original.
+
+En los escenarios de `scripts/check-gateway-catalog-return.mjs`, Chromium y WebKit pasaron los 14 recorridos de los cuatro gateways, 16 cambios de banner y 32 comprobaciones de estabilidad y duplicados. La tarjeta única sin anclaje inferior pasó de 3,8–4,1 segundos a 1,63–1,67 segundos en el servidor de pruebas. Con anclaje válido se recuperó en 214–288 ms. Los tiempos miden restauración local. Quedan pendientes Safari en iPhone y las mediciones en casinos reales.

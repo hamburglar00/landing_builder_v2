@@ -61,6 +61,51 @@ async function checkBannerReturn(card, code) {
   assert.ok(times.every(ms => ms < 1000), "A banner shift should not trigger the duplicate wait");
 }
 
+// Use the actual list and return handler. These synthetic popstate events
+// isolate scroll correction from BFCache and casino navigation time.
+async function checkUnanchoredReturn(card, code) {
+  const times = await card.evaluate(async link => {
+    const list = link.parentElement;
+    const banner = list.firstElementChild;
+    const footer = list.lastElementChild;
+    const results = {};
+    for (const variant of ["legacy", "footer", "transient", "repeated"]) {
+      window.dispatchEvent(new Event("touchstart"));
+      list.scrollTop = banner.offsetHeight - 210;
+      const y = link.getBoundingClientRect().top;
+      const mark = { lobby: location.pathname, game: link.pathname, y, scroll: list.scrollTop, at: Date.now() };
+      if (variant === "repeated") mark.repeated = true;
+      else if (variant !== "legacy") mark.remaining = list.scrollHeight - list.scrollTop;
+      parent.history.replaceState({ ...parent.history.state, gatewayCatalog: mark }, "");
+      const before = banner.offsetHeight;
+      const after = footer.offsetHeight;
+      banner.style.height = before + 300 + "px";
+      if (variant === "footer") footer.style.height = after + 140 + "px";
+      list.scrollTop = 0;
+      const start = performance.now();
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      if (variant === "transient" || variant === "repeated") {
+        // A promotion can appear to be the only game until the original row
+        // returns. The first two height measurements can match by accident.
+        await new Promise(resolve => setTimeout(resolve, variant === "transient" ? 150 : 2050));
+        if (Math.abs(list.scrollTop - mark.scroll) > 2) throw Error(variant + " promotion took over");
+        banner.style.height = before + "px";
+      }
+      while (Math.abs(link.getBoundingClientRect().top - y) > 2) {
+        if (performance.now() - start > 6500) throw Error(variant + " card was not restored");
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      results[variant] = Math.round(performance.now() - start);
+      banner.style.height = before + "px";
+      footer.style.height = after + "px";
+    }
+    window.dispatchEvent(new Event("touchstart"));
+    return results;
+  });
+  console.log(code, "local correction time (ms)", times);
+  assert.ok(times.legacy < 3200 && times.footer < 3200, "Stable unique cards use the shorter wait");
+}
+
 async function run(browser, fixture, mode) {
   const { host, provider, code } = fixture;
   const page = await browser.newPage({ viewport: { width: 390, height: 740 }, hasTouch: true, userAgent: "Android" });
@@ -210,7 +255,10 @@ async function run(browser, fixture, mode) {
       check();
     }), y);
     assert.equal(restored, true, code + " " + mode + " did not restore the same card");
-    if (mode === "shell") await checkBannerReturn(returned.locator("#game"), code);
+    if (mode === "shell") {
+      await checkBannerReturn(returned.locator("#game"), code);
+      await checkUnanchoredReturn(returned.locator("#game"), code);
+    }
     if (mode === "spa") {
       // Once the player starts to move, delayed cards cannot snap back.
       assert.equal(await card.evaluate(async link => {
