@@ -711,12 +711,13 @@ Deno.serve(async (req) => {
         );
         if (!windowDecision.enabled) {
           const rejection = repeatWindowRejection(windowDecision.reason, row);
-          const { error: scheduleError } = await updateCandidate({
+          const { data: scheduled, error: scheduleError } = await updateCandidate({
             purchase_status_capi: rejection.status,
             repeat_anchor_due_at: rejection.retryAt ?? null,
             observaciones: appendObs(row.observaciones ?? "", rejection.note),
-          });
+          }).select("id").maybeSingle();
           if (scheduleError) throw Error("Repeat Purchase schedule unavailable");
+          if (scheduled?.id !== row.id) continue;
           await writeConversionLog(db, row.user_id, row.id,
             rejection.definitive ? "INFO" : "ERROR", rejection.note,
             JSON.stringify({

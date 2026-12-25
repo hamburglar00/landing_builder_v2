@@ -290,7 +290,12 @@ export function repeatWindowRejection(
     const eventMs = (eventTimeOfPurchase(repeat) ?? 0) * 1000;
     const expires = eventMs + META_CAPI_DELIVERY.standardTtlSeconds * 1000;
     if (eventMs <= 0 || nowMs >= expires) {
-      return { status: "skipped_repeat_missing_first_time", note: "REPEAT PURCHASE CAPI OMITIDO: SIN FECHA VERIFICABLE DE PRIMERA COMPRA", definitive: true };
+      // The cron can close an expired lookup before loading the first purchase.
+      // Keep the existing status without claiming the date is still missing.
+      const note = eventMs <= 0
+        ? "REPEAT PURCHASE CAPI OMITIDO: FECHA DE RECARGA NO VERIFICABLE"
+        : "REPEAT PURCHASE CAPI OMITIDO: VENCIÓ EL PLAZO DE ENVÍO AL ESPERAR LA FECHA DE LA PRIMERA COMPRA";
+      return { status: "skipped_repeat_missing_first_time", note, definitive: true };
     }
     const hours = (nowMs - eventMs) / 3_600_000;
     const minutes = hours < 2 ? 0 : hours < 6 ? 30 : hours < 24 ? 120 : hours < 72 ? 360 : 720;

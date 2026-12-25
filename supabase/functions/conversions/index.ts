@@ -4007,7 +4007,7 @@ async function sendToMetaCAPI(
       const rejection = repeatWindowRejection(windowDecision.reason, { ...row, purchase_event_time: eventTime });
       const { data: current } = await db.from("conversions")
         .select("observaciones").eq("id", rowId).single();
-      const { error: scheduleError } = await db.from("conversions").update({
+      const { data: scheduled, error: scheduleError } = await db.from("conversions").update({
         purchase_status_capi: rejection.status,
         repeat_anchor_due_at: rejection.retryAt ?? null,
         observaciones: appendObservation(
@@ -4015,8 +4015,11 @@ async function sendToMetaCAPI(
           rejection.note,
         ),
       }).eq("id", rowId).eq("user_id", row.user_id).eq("purchase_event_id", eventId)
-        .in("purchase_status_capi", ["", "error"]).is("atrio_purchase_capi_claims", null).is("repeat_anchor_due_at", null);
+        .in("purchase_status_capi", ["", "error"]).is("atrio_purchase_capi_claims", null).is("repeat_anchor_due_at", null)
+        .select("id").maybeSingle();
       if (scheduleError) throw Error("Repeat Purchase schedule unavailable");
+      // A concurrent claim or schedule already owns this row.
+      if (scheduled?.id !== rowId) return rejection.definitive;
       await writeLog(db, row.user_id, "sendToMetaCAPI",
         rejection.definitive ? "INFO" : "ERROR", rejection.note,
         JSON.stringify({

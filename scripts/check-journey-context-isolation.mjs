@@ -482,24 +482,46 @@ for (const expired of [false,true]) {
   const pixels=[{...h.config,is_default:true}];
   s.tables.conversions_pixel_configs=pixels;
   h.setAge(8*3600);
-  await h.api.sendToMetaCAPI(s.db,h.config,pixels,repeat,repeat.id,"Purchase",repeat.purchase_event_id,
+  const initial=()=>h.api.sendToMetaCAPI(s.db,h.config,pixels,repeat,repeat.id,"Purchase",repeat.purchase_event_id,
     repeat.purchase_event_time,{value:1000,currency:"ARS",purchase_type:"repeat"});
+  await initial();
   assert.equal(repeat.purchase_status_capi,"error");
   assert.equal(repeat.repeat_anchor_due_at,new Date((h.now+10*3600)*1000).toISOString());
-  s.tables.conversions.push(first);
+  const scheduled=()=>s.tables.conversion_logs.filter(log=>log.conversion_id===repeat.id && log.detail?.includes('"retry_at"'));
+  assert.equal(scheduled().length,1);
+  h.setAge(8*3600+60);
+  await initial();
+  assert.equal(scheduled().length,1,"a rejected initial update must not log a second schedule");
   const cron=async()=>{
     const res=await h.handlers["retry-failed-conversions"](new Request("https://fixture.invalid/cron",{
       method:"POST",body:JSON.stringify({cron_secret:"synthetic-cron"}),headers:{"Content-Type":"application/json"},
     }));
     assert.equal(res.status,200,await res.text());
   };
+  s.tables.conversions.push(first);
   await cron();
+  assert.equal(s.sent.length,0,"restoring the first payment cannot bypass the next check");
+  s.tables.conversions.splice(s.tables.conversions.indexOf(first),1);
+  h.setAge(10*3600);
+  await Promise.all([cron(),cron()]);
+  const nextCheck=new Date((h.now+12*3600)*1000).toISOString();
+  const updates=s.updates.filter(u=>u.value.repeat_anchor_due_at===nextCheck);
+  assert.equal(updates.length,2,"both cron workers prepared the same stale row");
+  assert.equal(updates.filter(u=>u.ids.includes(repeat.id)).length,1);
+  assert.equal(scheduled().length,2,"only the winner may log a new schedule");
+  assert.equal(repeat.repeat_anchor_due_at,nextCheck);
+  assert.equal(JSON.parse(scheduled().at(-1).detail).retry_at,nextCheck);
   assert.equal(s.sent.length,0);
-  h.setAge(expired ? 7*86400 : 10*3600);
+  s.tables.conversions.push(first);
+  h.setAge(expired ? 7*86400 : 12*3600);
   if(expired)s.tables.conversions_config=[];
   await cron();
   await cron();
   assert.equal(repeat.purchase_status_capi,expired?"skipped_repeat_missing_first_time":"enviado");
+  if(expired){
+    assert.match(repeat.observaciones,/VENCIÓ EL PLAZO DE ENVÍO/);
+    assert.doesNotMatch(repeat.observaciones,/SIN FECHA VERIFICABLE/);
+  }
   assert.equal(repeat.repeat_anchor_due_at,null);
   assert.equal(repeat.atrio_purchase_capi_claims,undefined);
   assert.equal(s.sent.length,expired?0:1);

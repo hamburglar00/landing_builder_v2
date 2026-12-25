@@ -203,6 +203,8 @@ Deno.test("Repeat waits for its own first payment until the original event expir
   for (const row of [{ purchase_event_time: event }, { created_at: new Date(event * 1000).toISOString() }, {}]) {
     const expired = repeatWindowRejection("missing_event_time", row, deadline);
     assert(expired.status === "skipped_repeat_missing_first_time" && expired.definitive, "Missing anchors expire");
+    const clockKnown = "purchase_event_time" in row || "created_at" in row;
+    assert(expired.note.includes(clockKnown ? "VENCIÓ EL PLAZO DE ENVÍO" : "FECHA DE RECARGA NO VERIFICABLE"), "Precise expiry reason");
   }
 });
 
