@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import CustomSelect from "@/components/ui/CustomSelect";
 import {
-  spendMoney, spendPeriod, spendCents, spendRatio, summarizeSpend, validSpendInput,
+  spendMoney, spendPeriod, spendCents, summarizeSpend, validSpendInput,
   type SpendSource, type SpendFilters, type SpendChannel, type SpendCurrency,
   type SpendChange, type SpendData, type SpendRow,
 } from "@/lib/manualAdSpend";
@@ -55,11 +55,10 @@ export function ManualAdSpend({ state, registrations, firstBuyers, recovered, fi
   if (!data || !summary) return <div role="alert" className="mt-4 text-xs text-zinc-300">{state.message} No pudimos consultar la inversión. <button type="button" className={secondary} onClick={() => state.reload()}>Reintentar</button></div>;
   const format = (amount: number) => spendMoney(amount, query.currency);
   const cost = (count: number | null) => {
-    if (!summary.current.length || filters.unsupported) return "—";
-    const ratio = spendRatio(summary.money, count);
+    const ratio = summary.cost(count);
     return ratio === null ? "—" : format(ratio);
   };
-  const landings = data.landings.filter(l => (!filters.landingId || l.id === filters.landingId) && (!filters.landingName || l.name === filters.landingName))
+  const landings = [...summary.visible]
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
   const names = new Map(landings.map(l => [l.id, l.name]));
   return <section className="mt-4 space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 text-xs text-zinc-300">
@@ -81,7 +80,9 @@ export function ManualAdSpend({ state, registrations, firstBuyers, recovered, fi
     <p className="text-zinc-400">Recuperados con evidencia en el historial visible de una carga anterior en otro recorrido de la misma cuenta.</p>
     {filters.unsupported
       ? <p role="status" className="text-amber-300">La inversión se filtra por canal, período, landing y campaña. Quitá los filtros adicionales para calcular costos y ROAS.</p>
-      : <p className="text-zinc-400">Los costos y el ROAS usan solo la inversión registrada. Si faltan días, son parciales. El gasto sin campaña se suma a la landing.</p>}
+      : summary.current.length > 0 && !summary.complete && summary.money === 0
+        ? <p role="status" className="text-amber-300">Faltan días por registrar. Para mostrar un costo de cero, completá la inversión de cada landing del período.</p>
+        : <p className="text-zinc-400">Los costos y el ROAS usan solo la inversión registrada. Si faltan días, son parciales. El gasto sin campaña se suma a la landing.</p>}
     <SpendEditor data={{ ...data, landings }} period={period} state={state} initialCampaign={filters.campaigns.length === 1 ? filters.campaigns[0] : ""}
       names={names} />
   </section>;
@@ -171,7 +172,7 @@ function SpendEditor({ state, period, data, initialCampaign, names }: {
         <thead><tr><th>Día · Landing</th><th>Campaña · Publicista</th><th>Importe</th><th>Acciones</th></tr></thead>
         <tbody>{summary.current.slice(0, visible).map(row => <tr key={row.id} className="border-t border-zinc-800">
           <td className="min-w-36 break-all py-2">{dateText(row.day)} · {names.get(row.landing_id) ?? "Landing archivada"}</td>
-          <td className="min-w-36 break-all">{row.campaign || "Sin campaña"} · {row.advertiser || "Sin asignar"}{row.notes && <p className="text-zinc-400">{row.notes}</p>}</td>
+          <td className="min-w-36 break-all">{row.campaign || "Sin campaña"} · {(row.advertiserLabel ?? row.advertiser) || "Sin asignar"}{row.notes && <p className="text-zinc-400">{row.notes}</p>}</td>
           <td className="min-w-32">{spendMoney(row.amount, row.currency)}{row.currency === "USD" && <p>× {row.exchange_rate} = {spendMoney(spendCents(row) / 100, local)}</p>}</td>
           <td className="min-w-48">
             {removing === row.id ? <>

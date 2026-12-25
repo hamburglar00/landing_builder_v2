@@ -106,6 +106,14 @@ try {
     await page.getByLabel("Importe gastado (ARS)").fill("0");
     await btn("Registrar inversión").click();
     await page.getByText(/Registrar y revisar inversión · 1 fila/).waitFor();
+    assert.equal(await firstCost(), "—");
+    await page.getByText(/Faltan días por registrar/).waitFor();
+    await expand();
+    await page.locator("#spend-landing").click();
+    await page.getByRole("option",{name:"Landing B",exact:true}).click();
+    await page.getByLabel("Importe gastado (ARS)").fill("0");
+    await btn("Registrar inversión").click();
+    await page.getByText(/Registrar y revisar inversión · 2 filas/).waitFor();
     assert.equal(await firstCost(), "ARS 0");
     assert.equal(await value(/^Costo por recuperado/), "—");
     await expand();

@@ -35,14 +35,31 @@ test("El importe se redondea por día, moneda y fila. Se comparan períodos del 
   assert.deepEqual(result.missingDays("B"), ["2026-01-02"]);
   assert.deepEqual(summarizeSpend({ ...data, rows: [{...base, amount: 0}] }, period, filters).missingDays("A"), ["2026-01-02"]);
 });
-test("Un día declarado sin gasto tiene costo cero con compradores y queda fuera de los días faltantes", () => {
+test("Un cero declarado cuenta como día registrado, pero no da costo cero con días pendientes", () => {
   const report = summarizeSpend({ ...data, rows: [{ ...base, amount: 0 }, data.rows[3]] }, period, filters);
   assert.equal(report.previousMoney, 18);
   assert.equal(report.current.length, 1);
   assert.deepEqual(report.missingDays("A"), ["2026-01-02"]);
-  assert.equal(spendRatio(report.money, 2), 0);
+  assert.equal(report.cost(2), null);
+  const zero = { ...base, amount: 0 };
+  const rows = [zero, { ...zero, day: period.to }];
+  const coverage = { ...data, rows };
+  assert.equal(summarizeSpend(coverage, period, filters).cost(2), null);
+  const single = { ...filters, landingId: "A" };
+  const complete = summarizeSpend(coverage, period, single);
+  assert.equal(complete.cost(2), 0);
+  assert.equal(complete.cost(0), null);
+  assert.equal(summarizeSpend({ ...data, rows: [] }, period, single).cost(2), null);
+  assert.equal(summarizeSpend(data, period, { ...single, unsupported: true }).cost(2), null);
+  assert.equal(summarizeSpend(data, period, filters).cost(3), 4180.41 / 3);
   assert.equal(spendRatio(report.money, 0), null);
   assert.equal(spendRatio(100, report.denominator()), null);
+});
+test("El desglose y el detalle distinguen homónimos sin alterar el texto de edición", () => {
+  const report = summarizeSpend({ ...data, rows: [base, { ...base, id: "2", advertiserLabel: "Leo · 2" }] }, period, filters);
+  assert.equal(report.advertisers.size, 2);
+  assert.equal(report.advertisers.get("Leo · 2")?.current, spendCents(base));
+  assert.equal(report.current[1].advertiser, "Leo");
 });
 test("ROAS por landing y campaña nunca reutiliza el importe global", () => {
   const report = summarizeSpend(data, period, filters);

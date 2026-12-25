@@ -12,7 +12,7 @@ export type SpendInput = {
   exchange_rate: number;
   notes: string;
 };
-export type SpendRow = SpendInput & { id: string; revision: number };
+export type SpendRow = SpendInput & { id: string; revision: number; advertiserLabel?: string };
 export type SpendChange = { action: "insert"; input: SpendInput }
   | { action: "update"; id: string; revision: number; input: SpendInput }
   | { action: "delete"; id: string; revision: number };
@@ -79,8 +79,10 @@ export function summarizeSpend(data: SpendData, period: NonNullable<ReturnType<t
       || (filter.landingName && names.get(row.landing_id) !== filter.landingName)
       || (filter.campaigns.length && !filter.campaigns.includes(row.campaign))) continue;
     const value = spendCents(row);
-    const person = advertisers.get(row.advertiser) ?? { current: 0, previous: 0 };
-    advertisers.set(row.advertiser, person);
+    // A delegated dashboard can disambiguate names without exposing private account IDs.
+    const label = row.advertiserLabel ?? row.advertiser;
+    const person = advertisers.get(label) ?? { current: 0, previous: 0 };
+    advertisers.set(label, person);
     if (row.day < period.from) {
       previousRows++;
       previousCents += value;
@@ -97,8 +99,16 @@ export function summarizeSpend(data: SpendData, period: NonNullable<ReturnType<t
     // Una fila sin campaña sólo aporta al total y a su landing. No se prorratea.
     if (row.campaign) campaigns.set(row.campaign, (campaigns.get(row.campaign) ?? 0) + value);
   }
+  const visible = data.landings.filter(l => (!filter.landingId || l.id === filter.landingId)
+    && (!filter.landingName || l.name === filter.landingName));
+  const days = (Date.parse(period.to) - Date.parse(period.from)) / DAY + 1;
+  const complete = visible.length > 0 && visible.every(l => recorded.get(l.id)?.size === days);
   return {
-    current, advertisers, previousRows,
+    current, advertisers, previousRows, visible, complete,
+    cost(count: number | null) {
+      if (filter.unsupported || !current.length || (!cents && !complete)) return null;
+      return spendRatio(cents / 100, count);
+    },
     money: cents / 100, previousMoney: previousCents / 100,
     missingDays(landingId: string) {
       const missing: string[] = [];
