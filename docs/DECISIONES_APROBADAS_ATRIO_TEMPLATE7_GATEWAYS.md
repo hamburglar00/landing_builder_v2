@@ -2252,3 +2252,9 @@ Ensayos con HTTP aislado mediante `check-gateway-agency-browser.mjs`, `check-gat
 Chrome de Android con páginas locales recuperó las siete posiciones de catálogo y las ocho variantes de banner por separado. En Ganamos y Ganamos+ se comprobó también la secuencia normal de tres aperturas por proveedor, con cambios de banner tras la primera vuelta. Las cuatro correcciones siguientes tardaron entre 109 y 115 ms desde `pageshow`.
 
 Límite de la medición en los dos Ganamos. Al simular un salto interno con `pushState` en el marco después de volver desde un juego de página completa restaurado de la memoria del navegador, el segundo Atrás no produjo el `popstate` esperado en la prueba. La URL del marco quedó en el juego simulado. No se considera validada esa combinación. No se fuerza otra navegación desde el gateway.
+
+## 24/12/2026 · Recargas e inversión por landing
+
+- El lote 6.4 reemplaza el cierre a las dos horas de las recargas de WhatsApp y Atrio cuya ventana exige una fecha de primera compra que todavía falta. Se consulta con frecuencia decreciente hasta siete días desde el evento original. La búsqueda de fecha no consume intentos de entrega. Se mantienen las reglas por recorrido y los cierres previos. Ver [agenda y pruebas](validation/repeat-anchor-recovery-20261224.md).
+- El lote 7 incorpora [inversión manual por día y landing](INVERSION_MANUAL_ESTADISTICAS.md) en Estadísticas. Builder es la fuente de la vista y de sus cálculos. NexoBet guarda sus gastos por separado. La cotización del gasto en USD corresponde al día del gasto. La opción de convertir Purchase automáticamente con CriptoYa pertenece a NexoBet.
+- Se conservan los eventos del CTA y el momento de InitiateCheckout. La opción de landing sin Meta pertenece únicamente a NexoBet.
