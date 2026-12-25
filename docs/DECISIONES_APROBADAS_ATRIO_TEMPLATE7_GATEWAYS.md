@@ -2264,3 +2264,13 @@ Límite de la medición en los dos Ganamos. Al simular un salto interno con `pus
 Los cuatro gateways conservan el destino por tarjeta y posición. Si una tarjeta única se desplaza, deben coincidir tres lecturas consecutivas de la misma tarjeta, contenedor, altura y posición. Al perder la referencia inferior se acorta la espera solo cuando la tarjeta sigue siendo única y estable. Un duplicado conocido conserva la espera original.
 
 En los escenarios de `scripts/check-gateway-catalog-return.mjs`, Chromium y WebKit pasaron los 14 recorridos de los cuatro gateways, 16 cambios de banner y 32 comprobaciones de estabilidad y duplicados. La tarjeta única sin anclaje inferior pasó de 3,8–4,1 segundos a 1,63–1,67 segundos en el servidor de pruebas. Con anclaje válido se recuperó en 214–288 ms. Los tiempos miden restauración local. Quedan pendientes Safari en iPhone y las mediciones en casinos reales.
+
+## Lote 20 · 25/12/2026 · Marcas anteriores de regreso al catálogo
+
+Rey de Ases, Ases del Norte, Ganamos y Ganamos+ usan la misma regla de `gateway-entry-shell.ts`. El catálogo anterior solo guardaba `remaining` cuando había un enlace único. Si faltan tanto `remaining` como `repeated`, una promoción puede ser la primera copia en mostrarse. Esa marca se trata como ambigua y conserva la espera de doce intentos para una tarjeta lejana. La corrección puede terminar antes si aparece la fila original. Cualquier gesto del jugador sigue interrumpiendo el ajuste.
+
+La espera de siete intentos requiere una distancia inferior válida guardada al salir, un enlace único y tres lecturas estables de la misma tarjeta, lista, altura y posición. Se aplica cuando cambió el pie de la lista. Si el anclaje inferior coincide dentro de dos píxeles, se mantiene la corrección temprana. Esto precisa el alcance de los tiempos del lote 18.
+
+En la prueba local de `scripts/check-gateway-catalog-return.mjs`, a los 2050 ms el lote 18 había desplazado la lista de 630 a 150 px. La regresión comprueba que se conserven los 630 px hasta montar la tarjeta original y que la posición se ajuste a 730 px cuando esa fila reaparece 100 px más abajo.
+
+En Chromium y WebKit locales pasaron los 14 recorridos y las ocho reproducciones de la marca antigua con promoción. Sin la fila duplicada y con una marca ambigua, el ensayo de espera completa tardó entre 3650 y 3706 ms. Las tarjetas únicas con un cambio al pie tardaron entre 1631 y 1676 ms. Los 16 cambios de banner con anclaje válido tardaron entre 211 y 263 ms. Son tiempos de reposicionamiento en páginas de prueba.

@@ -103,7 +103,44 @@ async function checkUnanchoredReturn(card, code) {
     return results;
   });
   console.log(code, "local correction time (ms)", times);
-  assert.ok(times.legacy < 3200 && times.footer < 3200, "Stable unique cards use the shorter wait");
+  assert.ok(times.footer < 3200, "A known single link with a changed footer uses the shorter wait");
+  assert.ok(times.legacy >= 3200, "An ambiguous legacy mark keeps the duplicate wait");
+}
+
+// The previous runtime only recorded remaining for unique links. Its duplicate
+// marks have neither remaining nor repeated, including those restored from a tab.
+async function checkLegacyDuplicate(card, code) {
+  const positions = await card.evaluate(async link => {
+    const list = link.parentElement;
+    const banner = list.firstElementChild;
+    window.dispatchEvent(new Event("touchstart"));
+    banner.style.height = "840px";
+    list.scrollTop = 630;
+    const mark = { lobby: location.pathname, game: link.pathname,
+      scroll: list.scrollTop, y: link.getBoundingClientRect().top, at: Date.now() };
+    parent.history.replaceState({ ...parent.history.state, gatewayCatalog: mark }, "");
+    const promotion = link.cloneNode(true);
+    promotion.removeAttribute("id");
+    banner.append(promotion);
+    link.remove();
+    list.scrollTop = 0;
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await new Promise(resolve => setTimeout(resolve, 2050));
+    const provisional = list.scrollTop;
+    // The original row comes back 100px lower while the promotion remains.
+    banner.style.height = "940px";
+    banner.after(link);
+    const start = performance.now();
+    while (Math.abs(link.getBoundingClientRect().top - mark.y) > 2 && performance.now() - start < 3000) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    window.dispatchEvent(new Event("touchstart"));
+    const final = list.scrollTop;
+    promotion.remove();
+    return { provisional, final };
+  });
+  assert.equal(positions.provisional, 630, code + " jumped to a promotion before the original game mounted");
+  assert.ok(Math.abs(positions.final - 730) <= 2, code + " did not follow the original after it moved");
 }
 
 async function run(browser, fixture, mode) {
@@ -257,6 +294,7 @@ async function run(browser, fixture, mode) {
     assert.equal(restored, true, code + " " + mode + " did not restore the same card");
     if (mode === "shell") {
       await checkBannerReturn(returned.locator("#game"), code);
+      await checkLegacyDuplicate(returned.locator("#game"), code);
       await checkUnanchoredReturn(returned.locator("#game"), code);
     }
     if (mode === "spa") {
