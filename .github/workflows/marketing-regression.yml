@@ -1,11 +1,20 @@
 name: Marketing de Builder
 on:
   pull_request:
+    paths:
+      - 'frontend/**'
+      - 'supabase/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - '.github/workflows/marketing-regression.yml'
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: marketing-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   marketing:
     runs-on: ubuntu-24.04
@@ -32,8 +41,13 @@ jobs:
           node scripts/check-meta-receipts.mjs
       - name: Probar simultaneidad y recuperación con PostgreSQL y PostgREST locales
         run: |
-          docker pull postgres:17-alpine
-          docker pull public.ecr.aws/supabase/postgrest:v14.1
+          # Use the tags expected by the isolated harness for these exact images.
+          pg='postgres@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428'
+          rest='public.ecr.aws/supabase/postgrest@sha256:e9490aa503a5fb07d8e8c80da46e5c0c193894e583b59ed9077e74c4101ffae2'
+          docker pull "$pg"
+          docker pull "$rest"
+          docker tag "$pg" postgres:17-alpine
+          docker tag "$rest" public.ecr.aws/supabase/postgrest:v14.1
           node scripts/check-atrio-purchase-delivery.mjs --postgres
       - name: Verificar costos, inversión y permisos en la base aislada
         working-directory: frontend
