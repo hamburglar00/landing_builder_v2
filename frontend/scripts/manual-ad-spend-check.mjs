@@ -27,7 +27,9 @@ const bundle = await build({
       purchase_type: "first", valor: (index+1)*1000, registration_event_id: id, registration_event_time: time+1
     }));
     let expenses = [{ id:"first", revision:1, landing_id:"B", day:"2026-07-13", campaign:"Campaña B", amount:100, currency:"ARS",
-      exchange_rate:1, advertiser:"Leo",notes:"" }];
+      exchange_rate:1, advertiser:"Leo",notes:"" },
+      { id:"prior", revision:1, landing_id:"B", day:"2026-07-12", campaign:"Campaña B", amount:85, currency:"ARS",
+        exchange_rate:1, advertiser:"Leo",notes:"" }];
     const source = { scope:"tenant", async load(){ return { landings:[{id:"A",name:"Landing A"},{id:"B",name:"Landing B"}], rows:expenses } },
       async change(_, change){
         if(change.action==="update") expenses = expenses.map(row => row.id === change.id ? {...change.input,id:change.id,revision:row.revision+1} : row);
@@ -66,7 +68,12 @@ try {
     const btn = name => page.getByRole("button",{name,exact:true});
     const expand = () => page.getByText(/Registrar y revisar inversión/).click();
     const table = name => page.locator("tr").filter({has:page.getByText(name,{exact:true})}).first();
+    const value = label => page.getByText(label).locator("strong").innerText();
+    const firstCost = () => value(/^Costo por jugador con primera carga/);
+    assert.equal(await value(/^Período anterior · 12\/07\/2026/), "ARS 85");
+    assert.equal(await firstCost(), "ARS 50");
     await expand();
+    assert.deepEqual(await table("Leo").locator("td").allInnerTexts(), ["Leo", "ARS 100", "ARS 85"]);
     await page.getByText(/días sin inversión/).waitFor();
     await page.locator("#spend-currency").click();
     await page.getByRole("option",{name:"USD"}).click();
@@ -90,6 +97,19 @@ try {
     await btn("Sí, eliminar").click();
     await page.getByText("Inversión eliminada.").waitFor();
     assert.ok(!(await table("Campaña A").innerText()).includes("x"));
+    await expand();
+    await btn("Eliminar").first().click();
+    await btn("Sí, eliminar").click();
+    await page.getByText(/Registrar y revisar inversión · 0 filas/).waitFor();
+    assert.equal(await firstCost(), "—");
+    await expand();
+    await page.getByLabel("Importe gastado (ARS)").fill("0");
+    await btn("Registrar inversión").click();
+    await page.getByText(/Registrar y revisar inversión · 1 fila/).waitFor();
+    assert.equal(await firstCost(), "ARS 0");
+    assert.equal(await value(/^Costo por recuperado/), "—");
+    await expand();
+    assert.equal(await page.getByText(/días sin inversión/).count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
     console.log(nexo ? "NexoBet" : "Builder", width, "ok");

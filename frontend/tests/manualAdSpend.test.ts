@@ -35,6 +35,15 @@ test("El importe se redondea por día, moneda y fila. Se comparan períodos del 
   assert.deepEqual(result.missingDays("B"), ["2026-01-02"]);
   assert.deepEqual(summarizeSpend({ ...data, rows: [{...base, amount: 0}] }, period, filters).missingDays("A"), ["2026-01-02"]);
 });
+test("Un día declarado sin gasto tiene costo cero con compradores y queda fuera de los días faltantes", () => {
+  const report = summarizeSpend({ ...data, rows: [{ ...base, amount: 0 }, data.rows[3]] }, period, filters);
+  assert.equal(report.previousMoney, 18);
+  assert.equal(report.current.length, 1);
+  assert.deepEqual(report.missingDays("A"), ["2026-01-02"]);
+  assert.equal(spendRatio(report.money, 2), 0);
+  assert.equal(spendRatio(report.money, 0), null);
+  assert.equal(spendRatio(100, report.denominator()), null);
+});
 test("ROAS por landing y campaña nunca reutiliza el importe global", () => {
   const report = summarizeSpend(data, period, filters);
   assert.equal(report.denominator({ landing: "Landing A" }), 4060.41);

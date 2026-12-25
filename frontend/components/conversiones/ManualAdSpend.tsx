@@ -55,8 +55,9 @@ export function ManualAdSpend({ state, registrations, firstBuyers, recovered, fi
   if (!data || !summary) return <div role="alert" className="mt-4 text-xs text-zinc-300">{state.message} No pudimos consultar la inversión. <button type="button" className={secondary} onClick={() => state.reload()}>Reintentar</button></div>;
   const format = (amount: number) => spendMoney(amount, query.currency);
   const cost = (count: number | null) => {
-    const ratio = spendRatio(summary.denominator(), count);
-    return ratio ? format(ratio) : "—";
+    if (!summary.current.length || filters.unsupported) return "—";
+    const ratio = spendRatio(summary.money, count);
+    return ratio === null ? "—" : format(ratio);
   };
   const landings = data.landings.filter(l => (!filters.landingId || l.id === filters.landingId) && (!filters.landingName || l.name === filters.landingName))
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
