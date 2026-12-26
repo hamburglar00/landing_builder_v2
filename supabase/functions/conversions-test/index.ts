@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { workspaceCapiEnabled } from "../conversions/workspace_capi.ts";
-import { evaluateMetaReceipt } from "../conversions/meta_receipt.ts";
+import { submitTestEvent } from "./submit_test_event.ts";
 import {
   buildFakeConversionRow,
   buildMetaRequest,
@@ -19,7 +19,7 @@ const corsHeaders = {
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body, null, 2), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
   });
 }
 
@@ -142,61 +142,10 @@ Deno.serve(async (req) => {
 
   const metaReq = await buildMetaRequest(config, row, event, identity.id, identity.time, customData, testCode);
 
-  let status = 0;
-  let ok = false;
-  let metaText = "";
-  let error: unknown = null;
-
-  try {
-    const res = await fetch(metaReq.apiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(metaReq.body),
-    });
-    status = res.status;
-    metaText = await res.text();
-    ok = evaluateMetaReceipt(res.status, metaText).accepted;
-  } catch (e) {
-    error = e;
-  }
-
-  const debug = {
-    userId,
+  const result = await submitTestEvent(metaReq);
+  return jsonResponse({
     event,
     sampleRowSource: usedFake ? "fake" : "real",
-    sampleRowPreview: {
-      id: row.id ?? null,
-      phone: row.phone,
-      email: row.email,
-      estado: row.estado,
-      valor: row.valor,
-      event_source_url: row.event_source_url,
-      contact_event_id: row.contact_event_id,
-      lead_event_id: row.lead_event_id,
-      purchase_event_id: row.purchase_event_id,
-      ct: row.ct,
-      st: row.st,
-      zip: row.zip,
-      country: row.country,
-      geo_city: row.geo_city,
-      geo_region: row.geo_region,
-      geo_country: row.geo_country,
-    },
-    conversionId: row.id ?? null,
-    metaApiUrl: metaReq.apiUrl,
-    payload: metaReq.body,
-    eventPayload: metaReq.eventPayload,
-    status,
-    ok,
-    metaResponseRaw: metaText,
-    error: error
-      ? error instanceof Error
-        ? { name: error.name, message: error.message, stack: error.stack }
-        : String(error)
-      : null,
-  };
-
-  console.log("[conversions-test] Debug:", debug);
-
-  return jsonResponse(debug, ok ? 200 : 500);
+    ...result,
+  }, result.ok ? 200 : 500);
 });
