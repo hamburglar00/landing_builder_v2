@@ -572,3 +572,11 @@ En Builder la versión 20 de `conversions-test` devolvía al panel y registraba 
 La corrección `235c9b6e` conserva la autenticación del usuario y el pedido a Meta. El panel recibe el tipo de evento, el origen de la muestra, el estado HTTP y el resultado del acuse. Se quitó el registro del pedido completo. La función de prueba utiliza las dependencias actuales de Builder. En caso de uso anterior, revisar los accesos a los registros y rotar las credenciales que pudieran haberse visto afectadas.
 
 En local pasaron la comprobación de tipos y las cinco pruebas de `submit_test_event_test.ts` con transporte simulado, incluidos errores que reproducen la URL. Supabase confirmó en producción la versión 21 activa y se cotejaron los diez archivos del paquete con las fuentes locales. El GET respondió 405 y el POST sin autorización respondió 401. Ninguna prueba envió eventos a Meta.
+
+### 25/12/2026 · Aislamiento de las muestras de Admin → Tests
+
+La versión 21 todavía elegía una conversión del usuario y podía reenviar identificadores, datos del jugador, fecha e importe originales. [Meta explica que los eventos con `test_event_code` se usan para medición y segmentación](https://developers.facebook.com/documentation/ads-commerce/conversions-api/using-the-api#testEvents). El panel recomienda usar un píxel de prueba. No se comprobó un impacto histórico en las estadísticas.
+
+El commit `27a1747a` limita la consulta a la configuración del titular autenticado. Contact, Lead y Purchase usan una muestra ficticia nueva por solicitud, con la hora actual y sin teléfono, IP ni cookies de jugadores. Purchase simula una primera carga por cero en la moneda configurada. Se respeta la desactivación de CAPI de ese espacio. El token viaja en el encabezado de autorización y el envío rechaza redirecciones, omite caché y vence a los ocho segundos. El flujo productivo de conversiones y la prueba de conexión de Integraciones no cambiaron.
+
+Supabase confirmó activa la versión 22 de `conversions-test`. Se cotejaron los diez archivos con Git y se verificaron GET 405, POST sin autorización 401 y OPTIONS 200. Pasaron 201 pruebas de Deno, 66 escenarios simulados de entrega, el control de tipos del panel y la comprobación del aviso renderizado. No se consultaron conversiones de jugadores ni se enviaron eventos a Meta.
