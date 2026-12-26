@@ -564,3 +564,11 @@ Cobertura en `scripts/check-journey-context-isolation.mjs`, `scripts/check-purch
 En la verificación local del 24/12 se reprodujeron el consumo de intentos por errores de configuración, la acumulación de contexto vencido y la pérdida de la URL de origen para el alta desde una landing de gateway. En un PostgreSQL 17 descartable con PostgREST 14.1 se limpiaron 1.205 filas vencidas, se difirió una sin incrementar el contador y dos procesos entregaron siete eventos distintos con el transporte de Meta simulado. La fila de WhatsApp ajena a esa cola quedó intacta.
 
 `frontend/tests/template7Preparation.test.ts` distingue la solicitud firmada y la cabecera enviada desde un cliente público para el mismo dominio. Se verificaron localmente las dos rutas de alta en los cuatro gateways. `frontend/tests/pixelScope.test.ts` cubre el inicio de T7, T8 y T9 con y sin promesa de identidad. El control `scripts/check-template7-prepare-dependencies.mjs` distingue las dependencias inmediatas de las que se cargan después de responder. Comprueba que el módulo compartido de cookies sea puro y que la preparación no cargue el cliente de base de datos.
+
+## 25/12/2026 · Diagnóstico de la prueba CAPI
+
+En Builder la versión 20 de `conversions-test` devolvía al panel y registraba en consola un diagnóstico con la URL autenticada de Meta, datos de la conversión y respuestas sin filtrar. La revisión del código desplegado confirmó esa ruta. No se consultaron registros de clientes ni se comprobó si una llamada real dejó credenciales en registros históricos.
+
+La corrección `235c9b6e` conserva la autenticación del usuario y el pedido a Meta. El panel recibe el tipo de evento, el origen de la muestra, el estado HTTP y el resultado del acuse. Se quitó el registro del pedido completo. La función de prueba utiliza las dependencias actuales de Builder. En caso de uso anterior, revisar los accesos a los registros y rotar las credenciales que pudieran haberse visto afectadas.
+
+En local pasaron la comprobación de tipos y las cinco pruebas de `submit_test_event_test.ts` con transporte simulado, incluidos errores que reproducen la URL. Supabase confirmó en producción la versión 21 activa y se cotejaron los diez archivos del paquete con las fuentes locales. El GET respondió 405 y el POST sin autorización respondió 401. Ninguna prueba envió eventos a Meta.
