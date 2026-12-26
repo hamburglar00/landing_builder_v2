@@ -397,9 +397,10 @@ export default function AdminTestsPage() {
         {/* Meta CAPI test card */}
         <div className="mt-6 space-y-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-4">
           <h2 className="text-sm font-semibold text-zinc-200">Meta CAPI — Test events</h2>
-          <p className="text-[11px] text-zinc-500">
-            Envía un evento de prueba a Meta CAPI usando la misma lógica que producción, pero forzando{" "}
-            <code className="px-1 py-0.5 rounded bg-zinc-900 text-[10px]">test_event_code</code>.
+          <p className="text-xs text-zinc-300">
+            Usá un píxel de prueba. Meta puede usar estos eventos para medir anuncios aunque incluyan{" "}
+            <code className="px-1 py-0.5 rounded bg-zinc-900 text-[11px]">test_event_code</code>.
+            El envío usa datos ficticios y simula la compra con importe cero.
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex flex-col gap-1">
